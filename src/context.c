@@ -1284,6 +1284,50 @@ static Value float_text(Mac *m, const TExpr *e) {
     return str(m, num);
 }
 
+static Type *constructor_type(Compiler *c, Type *t) {
+    Type *owner;
+    t = ty_follow(c, t);
+    Field *f = t->k == TY_INST ? find_ctor(c, t, &owner) : NULL;
+    return f ? ty_follow(c, field_type_in(c, f, owner)) : NULL;
+}
+
+/* The type of the function that is called by e. */
+static Type *called_type(Compiler *c, TExpr *e) {
+    return e->a->k == X_SUPER ? constructor_type(c, e->a->t) : ty_follow(c, e->a->t);
+}
+
+/* The arguments of a call, with null for every one at the end that was left out. */
+static Value call_args_val(Mac *m, TExpr *e, Type *f) {
+    Compiler *c = C;
+    Value args = tx_list(m, e->args, e->nargs);
+    if (!f || f->k != TY_FUN)
+        return args;
+    const Field *callee = e->k == X_CALL && e->a->k == X_FIELD ? e->a->fld : NULL;
+    /* the value a method of an abstract works on is no part of its type */
+    const int self = callee && callee->flags & FF_IMPL && !(callee->flags & FF_STATIC);
+    for (int i = e->nargs - self; i < f->fn.n && f->fn.a[i].opt; i++) {
+        TExpr *null = tx_null(c, e->pos);
+        null->t = ty_null(c, f->fn.a[i].t);
+        push(m, args, tx_val(m, null, false));
+    }
+    return args;
+}
+
+/* An operand of e. In a sum that makes a String, what is neither text nor a number is seen as a call
+ * of Std.string. */
+static Value operand_val(Mac *m, TExpr *e, TExpr *operand) {
+    Compiler *c = C;
+    Type *t = ty_strip_null(c, ty_follow(c, operand->t));
+    if (e->op != OP_ADD || !ty_is(c, ty_strip_null(c, ty_follow(c, e->t)), c->d_string) ||
+        operand->k == X_NULL || t->k == TY_MONO || ty_is(c, t, c->d_string) ||
+        ty_is(c, t, c->d_int) || ty_is(c, t, c->d_float))
+        return tx_val(m, operand, false);
+    Field *f = decl_static(c, std_type(c, "Std"), ATOM(c, "string"));
+    TExpr *args[1] = {operand};
+    return tx_val(m, tx_call(c, tx_static(c, f, operand->pos), args, 1, c->t_string, operand->pos),
+                  false);
+}
+
 /* "value is Type" as the call it stands for: Std.isOfType(value, Type). */
 static Value type_check_val(Mac *m, TExpr *e) {
     Compiler *c = C;
@@ -1376,7 +1420,7 @@ static Value tx_val(Mac *m, TExpr *e, bool called) {
         r = TX("TArray", tx_val(m, e->a, false), tx_val(m, e->b, false));
         break;
     case X_BINOP:
-        r = TX("TBinop", binop_val(m, e->op), tx_val(m, e->a, false), tx_val(m, e->b, false));
+        r = TX("TBinop", binop_val(m, e->op), operand_val(m, e, e->a), operand_val(m, e, e->b));
         break;
     case X_FIELD:
         if (e->fld && e->fld->local) { /* a static local variable lives in a hidden field */
@@ -1414,13 +1458,13 @@ static Value tx_val(Mac *m, TExpr *e, bool called) {
         break;
     case X_CALL:
         v = tx_val(m, e->a, true);
-        r = TX("TCall", v, tx_list(m, e->args, e->nargs));
+        r = TX("TCall", v, call_args_val(m, e, called_type(c, e)));
         break;
     case X_NEW: {
         Type *t = ty_follow(c, e->t);
         v = decl_ref(m, e->owner);
         r = TX("TNew", v, t->k == TY_INST ? types_val(m, t->i.p, t->i.d->params.n) : arr(m),
-               tx_list(m, e->args, e->nargs));
+               call_args_val(m, e, constructor_type(c, e->t)));
         break;
     }
     case X_UNOP: {

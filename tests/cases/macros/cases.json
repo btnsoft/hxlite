@@ -127,5 +127,6 @@
   "throw_type_macro_texpr": {"edge": true, "error": {"code": "MACRO_CONTEXT", "line": 2}},
   "throw_type_macro_try_uncaught": {"edge": true, "error": {"code": "MACRO_CONTEXT", "line": 1}},
   "type_place_through_macro": {"source": "unit/src/unit/TestMacro.hx", "line": 1, "error": {"code": "TYPE_NOT_FOUND", "line": 6, "haxe": "Type not found : Nope"}},
+  "typed_call_arguments": {"stdout": "open(1, null, null)\nopen(1, \"x\", 4)\ncall(1, null)\nadd(m, 1, null)\nnew Box(null, null)\nnew Box(1, null)\n(s . string(d))\n((s . string(list)) . 1)\n(s . null)\n(s . 1.5)\n"},
   "unused_macro_checked": {"source": "unit/src/unit/issues/Issue2640.hx", "line": 10, "error": {"code": "NAME_UNKNOWN", "line": 4, "haxe": "Unknown identifier : missing"}}
 }
