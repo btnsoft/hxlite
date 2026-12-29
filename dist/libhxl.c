@@ -1234,7 +1234,10 @@ typedef struct SeenDir {
     const char *root, *at, *dir;
     char **names; /* sorted */
     int n;
+    int next; /* 1 + the index of the next one in the same slot, 0 at the end */
 } SeenDir;
+
+enum { SEEN_SLOTS = 512 };
 
 typedef struct FoundFile {
     const char *path; /* where the file is */
@@ -1460,6 +1463,7 @@ struct Compiler {
     VEC(Patch) patches;
     VEC(const char *) folders; /* added by macros */
     VEC(SeenDir) seen;         /* in the order of the visits */
+    int seen_first[SEEN_SLOTS]; /* by the hash of SeenDir.at: 1 + the index, 0 at the end */
     const char *found_as;      /* with found_at: FoundFile.rel */
     bool catch_support;        /* VM needs to wrap arbitrary values at a catch site */
     bool prune_std;            /* eval DCE, disabled for library hosts */
@@ -10039,7 +10043,7 @@ static bool lists_name(const SeenDir *d, const char *name) {
 /* Lists the folder `dir`, which is `at` below the class path `root`, and adds it to c->seen. A
  * folder that cannot be read is remembered as an empty one. */
 static void list_folder(Compiler *c, const char *root, const char *at, const char *dir) {
-    SeenDir d = {root, at, dir, NULL, 0};
+    SeenDir d = {root, at, dir, NULL, 0, 0};
     char *all = NULL; /* the names one after the other, each with its zero byte */
     long cap = 0, used;
     while ((used = os_names(dir, all, (size_t)cap)) > cap) {
@@ -10058,6 +10062,15 @@ static void list_folder(Compiler *c, const char *root, const char *at, const cha
     if (d.n > 1)
         qsort(d.names, (size_t)d.n, sizeof *d.names, compare_names);
     VPUSH(CA(c), &c->seen, d);
+    int *link = &c->seen_first[ATOM(c, at)->hash % SEEN_SLOTS];
+    while (*link)
+        link = &c->seen.v[*link - 1].next;
+    *link = c->seen.n;
+}
+
+/* Where the folders that share the slot of `at` begin, in the order of the visits. */
+static int first_seen(Compiler *c, const char *at) {
+    return c->seen_first[ATOM(c, at)->hash % SEEN_SLOTS];
 }
 
 /* Looks for `name` in the folder `at` of every class path listed so far. The first one with the
@@ -10074,8 +10087,8 @@ static bool find_in_seen(Compiler *c, const char *at, const char *name, FoundFil
 
     const SeenDir *hit = NULL;
     out->special = false;
-    for (int i = 0; i < c->seen.n; i++) {
-        const SeenDir *d = &c->seen.v[i];
+    for (int i = first_seen(c, at); i; i = c->seen.v[i - 1].next) {
+        const SeenDir *d = &c->seen.v[i - 1];
         if (!d->n || strcmp(d->at, at) != 0)
             continue;
         if (special && lists_name(d, special)) {
@@ -10098,9 +10111,10 @@ static bool lists_folders(const Compiler *c) {
     return c->loader.open && os_lists();
 }
 
-static bool is_folder_seen(const Compiler *c, const char *root, const char *at) {
-    for (int i = 0; i < c->seen.n; i++) {
-        if (!strcmp(c->seen.v[i].at, at) && !strcmp(c->seen.v[i].root, root))
+static bool is_folder_seen(Compiler *c, const char *root, const char *at) {
+    for (int i = first_seen(c, at); i; i = c->seen.v[i - 1].next) {
+        const SeenDir *d = &c->seen.v[i - 1];
+        if (!strcmp(d->at, at) && !strcmp(d->root, root))
             return true;
     }
     return false;
@@ -44595,6 +44609,8 @@ API(comp_patch) {
 /* Both compilers forget which files they have seen in the folders. */
 static void forget_seen_folders(Mac *m) {
     m->main->seen.n = m->mc->seen.n = 0;
+    memset(m->main->seen_first, 0, sizeof m->main->seen_first);
+    memset(m->mc->seen_first, 0, sizeof m->mc->seen_first);
 }
 
 API(comp_add_path) {

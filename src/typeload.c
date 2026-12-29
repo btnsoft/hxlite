@@ -268,7 +268,7 @@ static bool lists_name(const SeenDir *d, const char *name) {
 /* Lists the folder `dir`, which is `at` below the class path `root`, and adds it to c->seen. A
  * folder that cannot be read is remembered as an empty one. */
 static void list_folder(Compiler *c, const char *root, const char *at, const char *dir) {
-    SeenDir d = {root, at, dir, NULL, 0};
+    SeenDir d = {root, at, dir, NULL, 0, 0};
     char *all = NULL; /* the names one after the other, each with its zero byte */
     long cap = 0, used;
     while ((used = os_names(dir, all, (size_t)cap)) > cap) {
@@ -287,6 +287,15 @@ static void list_folder(Compiler *c, const char *root, const char *at, const cha
     if (d.n > 1)
         qsort(d.names, (size_t)d.n, sizeof *d.names, compare_names);
     VPUSH(CA(c), &c->seen, d);
+    int *link = &c->seen_first[ATOM(c, at)->hash % SEEN_SLOTS];
+    while (*link)
+        link = &c->seen.v[*link - 1].next;
+    *link = c->seen.n;
+}
+
+/* Where the folders that share the slot of `at` begin, in the order of the visits. */
+static int first_seen(Compiler *c, const char *at) {
+    return c->seen_first[ATOM(c, at)->hash % SEEN_SLOTS];
 }
 
 /* Looks for `name` in the folder `at` of every class path listed so far. The first one with the
@@ -303,8 +312,8 @@ static bool find_in_seen(Compiler *c, const char *at, const char *name, FoundFil
 
     const SeenDir *hit = NULL;
     out->special = false;
-    for (int i = 0; i < c->seen.n; i++) {
-        const SeenDir *d = &c->seen.v[i];
+    for (int i = first_seen(c, at); i; i = c->seen.v[i - 1].next) {
+        const SeenDir *d = &c->seen.v[i - 1];
         if (!d->n || strcmp(d->at, at) != 0)
             continue;
         if (special && lists_name(d, special)) {
@@ -327,9 +336,10 @@ bool lists_folders(const Compiler *c) {
     return c->loader.open && os_lists();
 }
 
-static bool is_folder_seen(const Compiler *c, const char *root, const char *at) {
-    for (int i = 0; i < c->seen.n; i++) {
-        if (!strcmp(c->seen.v[i].at, at) && !strcmp(c->seen.v[i].root, root))
+static bool is_folder_seen(Compiler *c, const char *root, const char *at) {
+    for (int i = first_seen(c, at); i; i = c->seen.v[i - 1].next) {
+        const SeenDir *d = &c->seen.v[i - 1];
+        if (!strcmp(d->at, at) && !strcmp(d->root, root))
             return true;
     }
     return false;

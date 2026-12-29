@@ -100,7 +100,10 @@ typedef struct SeenDir {
     const char *root, *at, *dir;
     char **names; /* sorted */
     int n;
+    int next; /* 1 + the index of the next one in the same slot, 0 at the end */
 } SeenDir;
+
+enum { SEEN_SLOTS = 512 };
 
 typedef struct FoundFile {
     const char *path; /* where the file is */
@@ -326,6 +329,7 @@ struct Compiler {
     VEC(Patch) patches;
     VEC(const char *) folders; /* added by macros */
     VEC(SeenDir) seen;         /* in the order of the visits */
+    int seen_first[SEEN_SLOTS]; /* by the hash of SeenDir.at: 1 + the index, 0 at the end */
     const char *found_as;      /* with found_at: FoundFile.rel */
     bool catch_support;        /* VM needs to wrap arbitrary values at a catch site */
     bool prune_std;            /* eval DCE, disabled for library hosts */

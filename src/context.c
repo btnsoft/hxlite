@@ -2907,6 +2907,8 @@ API(comp_patch) {
 /* Both compilers forget which files they have seen in the folders. */
 static void forget_seen_folders(Mac *m) {
     m->main->seen.n = m->mc->seen.n = 0;
+    memset(m->main->seen_first, 0, sizeof m->main->seen_first);
+    memset(m->mc->seen_first, 0, sizeof m->mc->seen_first);
 }
 
 API(comp_add_path) {
