@@ -543,8 +543,6 @@ static bool matches_filter(const GlobalMeta *g, const char *path, const char *ow
 /* Prepends copies of the metadata meant for one type (`field` is 0) or field (1 static,
  * 2 of instances). */
 static void add_global_metas(Compiler *c, Meta **to, const char *path, const char *own, int field) {
-    if (c->main)
-        c = c->main;
     for (int i = 0; i < c->gmetas.n; i++) {
         GlobalMeta *g = &c->gmetas.v[i];
         bool wanted = field ? (g->fields & field) != 0 : g->types;
@@ -558,7 +556,8 @@ static void add_global_metas(Compiler *c, Meta **to, const char *path, const cha
     }
 }
 
-/* Metadata that Compiler.addGlobalMetadata adds to a type and its fields. */
+/* Metadata that Compiler.addGlobalMetadata adds to a type and its fields. Only the program gets it,
+ * the classes of macros stay as they are written. */
 static void apply_global_metas(Compiler *c, Module *m, TypeDecl *td) {
     /* a declaration without a name holds a module level field */
     const char *path = m->path->s, *own = path;
@@ -597,14 +596,13 @@ static bool apply_patch(const Patch *p, FieldDecl *fd) {
     return true;
 }
 
-/* Fields that macros have removed or given another type, see Compiler.patches. */
+/* Fields that macros have removed or given another type in the program, see Compiler.patches. */
 static void apply_patches(Compiler *c, Module *m, TypeDecl *td) {
-    Compiler *owner = c->main ? c->main : c;
     if (td->k == TD_IMPORT || td->k == TD_USING || !td->name)
         return;
     const char *path = m->pack->len ? hx_join(c->k, m->pack->s, ".", td->name->s) : td->name->s;
-    for (int i = 0; i < owner->patches.n; i++) {
-        const Patch *p = &owner->patches.v[i];
+    for (int i = 0; i < c->patches.n; i++) {
+        const Patch *p = &c->patches.v[i];
         if (strcmp(p->owner, path) != 0)
             continue;
         int kept = 0;
@@ -729,7 +727,7 @@ static void check_field_names(Compiler *c, Module *m) {
 static void declare_types(Compiler *c, Module *m) {
     for (int i = 0; i < m->ast->decls.n; i++) {
         TypeDecl *td = m->ast->decls.v[i];
-        if ((c->main ? c->main : c)->gmetas.n && td->k != TD_IMPORT && td->k != TD_USING)
+        if (c->gmetas.n && td->k != TD_IMPORT && td->k != TD_USING)
             apply_global_metas(c, m, td);
         apply_patches(c, m, td);
         if (td->k == TD_FIELD) {

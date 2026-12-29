@@ -106,6 +106,7 @@
   "macro_value_numbers": {"source": "unit/src/unit/TestMacro.hx", "line": 86, "stdout": "[1,-2,-3]\n"},
   "macro_written_floats": {"source": "unit/src/unit/TestType.hx", "line": 8, "output": "macro_written_floats.out"},
   "patched_fields": {"source": "misc/projects/Issue8567/src/Main.hx", "line": 1, "stdout": "Main.hx:15: x:String f:(a : Float) -> Bool\n"},
+  "patches_not_in_macros": {"args": ["--macro", "Hub.use()"], "stdout": "{mark: [1]} false null\n{} true null\n"},
   "printer_all": {"source": "unit/src/unit/TestMisc.hx", "line": 1, "output": "printer_all.out"},
   "reified_field_place": {"source": "unit/src/unit/TestMacro.hx", "line": 1, "error": {"code": "FIELD_NOT_FOUND", "line": 3, "haxe": "String has no field bar"}},
   "reified_first_field_name": {"source": "unit/src/unit/TestMacro.hx", "line": 1, "stdout": "Main.hx:7: {a: 1, zip: 2}\nMain.hx:9: {$x: 1}\n"},
