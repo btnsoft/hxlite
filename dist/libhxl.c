@@ -1854,6 +1854,7 @@ static bool is_generic_param(Compiler *c, Decl *d);
 static TExpr *new_param(Compiler *c, Type *t, TExpr **args, int n, Pos p);
 /* The first return that is not at the end, NULL when there is none. */
 static TExpr *find_early_return(TExpr *e, bool last);
+static bool tx_has_effect(Compiler *c, TExpr *e); /* it does more than give a value */
 
 /* ---- flow.c: control flow and walking through typed trees ---- */
 
@@ -2880,6 +2881,7 @@ typedef struct Mac {
     VEC(SrcFile *) files;       /* files that positions name by index or by path */
     Diag last;                  /* the compiler error most recently handed to a script */
     int depth;                  /* macros running inside each other */
+    int inline_depth;           /* bodies shown in the place of calls, inside each other */
     bool typed;                 /* every body has been typed */
 } Mac;
 
@@ -20803,6 +20805,10 @@ static bool has_effect(Compiler *c, TExpr *e, InitCall *call) {
             return true;
     }
     return false;
+}
+
+static bool tx_has_effect(Compiler *c, TExpr *e) {
+    return has_effect(c, e, NULL);
 }
 
 /* The empty function that a call statement stands for, when nothing but its receiver and
@@ -43627,9 +43633,284 @@ static TExpr *cast_literal(Compiler *c, TExpr *e, const Field *f) {
     return cast;
 }
 
+/* ---- inline calls as macros see them ---- */
+
+/* The compiler of Haxe has replaced the calls of inline functions by the time macros look at a typed
+ * tree. Here they stay calls until code is generated, so the replacement is made for the macro: for
+ * functions that are an expression or a list of them. The call of any other one is shown as it is. */
+typedef struct Inlining {
+    Compiler *c;
+    TFunc *fn;
+    TExpr *self;   /* what `this` stands for, NULL in a static function */
+    TExpr **given; /* what the parameters stand for */
+    int *reads;    /* of each parameter, those of `this` are behind them */
+    Decl *owner;
+    Type **owner_args;
+    TParams *params; /* of the function itself */
+    Type **param_args;
+    Pos pos;
+    bool keep_pos;
+} Inlining;
+
+enum { MAX_INLINE_DEPTH = 30 };
+
+static int inlined_param(const Inlining *in, const Var *v) {
+    for (int i = 0; i < in->fn->nargs; i++) {
+        if (in->fn->args[i].v == v)
+            return i;
+    }
+    return -1;
+}
+
+/* Counts the reads of the parameters. False when there is something in e that is not replaced. */
+static bool can_inline(Inlining *in, TExpr *e) {
+    if (!e)
+        return true;
+    int param;
+    switch (e->k) {
+    case X_INT:
+    case X_FLOAT:
+    case X_STRING:
+    case X_BOOL:
+    case X_NULL:
+    case X_TYPE:
+        return true;
+    case X_THIS:
+        in->reads[in->fn->nargs]++;
+        return in->self != NULL;
+    case X_LOCAL:
+        param = inlined_param(in, e->v);
+        if (param < 0 || e->v->mutated || e->v->captured)
+            return false;
+        in->reads[param]++;
+        return true;
+    case X_FIELD:
+    case X_ARRAY:
+    case X_ARRAYDECL:
+    case X_CALL:
+    case X_NEW:
+    case X_BINOP:
+    case X_UNOP:
+    case X_CAST:
+    case X_PAREN:
+        break;
+    default:
+        return false;
+    }
+    if (e->a && e->a->k == X_SUPER)
+        return false;
+    for (int i = 0, n = child_count(e); i < n; i++) {
+        if (!can_inline(in, iter_children(e, i)))
+            return false;
+    }
+    return true;
+}
+
+static Type *inlined_type(const Inlining *in, Type *t) {
+    if (t && in->owner_args)
+        t = ty_apply(in->c, &in->owner->params, in->owner_args, t);
+    if (t && in->param_args)
+        t = ty_apply(in->c, in->params, in->param_args, t);
+    return t;
+}
+
+static TExpr *inlined_copy(const Inlining *in, TExpr *e) {
+    if (!e)
+        return NULL;
+    if (e->k == X_THIS)
+        return in->self;
+    if (e->k == X_LOCAL)
+        return in->given[inlined_param(in, e->v)];
+    TExpr *copy = ANEW(CA(in->c), TExpr);
+    *copy = *e;
+    copy->t = inlined_type(in, e->t);
+    if (!in->keep_pos)
+        copy->pos = in->pos;
+    copy->a = inlined_copy(in, e->a);
+    copy->b = inlined_copy(in, e->b);
+    copy->c = inlined_copy(in, e->c);
+    copy->args = arena_alloc(CA(in->c), sizeof *copy->args * (size_t)(e->nargs + 1));
+    for (int i = 0; i < e->nargs; i++)
+        copy->args[i] = inlined_copy(in, e->args[i]);
+    return copy;
+}
+
+static bool is_defined(const Compiler *c, const char *name) {
+    for (const Define *d = c->defs; d; d = d->next) {
+        if (!strcmp(d->name->s, name))
+            return true;
+    }
+    return false;
+}
+
+static bool same_but_for_null(Compiler *c, Type *a, Type *b) {
+    const int mark = trail_mark(c);
+    const bool same = ty_eq(c, ty_strip_null(c, ty_resolve(a)), ty_strip_null(c, ty_resolve(b)), EQ_STRICT);
+    trail_undo(c, mark);
+    return same;
+}
+
+static TExpr *unchecked_cast(Compiler *c, TExpr *e, Type *t) {
+    TExpr *cast = tx(c, X_CAST, t, e->pos);
+    cast->a = e;
+    return cast;
+}
+
+/* The function whose body stands for the call e, NULL when the call stays. What is inline in the
+ * library is not always so in that of Haxe; the arguments of Rest are what programs meet. */
+static TFunc *shown_inline(Compiler *c, const TExpr *e) {
+    const Field *f = e->a->k == X_FIELD ? e->a->fld : NULL;
+    if (!f || !f->owner || f->kind != F_METHOD || f->flags & (FF_OVERLOAD | FF_GENERIC) ||
+        (f->meth != M_INLINE && e->a->flag2 != CALL_INLINE) || !strcmp(f->name->s, "new") ||
+        (f->owner->flags & DF_STD && f->owner->path != ATOM(c, "haxe.Rest")) ||
+        (e->a->a && e->a->a->k == X_SUPER))
+        return NULL;
+    if (!(f->flags & FF_EXTERN) && e->a->flag2 != CALL_INLINE && is_defined(c, "no-inline"))
+        return NULL;
+    type_field_body(c, e->a->fld);
+    return f->expr && f->expr->k == X_FUNC ? f->expr->fn : NULL;
+}
+
+/* What the type parameters of the function and its class stand for in the call e. */
+static bool find_inlined_types(Inlining *in, const TExpr *e) {
+    Compiler *c = in->c;
+    Field *f = e->a->fld;
+    in->owner = f->owner;
+    if (in->self && f->owner->params.n) {
+        Type *host = ty_follow(c, in->self->t);
+        if (f->owner->k != D_ABSTRACT && host->k == TY_INST)
+            host = ty_super(c, host, f->owner);
+        if (!host || host->k != TY_INST || host->i.d != f->owner)
+            return false;
+        in->owner_args = host->i.p;
+    }
+    if (f->params.n) {
+        Type *own = in->owner_args ? ty_apply(c, &f->owner->params, in->owner_args, f->type)
+                                   : f->type;
+        in->params = &f->params;
+        own = inst_params(c, &f->params, own, &in->param_args);
+        if (!ty_unify(c, e->a->t, own))
+            return false;
+    }
+    return true;
+}
+
+/* The tree that stands for the call e of an inline function, NULL when the call stays. */
+static TExpr *inlined_call(Mac *m, TExpr *e) {
+    Compiler *c = C;
+    TFunc *fn = m->inline_depth < MAX_INLINE_DEPTH ? shown_inline(c, e) : NULL;
+    if (!fn || !fn->body)
+        return NULL;
+    const int hidden = e->flag; /* the receiver of an abstract is the first argument */
+    const int n = fn->nargs;
+    Inlining in = {.c = c, .fn = fn, .pos = e->pos, .keep_pos = is_defined(c, "keep-inline-positions")};
+    in.reads = arena_alloc(CA(c), sizeof *in.reads * (size_t)(n + 1));
+    memset(in.reads, 0, sizeof *in.reads * (size_t)(n + 1));
+    in.given = arena_alloc(CA(c), sizeof *in.given * (size_t)(n + 1));
+    if (hidden && (!n || !e->nargs))
+        return NULL;
+    in.self = hidden ? e->args[0] : e->a->flag == FA_STATIC ? NULL : e->a->a;
+
+    const bool nothing = is_void(c, fn->ret);
+    TExpr *body = fn->body;
+    if (!nothing) {
+        while (body->k == X_BLOCK && body->nargs == 1)
+            body = body->args[0];
+        if (body->k != X_RETURN || !body->a)
+            return NULL;
+        body = body->a;
+    }
+    const bool list = nothing && body->k == X_BLOCK;
+    for (int i = 0; i < (list ? body->nargs : 1); i++) {
+        if (!can_inline(&in, list ? body->args[i] : body))
+            return NULL;
+    }
+    if (!find_inlined_types(&in, e))
+        return NULL;
+
+    /* the arguments, and variables for those that must not be repeated or left out */
+    TExpr **out = arena_alloc(CA(c), sizeof *out * (size_t)(n + 2 + (list ? body->nargs : 1)));
+    int nout = 0;
+    for (int i = hidden ? 0 : -1; i < n; i++) {
+        const bool is_self = i < 0 || (hidden && i == 0);
+        if (i < 0 && !in.self)
+            continue;
+        TExpr *arg = i < 0 ? in.self : i < e->nargs ? e->args[i] : NULL;
+        TExpr *def = i < 0 ? NULL : fn->args[i].def;
+        const int reads = in.reads[i < 0 ? n : i];
+        if (!is_self && fn->args[i].v->is_rest)
+            return NULL;
+        const bool missing = !arg || arg->k == X_NULL;
+        const bool is_null = missing && (!def || def->k == X_NULL);
+        if (is_null) {
+            arg = tx_null(c, e->pos);
+            arg->t = inlined_type(&in, fn->args[i].v->type);
+        } else if (missing) {
+            if (!is_literal(def))
+                return NULL;
+            arg = def;
+        } else if (def && def->k != X_NULL) {
+            return NULL;
+        }
+        for (TExpr *inner; arg->k == X_CALL && (m->inline_depth++, inner = inlined_call(m, arg),
+                                                m->inline_depth--, inner);)
+            arg = inner;
+        Type *want = i < 0 ? arg->t : inlined_type(&in, fn->args[i].v->type);
+        if (hidden && i == 0)
+            arg = unchecked_cast(c, arg, want);
+        const TExpr *plain = arg;
+        while (plain->k == X_CAST && !plain->flag)
+            plain = plain->a;
+        const bool simple = is_literal(plain) || plain->k == X_LOCAL || plain->k == X_THIS;
+        if (is_null && !reads) /* what Haxe leaves of the variable */
+            out[nout++] = tx_block(c, NULL, 0, c->t_void, e->pos);
+        else if (is_null || tx_has_effect(c, arg) || (reads > 1 && !simple)) {
+            Var *v = new_var(c, i < 0 ? ATOM(c, "_this") : fn->args[i].v->name, want, e->pos);
+            out[nout] = tx(c, X_VAR, c->t_void, e->pos);
+            out[nout]->v = v;
+            out[nout++]->a = arg;
+            arg = tx(c, X_LOCAL, want, e->pos);
+            arg->v = v;
+        }
+        if (i < 0)
+            in.self = arg;
+        else
+            in.given[i] = arg;
+        if (hidden && i == 0)
+            in.self = arg;
+    }
+
+    if (nothing) {
+        for (int i = 0; i < (list ? body->nargs : 1); i++)
+            out[nout++] = inlined_copy(&in, list ? body->args[i] : body);
+        if (list && !body->nargs)
+            out[nout++] = tx_null(c, e->pos);
+        return tx_block(c, out, nout, e->t, e->pos);
+    }
+    TExpr *value = inlined_copy(&in, body);
+    if (!same_but_for_null(c, value->t, e->t))
+        value = unchecked_cast(c, value, e->t);
+    if (!nout)
+        return value;
+    out[nout++] = value;
+    return tx_block(c, out, nout, e->t, e->pos);
+}
+
+static Value tx_val(Mac *m, TExpr *e, bool called);
+
+static Value inlined_val(Mac *m, TExpr *e, bool called) {
+    m->inline_depth++;
+    Value v = tx_val(m, e, called);
+    m->inline_depth--;
+    return v;
+}
+
 static Value tx_val(Mac *m, TExpr *e, bool called) {
     if (!e)
         return NULLV;
+    TExpr *replaced = e->k == X_CALL ? inlined_call(m, e) : NULL;
+    if (replaced)
+        return inlined_val(m, replaced, called);
     Compiler *c = C;
     if (is_literal(e) && e->fld && e->fld->type)
         e = cast_literal(c, e, e->fld);

@@ -718,6 +718,7 @@ bool is_generic_param(Compiler *c, Decl *d);
 TExpr *new_param(Compiler *c, Type *t, TExpr **args, int n, Pos p);
 /* The first return that is not at the end, NULL when there is none. */
 TExpr *find_early_return(TExpr *e, bool last);
+bool tx_has_effect(Compiler *c, TExpr *e); /* it does more than give a value */
 
 /* ---- flow.c: control flow and walking through typed trees ---- */
 

@@ -456,6 +456,10 @@ static bool has_effect(Compiler *c, TExpr *e, InitCall *call) {
     return false;
 }
 
+bool tx_has_effect(Compiler *c, TExpr *e) {
+    return has_effect(c, e, NULL);
+}
+
 /* The empty function that a call statement stands for, when nothing but its receiver and
  * arguments can be left of the call. *ft is the type of the function as it is called. */
 static TFunc *find_empty_inline(Compiler *c, TExpr *e, Type **ft) {

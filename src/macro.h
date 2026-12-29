@@ -83,6 +83,7 @@ typedef struct Mac {
     VEC(SrcFile *) files;       /* files that positions name by index or by path */
     Diag last;                  /* the compiler error most recently handed to a script */
     int depth;                  /* macros running inside each other */
+    int inline_depth;           /* bodies shown in the place of calls, inside each other */
     bool typed;                 /* every body has been typed */
 } Mac;
 
