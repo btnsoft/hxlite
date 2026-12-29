@@ -2,7 +2,7 @@ package sys.thread;
 
 import eval.vm.NativeThread;
 
-abstract Thread(NativeThread) {
+abstract Thread(NativeThread) from NativeThread {
 	public var events(get, never):EventLoop;
 
 	inline function new(t:NativeThread) this = t;
