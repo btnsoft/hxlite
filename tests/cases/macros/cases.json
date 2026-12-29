@@ -126,6 +126,7 @@
   "rest_macro_quote": {"source": "unit/src/unit/TestRest.hx", "line": 150, "stdout": "Main.hx:10: 8\n"},
   "store_changed_tree": {"stdout": "3\n11\n406\n1a\n[9,6,4]\nx3\n11\n[a1]\n9\n[1,2]\n"},
   "struct_method_optional": {"stdout": "{ f : (a : Int, ?b : Int) -> Void }\n{ f : (?b : Null<Int>) -> Void }\n(a : Int, ?b : Int) -> Void\n(?a : Null<Int>) -> Void\n"},
+  "structure_field_expr": {"stdout": "Main.hx:27: a:true f:true hasNext:true reset:true size:true\n"},
   "surplus_macro_argument": {"source": "unit/src/unit/TestMacro.hx", "line": 1, "error": {"code": "CALL_ARITY", "line": 5, "haxe": "Too many arguments"}},
   "throw_type_macro": {"edge": true, "error": {"code": "MACRO_CONTEXT", "line": 2}},
   "throw_type_macro_cls": {"edge": true, "error": {"code": "MACRO_CONTEXT", "line": 2}},

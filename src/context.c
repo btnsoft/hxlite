@@ -1896,7 +1896,8 @@ static Value tx_val(Mac *m, TExpr *e, bool called) {
 API(field_expr_val) {
     USE;
     Field *f = AS(Handle, a[0])->p;
-    if (f->kind == F_CTOR)
+    /* fields of structures have no owner and no value */
+    if (f->kind == F_CTOR || (!f->owner && !f->expr))
         return;
     before_typing(m);
     type_field_body(C, f);
