@@ -1,4 +1,5 @@
 {
+  "any_and_either_arguments": {"stdout": "value a\nvalue 3\ncode \"a\"\ncode 1 + 2\ncode \"a\"\n"},
   "autobuild_generic_parent": {"stdout": "Main.hx:9: OfPlain OfParam \n"},
   "autobuild_order": {"source": "misc/projects/Issue11582/Main.hx", "line": 1, "stdout": "own one two .\nown2 own1 parent1 parent2 two .\none three two .\n"},
   "base_type_path_in_macro": {"source": "unit/src/unit/TestMacro.hx", "line": 5, "stdout": "Main.hx:9: StdTypes\n"},
@@ -16,6 +17,7 @@
   "empty_position": {"edge": true, "stdout": "M.hx:2: #pos(Main.hx:1: character 39)\nM.hx:2: #pos(Main.hx:1: character 40)\nM.hx:2: #pos(Main.hx:1: character 44)\nM.hx:2: #pos(Main.hx:1: characters 4-5)\n", "check_stdout": "M.hx:2: #pos(Main.hx:1: character 39)\nM.hx:2: #pos(Main.hx:1: character 40)\nM.hx:2: #pos(Main.hx:1: character 44)\nM.hx:2: #pos(Main.hx:1: characters 4-5)\n"},
   "expr_tools": {"source": "unit/src/unit/TestMisc.hx", "line": 1, "output": "expr_tools.out"},
   "format_macro": {"source": "unit/src/unit/TestMacro.hx", "line": 5, "stdout": "Main.hx:6: a3b,3,$x,cost: $5 q 4!,,3q,end$,$1 {x},a${x}\nMain.hx:7: (\"a\" + x + \"b\" : String)\nMain.hx:7: (\"\" + x : String)\nMain.hx:7: (\"\" + \"$x\" : String)\nMain.hx:7: (\"a\" + \"$b \" + x + \"-\" + y_2 : String)\nMain.hx:7: (\"\" : String)\nMain.hx:7: (\"end\" + \"$\" : String)\nMain.hx:7: (\"\" + x + y_2 : String)\nMain.hx:7: (\"\" + \"$1 {x}\" : String)\n"},
+  "function_literal_argument": {"stdout": "1006\n0\n[2,3]\n10\n1000\n"},
   "generic_build_in_macro": {"edge": true, "stdout": "", "exit": 1, "stderr": "G.hx:2:35: error[MACRO_CONTEXT] @:genericBuild cannot be used in macros\n"},
   "generic_class_with_macro": {"source": "unit/src/unit/TestGeneric.hx", "line": 9, "stdout": "Main.hx:2: 1\n"},
   "genericbuild_bad": {"edge": true, "error": {"code": "MACRO_CONTEXT", "line": 2}},
@@ -75,6 +77,7 @@
   "macro_module_separate": {"source": "unit/src/unit/UnitBuilder.hx", "line": 60, "error": {"line": 8, "code": "TYPE_NOT_FOUND", "haxe": "Type not found : Token"}},
   "macro_module_using": {"source": "unit/src/unit/UnitBuilder.hx", "line": 60, "stdout": "[value]\n"},
   "macro_number_separators": {"source": "unit/src/unit/TestType.hx", "line": 8, "stdout": "Main.hx:1: EConst(CInt(1_0,i32))\nMain.hx:1: EConst(CInt(5,i32))\nMain.hx:1: EConst(CFloat(1_0,f64))\nMain.hx:1: EConst(CFloat(5,f64))\nMain.hx:1: EConst(CInt(1_0,u32))\nMain.hx:1: EConst(CInt(0xF_F,u32))\nMain.hx:1: EConst(CFloat(1.5,f64))\nMain.hx:1: EConst(CFloat(1_2.5e1_0,f64))\nMain.hx:1: EConst(CInt(3,i32))\n"},
+  "macro_option_arguments": {"args": ["--macro", "M.note(\"t\", \"x\", \"y\", \"z\", [\"p\", 1])", "--macro", "M.note(\"u\", 5)"], "stdout": "t x y z [p,1]\nu 5 null null null\n"},
   "macro_parse_place": {"source": "unit/src/unit/TestMain.hx", "line": 1, "stdout": "Main.hx:1: Expected expression 46-51,2\n"},
   "macro_position_argument": {"source": "unit/src/unit/TestType.hx", "line": 8, "stdout": "Main.hx:12: (function(pos:StdTypes.Null<haxe.PosInfos> = null):StdTypes.Int return pos.lineNumber)({ fileName : \"Main.hx\", lineNumber : 4, className : \"Main\", methodName : \"main\" })\nMain.hx:12: \"Main.hx\"5\"Main\"\"main\"\nMain.hx:12: no\nMain.hx:12: Main.q(1, { fileName : \"Main.hx\", lineNumber : 12, className : \"Main\", methodName : \"main\" })\nMain.hx:12: (function(x:StdTypes.Null<StdTypes.Int> = null, p:StdTypes.Null<haxe.PosInfos> = null):StdTypes.Null<StdTypes.Int> return x)(null, { fileName : \"Main.hx\", lineNumber : 12, className : \"Main\", methodName : \"main\" })\nMain.hx:12: (function():StdTypes.Int return 1)()\n"},
   "macro_read_directory": {"source": "sys/src/TestFileSystem.hx", "line": 5, "stdout": "Main.hx:17: [A,B]\nMain.hx:18: 11\nMain.hx:19: true\nMain.hx:20: missing: No such file or directory\n"},

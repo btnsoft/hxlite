@@ -3200,8 +3200,8 @@ Native macro_native(const char *name) {
 
 /* ---- arguments of a macro ---- */
 
-/* Whether a parameter takes syntax: Expr, Dynamic, Any or something unknown, also behind Null<T>
- * and typedefs. */
+/* Whether a parameter takes syntax: Expr, Dynamic, something unknown or an EitherType with one of
+ * them, also behind Null<T> and typedefs. */
 static bool is_expr_type(Compiler *mc, Type *t) {
     for (int i = 0; i < 20; i++) {
         t = ty_resolve(t);
@@ -3209,8 +3209,10 @@ static bool is_expr_type(Compiler *mc, Type *t) {
             return true;
         if (t->k != TY_INST)
             return false;
-        if (same_type_path(t->i.d, "haxe.macro.Expr") || t->i.d == mc->d_any)
+        if (same_type_path(t->i.d, "haxe.macro.Expr"))
             return true;
+        if (same_type_path(t->i.d, "haxe.extern.EitherType"))
+            return is_expr_type(mc, t->i.p[0]) || is_expr_type(mc, t->i.p[1]);
         if (t->i.d == mc->d_null)
             t = t->i.p[0];
         else if (t->i.d->k == D_TYPEDEF)
@@ -3385,16 +3387,79 @@ static Value convert_constant(Mac *m, Compiler *c, const TArg *param, Expr *e) {
             return INTV(member->i);
     }
     Value v;
-    if (!constant_value(m, e, &v))
+    if (!constant_value(m, e, &v)) {
+        if (expected->k == TY_INST && expected->i.d == mc->d_any)
+            return NULLV; /* as in Haxe */
         FAIL(c, "TYPE_MISMATCH", e->pos, "haxe.macro.Expr should be %s\nFor function argument '%s'",
              ty_str(mc, param->t), param->name ? param->name->s : "");
+    }
     check_constant(mc, e, param->t);
     return v;
 }
 
-static Value convert_argument(Mac *m, Compiler *c, const TArg *param, Expr *e, Pos p) {
+static bool is_function_literal(const Expr *e) {
+    while (e->k == E_PAREN || e->k == E_META)
+        e = e->a;
+    return e->k == E_FUNCTION;
+}
+
+/* A function written as an argument for a parameter that takes a function. The macro gets it ready to
+ * be called: it becomes the result of a function in a module of its own on the macro side, so it
+ * knows nothing of the code around the call. */
+static Value convert_function(Mac *m, Compiler *c, const TArg *param, Expr *e, Pos p) {
+    Compiler *mc = m->mc;
+    /* the two compilers must not share the tree */
+    Value syntax = convert_syntax(m, c, param, e, p);
+    MacCtx x = {.up = m->cur, .c = c, .pos = p, .base = m->vm->nframes};
+    m->cur = &x;
+    Expr *copy = un_expr(m, syntax, e->pos);
+    m->cur = x.up;
+
+    FieldDecl *fd = ANEW(CA(mc), FieldDecl);
+    fd->name = ATOM(mc, "make");
+    fd->kind = FD_FUN;
+    fd->flags = AC_STATIC | AC_PUBLIC;
+    fd->pos = fd->npos = e->pos;
+    fd->fn = ANEW(CA(mc), Func);
+    fd->fn->body = mk_expr(mc->k, E_RETURN, e->pos);
+    fd->fn->body->a = copy;
+    TypeDecl *td = ANEW(CA(mc), TypeDecl);
+    td->k = TD_CLASS;
+    td->name = ATOM(mc, hx_sprintf(mc->k, "MacroArgument_%d", mc->modlist.n));
+    td->pos = td->npos = e->pos;
+    VPUSH(CA(mc), &td->fields, fd);
+    ModuleDecl *md = ANEW(CA(mc), ModuleDecl);
+    VPUSH(CA(mc), &md->decls, td);
+
+    Decl *d = find_module_type(add_types(mc, td->name, e->pos.f, md, e->pos, true), td->name);
+    ensure(mc, d, PH_FIELDS);
+    Field *make = decl_static(mc, d, fd->name);
+    make->type = ty_fun(mc, NULL, 0, ty_under(mc, param->t));
+    make->sig = SIG_READY;
+    make->incomplete = false;
+    Proto *run = code_add(mc, m->vm, make);
+    Value r = NULLV;
+    if (!run || !vm_call_proto(m->vm, run, NULL, 0, &r))
+        raise_exc(m, c, p);
+    return r;
+}
+
+/* data: a call after --macro, its arguments are constants whatever the parameter is. */
+static Value convert_argument(Mac *m, Compiler *c, const TArg *param, Expr *e, bool data, Pos p) {
+    if (data) {
+        Value v;
+        const Type *t = ty_follow(m->mc, param->t);
+        const bool may_name = t->k == TY_INST && t->i.d->flags & DF_ENUM_ABSTRACT;
+        if (may_name || constant_value(m, plain_literal(c, e), &v))
+            return convert_constant(m, c, param, e);
+        if (e->k == E_IDENT)
+            FAIL(c, "NAME_UNKNOWN", e->pos, "Unknown identifier : %s", e->name->s);
+        FAIL(c, "MACRO_CONTEXT", e->pos, "Argument should be a constant");
+    }
     if (is_expr_type(m->mc, param->t))
         return convert_syntax(m, c, param, e, p);
+    if (is_function_literal(e) && ty_under(m->mc, param->t)->k == TY_FUN)
+        return convert_function(m, c, param, e, p);
     return convert_constant(m, c, param, e);
 }
 
@@ -3403,6 +3468,7 @@ typedef struct ArgumentTry {
     Compiler *c;
     const TArg *param;
     Expr *e;
+    bool data;
     Pos p;
     Value r;
 } ArgumentTry;
@@ -3410,16 +3476,17 @@ typedef struct ArgumentTry {
 static void try_convert_argument(Compiler *mc, void *ud) {
     (void)mc;
     ArgumentTry *q = ud;
-    q->r = convert_argument(q->m, q->c, q->param, q->e, q->p);
+    q->r = convert_argument(q->m, q->c, q->param, q->e, q->data, q->p);
 }
 
 /* The values for the parameters of the macro function f, in the arena of c; *count of them.
  * Collection has to be off, nothing else refers to them.
  * this_e: the value in front of an extension call, it becomes the first argument.
+ * data: see convert_argument().
  * An optional parameter is passed over when its argument fits a later one; an Array<Expr> or
  * Rest<Expr> at the end takes everything that is left. */
 static Value *convert_arguments(Mac *m, Compiler *c, Field *f, ExprVec *args, TExpr *this_e,
-                                int *count, Pos p) {
+                                bool data, int *count, Pos p) {
     Compiler *mc = m->mc;
     Type *type = ty_follow(mc, field_type(mc, f));
     const int n = type->fn.n;
@@ -3435,35 +3502,35 @@ static Value *convert_arguments(Mac *m, Compiler *c, Field *f, ExprVec *args, TE
         const TArg *param = &type->fn.a[i];
         Type *t = ty_follow(mc, param->t);
         bool rest = t->k == TY_INST && same_type_path(t->i.d, "haxe.Rest");
-        if (i == n - 1 && t->k == TY_INST && (t->i.d == mc->d_array || rest) &&
+        if (!data && i == n - 1 && t->k == TY_INST && (t->i.d == mc->d_array || rest) &&
             is_expr_type(mc, t->i.p[0])) {
             v[i] = arr(m);
             const TArg element = {NULL, false, t->i.p[0]};
             for (; next < all.n; next++)
-                push(m, v[i], convert_argument(m, c, &element, all.v[next], p));
+                push(m, v[i], convert_argument(m, c, &element, all.v[next], data, p));
             break;
         }
 
         if (next < all.n) {
             const bool may_skip = param->opt && all.n - next < n - i;
             if (!may_skip) {
-                v[i] = convert_argument(m, c, param, all.v[next++], p);
+                v[i] = convert_argument(m, c, param, all.v[next++], data, p);
                 continue;
             }
-            ArgumentTry q = {m, c, param, all.v[next], p, NULLV};
+            ArgumentTry q = {m, c, param, all.v[next], data, p, NULLV};
             if (attempt(mc, try_convert_argument, &q)) {
                 v[i] = q.r;
                 next++;
                 continue;
             }
         }
-        const bool wants_syntax = is_expr_type(mc, param->t);
+        const bool wants_syntax = !data && is_expr_type(mc, param->t);
         if (!param->opt)
             FAIL(c, "CALL_ARITY", p, "Not enough arguments, expected %s:%s",
                  param->name ? param->name->s : "",
                  wants_syntax ? "Dynamic" : ty_str(mc, param->t));
         if (wants_syntax)
-            v[i] = convert_argument(m, c, param, mk_ident(c->k, "null", p), p);
+            v[i] = convert_argument(m, c, param, mk_ident(c->k, "null", p), data, p);
         else
             v[i] = NULLV;
     }
@@ -3652,7 +3719,7 @@ Expr *macro_expand(Compiler *c, Field *f, ExprVec *args, TExpr *this_e, WithType
     bool gc = m->vm->gc_off;
     m->vm->gc_off = true;
     int n;
-    Value *v = convert_arguments(m, c, g, args, this_e, &n, p);
+    Value *v = convert_arguments(m, c, g, args, this_e, false, &n, p);
     MacCtx x = {.c = c, .pos = p, .expected = w.k == W_TYPE ? w.t : NULL};
     Value r = enter_macro(m, &x, g, v, n);
     set_expected_result(m, "Expr", r);
@@ -3792,7 +3859,8 @@ static Value build_call(Mac *m, Compiler *c, Expr *e, MacCtx *x, Pos at) {
     if (x->build && !is_void(mc, ret) && !ty_unify(mc, ret, fields))
         unify_fail(mc, ret, fields, f->pos);
     int nargs;
-    Value *v = convert_arguments(m, c, f, &e->args, NULL, &nargs, at);
+    const bool after_macro = !x->build && !x->used;
+    Value *v = convert_arguments(m, c, f, &e->args, NULL, after_macro, &nargs, at);
     return enter_macro(m, x, f, v, nargs);
 }
 
