@@ -23,6 +23,7 @@
   "final_metadata_write": {"source": "unit/src/unit/TestType.hx", "line": 9, "error": {"code": "READ_ONLY", "line": 9, "haxe": "This expression cannot be accessed for writing"}},
   "final_method_to_plain_structure": {"source": "unit/src/unit/TestMisc.hx", "line": 1, "error": {"code": "TYPE_MISMATCH", "line": 2, "haxe": "error: Cannot unify final and non-final fields"}},
   "final_value_first": {"source": "unit/src/unit/TestMisc.hx", "line": 1, "error": {"code": "NAME_UNKNOWN", "line": 4, "haxe": "Unknown identifier : missing"}},
+  "float_from_int_constant": {"stdout": "Main.hx:16: 1.4370048e+12,-1.4370048e+12,1.4370048e+12,1.4370048e+12,1.4370048e+12\nMain.hx:17: 1.4370048e+12,2233883647\nMain.hx:18: -1809244160,-1809244160\nMain.hx:20: -1809244160\nMain.hx:21: 86400000,TFloat\n"},
   "getter_type": {"source": "unit/src/unit/TestMisc.hx", "line": 1, "error": {"code": "TYPE_MISMATCH", "line": 6, "haxe": "In method get_size required by property size"}},
   "getter_void": {"edge": true, "error": {"code": "INVALID_VALUE", "line": 1}},
   "incdec_get": {"edge": true, "error": {"code": "NOT_INDEXABLE", "line": 2}},

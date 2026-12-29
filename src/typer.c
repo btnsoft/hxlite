@@ -3650,6 +3650,19 @@ static void check_may_have_init(Compiler *c, Field *f) {
 
 /* The initializer of a variable. A value of an enum abstract is converted to the type below the
  * abstract, and an inline variable gets its constant. */
+/* An Int constant that a field of type Float starts with becomes a Float. Other places keep the Int,
+ * so that a product of it can overflow, as it does in Haxe. */
+static TExpr *float_constant(Compiler *c, TExpr *e, Type *t) {
+    if (e->k != X_INT || !ty_is(c, ty_strip_null(c, t), c->t_float->i.d))
+        return e;
+    char text[48];
+    hx_fmt_float(e->i, text);
+    TExpr *r = tx(c, X_FLOAT, t, e->pos);
+    r->f = e->i;
+    r->s2 = ATOM(c, text); /* macros see it without a point */
+    return r;
+}
+
 static void type_field_init(Compiler *c, Field *f) {
     const FieldDecl *fd = f->ast;
     Decl *d = f->owner;
@@ -3689,12 +3702,16 @@ static void type_field_init(Compiler *c, Field *f) {
              "Cannot access this or other member field in variable initialization");
     if (is_void(c, f->type))
         FAIL(c, "INVALID_VALUE", fd->pos, "Fields of type Void are not allowed");
+    if (!is_enum_value && fd->init->k != E_PAREN)
+        e = float_constant(c, e, f->type);
     f->expr = e;
     VPUSH(CA(c), &c->flows, ((FlowCheck){e, NULL, f->scope})); /* it may hold functions */
     if (f->read == ACC_INLINE) {
         f->constant = fold_value(c, e);
         if (!f->constant)
             FAIL(c, "INLINE", fd->pos, "Inline variable initialization must be a constant value");
+        if (!is_enum_value)
+            f->constant = float_constant(c, f->constant, f->type);
     }
     c->fn = NULL;
 }
