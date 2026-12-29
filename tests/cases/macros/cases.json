@@ -111,6 +111,7 @@
   "macro_value_negate_paren": {"source": "unit/src/unit/TestMacro.hx", "line": 86, "error": {"code": "TYPE_MISMATCH", "line": 3, "haxe": "haxe.macro.Expr should be Int"}},
   "macro_value_numbers": {"source": "unit/src/unit/TestMacro.hx", "line": 86, "stdout": "[1,-2,-3]\n"},
   "macro_written_floats": {"source": "unit/src/unit/TestType.hx", "line": 8, "output": "macro_written_floats.out"},
+  "metadata_before_assignment": {"output": "metadata_before_assignment.out"},
   "patched_fields": {"source": "misc/projects/Issue8567/src/Main.hx", "line": 1, "stdout": "Main.hx:15: x:String f:(a : Float) -> Bool\n"},
   "patches_not_in_macros": {"args": ["--macro", "Hub.use()"], "stdout": "{mark: [1]} false null\n{} true null\n"},
   "printer_all": {"source": "unit/src/unit/TestMisc.hx", "line": 1, "output": "printer_all.out"},

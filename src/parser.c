@@ -245,6 +245,8 @@ static Expr *expr(Parser *p);
 static Expr *secure_expr(Parser *p);
 static Expr *operand(Parser *p, bool *closed);
 static Expr *operators(Parser *p, Expr *left, int limit, bool ternary);
+static int binop_ahead(Lexer *l, int *width);
+static int peek_binop(Parser *p, int *width);
 static bool starts_expr(Parser *p);
 static Expr *markup(Parser *p);
 static Expr *literal(Parser *p);
@@ -1318,8 +1320,69 @@ static Expr *macro_expr(Parser *p, bool *closed) {
     return e;
 }
 
-/* metaEntry operand, and one step more when "is", "->" or an assignment follows: then the
- * metadata covers all of it. Any other operator takes the marked operand as its left side. */
+/* Whether the operators ahead, behind an operand, end in an assignment before anything that takes
+ * the rest of the expression for itself. That can be any number of tokens away, more than the lexer
+ * keeps: a copy of it runs ahead. */
+static bool leads_to_assignment(Parser *p) {
+    if (peek(p)->kind != T_BINOP)
+        return false;
+    Lexer ahead = p->lx;
+    ahead.cond = arena_alloc(&p->c->arena, sizeof *ahead.cond * (size_t)(ahead.ncond + 1));
+    if (ahead.ncond)
+        memcpy(ahead.cond, p->lx.cond, sizeof *ahead.cond * (size_t)ahead.ncond);
+    ahead.ccond = ahead.ncond;
+    int depth = 0;
+    for (;;) {
+        int width = 1;
+        switch (lex_peek(&ahead, 0)->kind) {
+        case T_LPAREN:
+        case T_LBRACK:
+            depth++;
+            break;
+        case T_RPAREN:
+        case T_RBRACK:
+            if (depth-- == 0)
+                return false;
+            break;
+        case T_BINOP: {
+            const int level = precedence(binop_ahead(&ahead, &width));
+            if (!depth && level == PREC_ASSIGN)
+                return true;
+            if (!depth && level == PREC_ARROW)
+                return false;
+            break;
+        }
+        case T_EOF:
+            return false;
+        case T_IDENT:
+        case T_DOLLAR:
+        case T_INT:
+        case T_FLOAT:
+        case T_STR:
+        case T_SSTR:
+        case T_REGEX:
+        case T_UNOP:
+        case T_DOT:
+        case T_QDOT:
+        case T_SPREAD:
+        case K_THIS:
+        case K_NULL:
+        case K_TRUE:
+        case K_FALSE:
+        case K_NEW:
+            break;
+        default:
+            if (!depth)
+                return false;
+        }
+        ahead.qh = (ahead.qh + width) % LOOKAHEAD;
+        ahead.qn -= width;
+    }
+}
+
+/* metaEntry operand, and one step more when "is" or "->" follows. An assignment is marked as a
+ * whole: "@m a + b = c" is @m (a + b = c). Any other operator takes the marked operand as its left
+ * side. */
 static Expr *meta_operand(Parser *p, bool *closed) {
     Pos start = next_pos(p);
     Meta *meta = meta_entry(p);
@@ -1335,8 +1398,11 @@ static Expr *meta_operand(Parser *p, bool *closed) {
         } else if (t->kind == T_ARROW) {
             in = arrow_from(p, in);
             *closed = true;
-        } else if (t->kind == T_BINOP && precedence(t->op) == PREC_ASSIGN) {
-            int op = next(p).op;
+        } else if (leads_to_assignment(p)) {
+            in = operators(p, in, PREC_ARROW, false);
+            int width, op = peek_binop(p, &width);
+            while (width--)
+                skip(p);
             in = mk_binop(p, op, in, secure_expr(p));
             *closed = true;
         }
@@ -1659,8 +1725,8 @@ static Expr *operand(Parser *p, bool *closed) {
 /* The binary operator ahead or OP_NONE, and how many tokens it takes up. Nothing is consumed.
  * The lexer hands over every ">" alone because of type parameters, so ">=", ">>", ">>=", ">>>"
  * and ">>>=" are put together here from tokens without blanks in between. */
-static int peek_binop(Parser *p, int *width) {
-    Token *t = peek(p);
+static int binop_ahead(Lexer *l, int *width) {
+    Token *t = lex_peek(l, 0);
     *width = 1;
     if (t->kind == T_SPREAD)
         return OP_INTERVAL;
@@ -1675,7 +1741,7 @@ static int peek_binop(Parser *p, int *width) {
     int hi = t->hi;
     for (int n = 1;; n++) {
         *width = n;
-        Token *behind = peek_ahead(p, n);
+        Token *behind = lex_peek(l, n);
         if (behind->kind != T_BINOP || behind->lo != hi)
             return shifts[n];
         if (behind->op == OP_ASSIGN) {
@@ -1686,6 +1752,10 @@ static int peek_binop(Parser *p, int *width) {
             return shifts[n];
         hi = behind->hi;
     }
+}
+
+static int peek_binop(Parser *p, int *width) {
+    return binop_ahead(&p->lx, width);
 }
 
 /* Whether the integer at this place is written in decimal digits without a suffix. */
