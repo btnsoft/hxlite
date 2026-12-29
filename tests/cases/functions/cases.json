@@ -43,6 +43,7 @@
   "fn_defparam_order": {"edge": true, "error": {"code": "INVALID_DECLARATION", "line": 1}},
   "fn_defparam_order2": {"edge": true, "error": {"code": "INVALID_DECLARATION", "line": 1}},
   "fn_defparam_order3": {"edge": true, "error": {"code": "INVALID_DECLARATION", "line": 1}},
+  "inferred_method_of_new_class": {"stdout": "x\n"},
   "inline_new_as_argument": {"stdout": "Main.hx:16: 3\nMain.hx:18: 4\nMain.hx:20: 2,2\nMain.hx:23: 7\n"},
   "inline_new_as_dynamic": {"error": {"line": 12, "code": "INLINE"}},
   "inline_new_escapes_as_result": {"error": {"line": 12, "code": "INLINE"}},

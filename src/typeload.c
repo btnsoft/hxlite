@@ -4039,7 +4039,9 @@ Type *field_type(Compiler *c, Field *f) {
     if (f->body == BODY_NONE && f->owner && f->ast) {
         /* reading a method types its body first */
         bool early = f->kind == F_METHOD && c->bodies && c->depth_typing < 90 &&
-                     !(f->owner->flags & DF_STD) && f->owner->phase >= PH_CHECKED;
+                     !(f->owner->flags & DF_STD) && f->owner->phase >= PH_FIELDS;
+        if (early) /* its class may have been loaded only now */
+            ensure(c, f->owner, PH_CHECKED);
         if (f->incomplete || early)
             type_field_body(c, f);
     }
