@@ -4073,8 +4073,8 @@ Type *field_type(Compiler *c, Field *f) {
         FAIL(c, "RECURSIVE_TYPE", f->npos,
              "Loop found in cascading signatures definitions. Please change order/import");
     if (f->body == BODY_NONE && f->owner && f->ast) {
-        /* reading a method types its body first */
-        bool early = f->kind == F_METHOD && c->bodies && c->depth_typing < 90 &&
+        /* reading a field types its body or value first */
+        bool early = has_untyped_body(f) && c->bodies && c->depth_typing < 90 &&
                      !(f->owner->flags & DF_STD) && f->owner->phase >= PH_FIELDS;
         if (early) /* its class may have been loaded only now */
             ensure(c, f->owner, PH_CHECKED);
