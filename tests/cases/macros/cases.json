@@ -55,6 +55,7 @@
   "macro_interfaces_order": {"stdout": "Main.hx:8: C B A\n"},
   "macro_intersection_missing": {"source": "unit/src/unit/issues/Issue8869.hx", "line": 8, "error": {"code": "CONSTRAINT", "line": 8, "haxe": "Constraint check failure for total.T"}},
   "macro_intersection_nested": {"source": "unit/src/unit/issues/Issue8869.hx", "line": 8, "stdout": "42\n"},
+  "macro_library_enum_values": {"stdout": "Main.hx:6: 9,GET\n"},
   "macro_literals_separators": {"source": "unit/src/unit/TestNumericSeparator.hx", "line": 6, "stdout": "123\n255\n4.56\n1200\n"},
   "macro_local_without_value": {"source": "unit/src/unit/TestMacro.hx", "line": 5, "stdout": "Main.hx:7: ok\n"},
   "macro_lookup_case": {"source": "unit/src/unit/issues/Issue2521.hx", "line": 14, "stdout": "Type not found 'main'\nType not found : MaiN\n"},

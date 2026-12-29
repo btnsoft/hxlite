@@ -10300,7 +10300,7 @@ static Decl *new_decl(Compiler *c, Module *m, TypeDecl *td, DeclKind k) {
     if (old && !m->is_std)
         note(c->k, true, "WDeprecatedEnumAbstract", old->pos,
              "`@:enum abstract` is deprecated in favor of `enum abstract`");
-    if (td->flags & AC_ENUM && k == D_ABSTRACT && !m->is_std && !old) {
+    if (td->flags & AC_ENUM && k == D_ABSTRACT && !old) {
         /* macros recognize an enum abstract by this metadata */
         Meta *added = ANEW(CA(c), Meta);
         *added = (Meta){.name = ATOM(c, ":enum"), .pos = td->npos};
@@ -12866,8 +12866,6 @@ static int field_flags(Compiler *c, Decl *d, const Field *f, bool enum_value) {
 /* The metadata that the compiler adds by itself. Only macros see it. */
 static void add_implied_metas(Compiler *c, Decl *d, Field *f, bool enum_value) {
     const FieldDecl *fd = f->ast;
-    if (d->flags & DF_STD)
-        return;
     if (d->k == D_ABSTRACT && is_constructor(fd) && !meta_has(f->meta, ":noCompletion"))
         add_field_meta(c, f, ":noCompletion", NULL);
     if (fd->kind != FD_FUN && fd->init) {
