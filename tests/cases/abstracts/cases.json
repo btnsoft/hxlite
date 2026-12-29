@@ -43,6 +43,7 @@
   "cast_void_stmt": {"source": "misc/projects/Issue2538/Main.hx", "line": 7, "stdout": "called\ncalled\n"},
   "cast_void_variable": {"source": "misc/projects/Issue2538/Main.hx", "line": 7, "error": {"code": "INVALID_VALUE", "line": 4, "haxe": "Cannot use Void as value"}},
   "comm_bad": {"edge": true, "error": {"code": "ABSTRACT_OPERATOR", "line": 1}},
+  "enum_abstract_sibling_value": {"stdout": "5\n5 0\n"},
   "enumabs_block": {"edge": true, "stdout": "Main.hx:2: center,a,x,ab,z\n"},
   "enumabs_inlinefn": {"edge": true, "stdout": "Main.hx:2: center\n"},
   "exact_conversion_first": {"source": "unit/src/unit/issues/Issue3494.hx", "line": 1, "stdout": "Main.hx:9: 2\n"},

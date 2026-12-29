@@ -1158,7 +1158,11 @@ static bool try_abstract_fallback(Compiler *c, const FieldQuery *q, TExpr *host,
     if (!(f->flags & FF_ENUM_VALUE))
         FAIL(c, "INVALID_ACCESS", q->np,
              "Invalid call to static function %s through abstract instance", q->name->s);
-    return false;
+    if (q->mode == MODE_SET)
+        return false;
+    /* A value of an enum abstract knows the others. It is not evaluated for them. */
+    *out = make_access(A_FIELD, NULL, f, field_type(c, f), q->p, q->np);
+    return true;
 }
 
 bool try_field(Compiler *c, TExpr *host, Atom *name, Pos p, Pos np, int mode, Acc *out) {
