@@ -353,6 +353,15 @@
         "Main.hx": "function helper() return 1;\nclass A {}\nclass Main { static function main() helper(); }\nenum E { X; }\n"
       },
       "stdout": "A\nMain\nE\nMain_Fields_\n"
+    },
+    "package_name": {
+      "hxml": "shapes\n--no-output\n--interp\n",
+      "files": {
+        "Names.hx": "class Names { public static macro function add(name:String) { Sys.println(name); return macro $v{name}; } }\n",
+        "shapes/Square.hx": "package shapes; class Square { static var made = Names.add(\"Square\"); }\n",
+        "shapes/round/Circle.hx": "package shapes.round; class Circle { static var made = Names.add(\"Circle\"); }\n"
+      },
+      "stdout": "Square\nCircle\n"
     }
   }
 }

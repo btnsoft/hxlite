@@ -225,6 +225,31 @@ typedef struct Step {
     bool has_macro;
 } Step;
 
+/* Does the name stand for a package? Types begin with a capital letter, after underscores. */
+static bool is_package_name(const char *s) {
+    for (const char *c = s; *c; c++) {
+        if (*c == '.' || *c == '/' || *c == '\\')
+            s = c + 1;
+    }
+    while (*s == '_')
+        s++;
+    return *s >= 'a' && *s <= 'z';
+}
+
+/* A package named without an option: the macro that adds all its modules. */
+static bool include_package(Project *p, Step *step, const char *name) {
+    const char *call = "include('%s', true, null, null, true)";
+    size_t size = strlen(call) + strlen(name) + 1;
+    char *text = new_text(p, size);
+    if (!text)
+        return false;
+    snprintf(text, size, call, name);
+    step->argv[step->argc++] = "--macro";
+    step->argv[step->argc++] = text;
+    step->has_macro = true;
+    return true;
+}
+
 static bool select_interpreter(Project *p, Step *step) {
     if (step->interp)
         return error_at(p, "multiple targets");
@@ -266,6 +291,9 @@ static bool sort_options(Project *p, Step *step) {
                         define);
             step->argv[step->argc++] = "-D";
             step->argv[step->argc++] = define;
+        } else if (is_package_name(s)) {
+            if (!include_package(p, step, s))
+                return false;
         } else if (s[0] != '-') {
             char *module = convert_module_name(p, s, MODULE_PATH);
             if (!module)
