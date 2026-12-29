@@ -739,7 +739,7 @@ static Value class_val(Mac *m, Decl *d) {
     SET("isAbstract", BOOLV(d->flags & DF_ABSTRACT));
     SET("superClass", d->super && d->k == D_CLASS ? inst_ref(m, d->super) : NULLV);
     Value interfaces = arr(m);
-    for (int i = 0; i < d->impl.n; i++)
+    for (int i = d->impl.n - 1; i >= 0; i--) /* the last one named comes first */
         push(m, interfaces, inst_ref(m, d->impl.v[i]));
     SET("interfaces", interfaces);
     SET("fields", new_ref(m, H_FIELDS, d));
