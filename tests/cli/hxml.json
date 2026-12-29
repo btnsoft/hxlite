@@ -328,6 +328,31 @@
         "Main.hx": "class Main {static function main() Sys.print(#if (example && nested && fromExtra) Feature.text() #else \"bad\" #end);}"
       },
       "stdout": "found"
+    },
+    "replaced_library_classes": {
+      "hxml": "-cp .\n-cp lib/_std\n-main Main\n--interp\n",
+      "files": {
+        "In.hx": "class In { public static function s() return \"library\"; }\n",
+        "Main.hx": "class Main { static macro function m() return macro $v{In.s()}; static function main() Sys.println(m() + \" \" + In.s()); }\n",
+        "lib/_std/In.hx": "class In { public static function s() return \"target\"; }\n"
+      },
+      "stdout": "library target\n"
+    },
+    "main_without_target": {
+      "hxml": "-main Main\n--macro M.run()\n",
+      "files": {
+        "M.hx": "import haxe.macro.Context;\nclass M { static function run() Context.onAfterGenerate(() -> Sys.println(haxe.macro.TypedExprTools.toString(Context.getMainExpr(), true))); }\n",
+        "Main.hx": "class Main { static function main() trace(\"never run\"); }\n"
+      },
+      "stdout": "Main.main()\n"
+    },
+    "typed_module_fields": {
+      "hxml": "-main Main\n--macro M.run()\n--interp\n",
+      "files": {
+        "M.hx": "import haxe.macro.Context;\nclass M { static function run() Context.onAfterTyping(l -> for (t in l) switch t { case TClassDecl(_.get() => c) if (c.module == \"Main\"): Sys.println(c.name); case TEnumDecl(_.get() => e) if (e.module == \"Main\"): Sys.println(e.name); case _: }); }\n",
+        "Main.hx": "function helper() return 1;\nclass A {}\nclass Main { static function main() helper(); }\nenum E { X; }\n"
+      },
+      "stdout": "A\nMain\nE\nMain_Fields_\n"
     }
   }
 }

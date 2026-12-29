@@ -180,6 +180,7 @@ class TypedExprTools {
 			case TTry(a, l): mk(ETry(go(a), [for (c in l) {name: bound(c.v), type: hint(c.v.t), expr: inside([c.v], c.expr)}]));
 			case TFor(v, a, b): mk(EFor(mk(EBinop(OpIn, mk(EConst(CIdent(bound(v)))), go(a))), inside([v], b)));
 			case TField(_, FEnum(_, _) | FDynamic(_)): null;
+			case TTypeExpr(TClassDecl(_.get().kind => KAbstractImpl(t))): pathExpr(cast t.get(), pos);
 			case TField(a, fa): meta(":privateAccess", meta(":bypassAccessor", mk(EField(go(a), fieldName(fa), Normal))));
 			case TCall({expr: TField(_, FStatic(_, cf))}, l) if (@:privateAccess Context.takesThis(cf)):
 				var args = l.map(go), self = args.shift();

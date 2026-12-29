@@ -4738,24 +4738,24 @@ static void add_entry(Gen *g, const Decl *main, Field *entry) {
     finish_proto(&f, p->main, 0);
 }
 
-/* The message for a program that has no "main" at all. */
-static void explain_missing_entry(Gen *g, const Decl *main) {
-    Compiler *c = g->c;
+/* The message for a program that has no "main" at all, NULL when none was asked for. */
+const char *explain_missing_entry(Compiler *c, Arena *arena, const Decl *main) {
+    const char *message;
     if (c->main_name && (!main || main->flags & DF_MODULE_FIELDS)) {
         const char *dot = strrchr(c->main_name, '.');
         const char *type = dot ? dot + 1 : c->main_name;
-        g->p->no_main = keep_message(
-            g, hx_sprintf(c->k, "error[NO_MAIN] Module %s does not define type %s", c->main_name,
-                          type));
+        message = hx_sprintf(c->k, "error[NO_MAIN] Module %s does not define type %s", c->main_name,
+                             type);
     } else if (main) {
         SrcFile *file = main->npos.f;
-        char message[512];
-        snprintf(message, sizeof message,
-                 "%s:%d:%d: error[NO_MAIN] Invalid -main : %s does not have static function main",
-                 file ? file->path : "", file ? src_line(file, main->npos.lo) : 1,
-                 file ? src_col(file, main->npos.lo) : 1, main->path->s);
-        g->p->no_main = keep_message(g, message);
+        message = hx_sprintf(
+            c->k, "%s:%d:%d: error[NO_MAIN] Invalid -main : %s does not have static function main",
+            file ? file->path : "", file ? src_line(file, main->npos.lo) : 1,
+            file ? src_col(file, main->npos.lo) : 1, main->path->s);
+    } else {
+        return NULL;
     }
+    return arena_strndup(arena, message, strlen(message));
 }
 
 /* The static variables with what the host has to know to access them. Those of the library stay
@@ -4810,7 +4810,7 @@ void generate(Compiler *c, VM *vm, Decl *main) {
     finish_proto(&init.all, init_proto, 0);
     p->init = init_proto;
     if (!entry)
-        explain_missing_entry(&g, main);
+        p->no_main = explain_missing_entry(c, g.ca, main);
     describe_globals(&g);
     /* class names still live in the arena of the compiler */
     for (int i = 0; i < p->protos.n; i++) {

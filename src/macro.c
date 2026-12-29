@@ -529,8 +529,10 @@ static CType *type_syntax(Compiler *c, Type *t, Pos p) {
         return inst_syntax(c, t, p);
     case TY_FUN:
         return function_syntax(c, t, p);
-    case TY_ANON:
-        return structure_syntax(c, t, p);
+    case TY_ANON: {
+        const Decl *statics = statics_typedef(c, t);
+        return statics ? inst_syntax(c, statics->self, p) : structure_syntax(c, t, p);
+    }
     }
     return NULL;
 }

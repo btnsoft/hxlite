@@ -1468,6 +1468,8 @@ static void visit(Ns *s, TExpr *e) {
         visit_loop(s, e);
         return;
     case X_SWITCH:
+        if (e->flag2) /* only constants to compare with */
+            break;
         visit_cases(s, e, 0);
         return;
     case X_TRY:

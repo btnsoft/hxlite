@@ -70,7 +70,7 @@ extern class Array<T> {
 		var data = this.copy(), at = 0;
 		return {hasNext: () -> at < data.length, next: () -> at < data.length ? data[at++] : null};
 	}
-	function keyValueIterator():haxe.iterators.ArrayKeyValueIterator<T> {
+	@:runtime inline function keyValueIterator():haxe.iterators.ArrayKeyValueIterator<T> {
 		return new haxe.iterators.ArrayKeyValueIterator(this);
 	}
 	@:runtime inline function map<S>(f:T->S):Array<S> {

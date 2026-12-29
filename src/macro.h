@@ -83,7 +83,6 @@ typedef struct Mac {
     VEC(SrcFile *) files;       /* files that positions name by index or by path */
     Diag last;                  /* the compiler error most recently handed to a script */
     int depth;                  /* macros running inside each other */
-    int inline_depth;           /* bodies shown in the place of calls, inside each other */
     bool typed;                 /* every body has been typed */
 } Mac;
 
@@ -121,6 +120,7 @@ Nd cv_metas(Cv *x, Meta *m);
 Nd cv_binop(Cv *x, int op, Pos p);
 Nd cv_unop(Cv *x, int op, Pos p);
 Expr *quote(Compiler *c, Expr *e, int mode);
+Decl *statics_typedef(Compiler *c, Type *t);        /* Class<X> for the static side of X, or NULL */
 CType *ctype_of(Compiler *c, Type *t, Pos p);       /* NULL while a part of the type is unknown */
 Value op_val(Mac *m, int op, bool unary);
 /* type: "Name" in haxe.macro.Expr, "Type.Name" in haxe.macro.Type, "Context.Name" in Context.

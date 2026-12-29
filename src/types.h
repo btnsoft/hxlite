@@ -130,6 +130,11 @@ struct Decl {
     Module *mod;
     Module *import_mod; /* separate imports when a macro adds a new block to this module */
     TypeDecl *ast;
+    bool elide;                /* nothing uses it, see cross.c */
+    bool impl_used, impl_gone; /* abstract: the same for the class with its functions */
+    bool direct;               /* named in code that is used, not only in a type (cross.c) */
+    Atom *impl_path;           /* abstract: the name its class gets in the output, or NULL */
+    struct Decl *statics_type; /* Class<X>, the typedef macros see for this type as a value */
     TypeDecl *written; /* ast as it was before build macros replaced it, or NULL */
     Pos pos, npos;
     int flags;
@@ -298,6 +303,8 @@ struct Var {
     Field *stat; /* static local */
     TExpr *cval; /* inline constant */
     Meta *meta;
+    Type *seen_as; /* no-target mode: the class of the Map that `this` of an inlined call holds */
+    bool is_part;  /* no-target mode: was a field of an object, see split.c */
 };
 
 typedef struct TFunArg {
@@ -343,13 +350,15 @@ enum {
  *
  * flag    X_NEW must be inlined; X_UNOP postfix; X_WHILE test first; X_FIELD a FieldAccess;
  *         X_BLOCK is a statement list; X_CAST checked at run time; X_SWITCH every value has a case;
- *         X_CALL passes the receiver of an abstract method as its first argument
- * flag2   X_FIELD CALL_SUPER or CALL_INLINE when it is the function of a call;
+ *         X_CALL passes the receiver of an abstract method as its first argument;
+ *         X_IF the test of an argument against null, whose branch is no block
+ * flag2   X_SWITCH a compared with constants, see shape_switch() in match.c;
+ *         X_FIELD CALL_SUPER or CALL_INLINE when it is the function of a call;
  *         X_CALL is a super call; X_NEW use the expected template; X_WHILE the condition is
  *         written in parentheses; X_BLOCK a decision that the cases behind it describe */
 struct TExpr {
     uint8_t k;  /* XKind */
-    uint8_t op; /* X_BINOP and X_UNOP: OP_* */
+    uint8_t op; /* X_BINOP and X_UNOP: OP_*; X_WHILE: made from a for */
     uint8_t flag;
     uint8_t flag2;
     bool implicit; /* made by a conversion function nobody wrote */
@@ -376,7 +385,8 @@ struct TExpr {
         Meta *annotation;
     };
     Decl *owner; /* field: declaration that provides it */
-    int ncases;  /* field: 1 for the length read by a loop over an array */
+    int ncases;  /* field: 1 for the length read by a loop over an array; loop and break: its label
+                  */
 };
 
 /* ---- type operations ---- */

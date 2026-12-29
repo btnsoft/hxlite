@@ -1,0 +1,17 @@
+TType(Class<Cl> name=Class<Cl> pack=[] module=Main priv=true ext=false meta=[] doc=null params=0/0) -> TAnon <anonymous> AClassStatics Cl[s] | Class<Cl> | TAnon <anonymous> AClassStatics Cl[s] | Class<Cl> | Class<Cl>
+TType(Enum<En> name=Enum<En> pack=[] module=Main priv=true ext=false meta=[] doc=null params=0/0) -> TAnon <anonymous> AEnumStatics En[A] | Enum<En> | TAnon <anonymous> AEnumStatics En[A] | Enum<En> | Enum<En>
+TType(Class<_Main.Ab_Impl_> name=Class<_Main.Ab_Impl_> pack=[] module=Main priv=true ext=false meta=[] doc=null params=0/0) -> TAnon <anonymous> AClassStatics _Main.Ab_Impl_[z] | Abstract<Ab> | TAnon <anonymous> AClassStatics _Main.Ab_Impl_[z] | Abstract<Ab> | Class<_Main.Ab_Impl_>
+TType(Class<_Main.Ea_Impl_> name=Class<_Main.Ea_Impl_> pack=[] module=Main priv=true ext=false meta=[] doc=null params=0/0) -> TAnon <anonymous> AClassStatics _Main.Ea_Impl_[Q] | Abstract<Ea> | TAnon <anonymous> AClassStatics _Main.Ea_Impl_[Q] | Abstract<Ea> | Class<_Main.Ea_Impl_>
+TType(Class<Main> name=Class<Main> pack=[] module=Main priv=true ext=false meta=[] doc=null params=0/0) -> TAnon <anonymous> AClassStatics Main[id,look,main,sub] | Class<Main> | TAnon <anonymous> AClassStatics Main[id,look,main,sub] | Class<Main> | Class<Main>
+TType(Class<haxe.ds.StringMap> name=Class<haxe.ds.StringMap> pack=[] module=haxe.ds.StringMap priv=true ext=false meta=[] doc=null params=0/0) -> TAnon <anonymous> AClassStatics haxe.ds.StringMap[] | Class<haxe.ds.StringMap> | TAnon <anonymous> AClassStatics haxe.ds.StringMap[] | Class<haxe.ds.StringMap> | Class<haxe.ds.StringMap>
+TType(Class<String> name=Class<String> pack=[] module=String priv=true ext=false meta=[] doc=null params=0/0) -> TAnon <anonymous> AClassStatics String[fromCharCode] | Class<String> | TAnon <anonymous> AClassStatics String[fromCharCode] | Class<String> | Class<String>
+TType(Class<Cl> name=Class<Cl> pack=[] module=Main priv=true ext=false meta=[] doc=null params=0/0) -> TAnon <anonymous> AClassStatics Cl[s] | Class<Cl> | TAnon <anonymous> AClassStatics Cl[s] | Class<Cl> | Class<Cl>
+TInst(Array,[TType(Class<Cl>,[])]) | Array<Class<Cl>> | TInst(Array,[TType(Class<Cl>,[])]) | Array<Class<Cl>> | Array<Class<Cl>>
+TType(Class<Cl> name=Class<Cl> pack=[] module=Main priv=true ext=false meta=[] doc=null params=0/0) -> TAnon <anonymous> AClassStatics Cl[s] | Class<Cl> | TAnon <anonymous> AClassStatics Cl[s] | Class<Cl> | Class<Cl>
+TAnon <anonymous> AConst[x] | { x : Class<Cl> } | TAnon <anonymous> AConst[x] | { x : Class<Cl> } | { public var x(default, default) : Class<Cl>; }
+host TType(Class<Cl>,[]) Class<Cl>
+host TType(Enum<En>,[]) Enum<En>
+host TType(Class<_Main.Ab_Impl_>,[]) Abstract<Ab>
+call (x : Class<Cl>) -> Class<Cl> Class<Cl>
+call (x : Enum<En>) -> Enum<En> Enum<En>
+host TType(Class<Math>,[]) Class<Math>

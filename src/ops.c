@@ -533,6 +533,17 @@ static TExpr *apply_macro_cast(Compiler *c, TExpr *e, Type *t, Field *f, Pos p) 
     return mc.out;
 }
 
+/* The type of the function f where it makes a `to` of a `from`. */
+static Type *conversion_type(Compiler *c, Field *f, Type *from, Type *to) {
+    Type *host = ty_inst_monos(c, f->owner);
+    Type *t = ty_apply(c, &f->owner->params, host->i.p, f->type);
+    if (f->params.n)
+        t = inst_params(c, &f->params, t, NULL);
+    ty_unify_quiet(c, from, f->flags & FF_IMPL || !t->fn.n ? host : t->fn.a[0].t);
+    ty_unify_quiet(c, t->fn.ret, to);
+    return t;
+}
+
 static TExpr *apply_cast(Compiler *c, TExpr *e, Type *t, CastHit *h, Pos p) {
     Field *f = h->f;
     if (is_cast_active(c, f))
@@ -548,12 +559,14 @@ static TExpr *apply_cast(Compiler *c, TExpr *e, Type *t, CastHit *h, Pos p) {
     }
 
     field_type(c, f);
-    if (h->to && f->flags & FF_IMPL && !f->ast->fn->body) {
+    if (h->to && f->flags & FF_IMPL && !f->ast->fn->body && !c->cross) {
         r = cast_expr(c, e, t, p); /* only declared: the value stays as it is */
     } else {
         TExpr **args = arena_alloc(CA(c), sizeof *args);
         args[0] = e;
         TExpr *callee = tx_static(c, f, p);
+        if (c->cross)
+            callee->t = conversion_type(c, f, e->t, t);
         int nargs = 1;
         args = add_pos(c, f, args, &nargs, p);
         r = tx_call(c, callee, args, nargs, t, p);
@@ -562,7 +575,15 @@ static TExpr *apply_cast(Compiler *c, TExpr *e, Type *t, CastHit *h, Pos p) {
     }
     r->implicit = true;
     c->cast_fields.n--;
-    return r;
+    if (!c->cross)
+        return r;
+    TExpr *marked = tx(c, X_PAREN, t, p);
+    marked->a = r;
+    marked->implicit = true;
+    marked->annotation = ANEW(CA(c), Meta);
+    marked->annotation->name = ATOM(c, ":implicitCast");
+    marked->annotation->pos = p;
+    return marked;
 }
 
 TExpr *cast_expr(Compiler *c, TExpr *e, Type *t, Pos p) {
@@ -1039,6 +1060,12 @@ static Type *unify_numbers(Compiler *c, TExpr *a, OperandClass x, TExpr *b, Oper
 
 /* ---- strings ---- */
 
+/* A variable of this object or of a class, without a function in between. */
+static bool is_plain_place(const TExpr *e) {
+    return e->k == X_FIELD && e->fld && e->fld->kind != F_METHOD && e->fld->read == ACC_NORMAL &&
+           (e->fld->flags & FF_STATIC || (e->a && e->a->k == X_THIS));
+}
+
 /* An abstract prints through its own toString; null stays "null". Any other value comes back as it
  * is. */
 TExpr *own_string(Compiler *c, TExpr *e) {
@@ -1052,8 +1079,8 @@ TExpr *own_string(Compiler *c, TExpr *e) {
     if (!decl_member(c, d, name) && !decl_static(c, d, name))
         return e;
 
-    TExpr *decl;
-    TExpr *value = temp_var(c, e, &decl);
+    TExpr *decl = NULL;
+    TExpr *value = c->cross && is_plain_place(e) ? e : temp_var(c, e, &decl);
     /* like a call written there, which the visibility does not stop */
     bool priv = c->priv_access;
     ExprVec none = {0};
@@ -1064,11 +1091,14 @@ TExpr *own_string(Compiler *c, TExpr *e) {
     if (r->k == X_CALL)
         r->flag = 1; /* first argument is an abstract receiver */
 
-    if (e->k != X_INT && e->k != X_STRING) {
+    if (e->k != X_INT && e->k != X_STRING && !(c->cross && is_never_null(c, value->t))) {
         TExpr *test = tx(c, X_IF, c->t_string, e->pos);
         TExpr *null_text = tx(c, X_STRING, c->t_string, e->pos);
         null_text->s = ATOM(c, "null");
-        test->a = tx_binop(c, OP_EQ, value, tx_null(c, e->pos), c->t_bool, e->pos);
+        TExpr *null = tx_null(c, e->pos);
+        if (c->cross)
+            null->t = value->t;
+        test->a = tx_binop(c, OP_EQ, value, null, c->t_bool, e->pos);
         test->b = null_text;
         test->c = r;
         r = test;

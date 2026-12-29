@@ -97,10 +97,14 @@ static const char *find_class_path(const Paths *paths, const char *folder) {
     return NULL;
 }
 
-/* Reads a file from the class paths. *found receives the path it was read from, for the caller to
-   free, or NULL when that is `path` itself in the current folder. */
-static char *read_from_paths(const Paths *paths, const char *path, size_t *length, char **found) {
+/* Reads a file from the class paths, those that c can see when it is given. *found receives the
+   path it was read from, for the caller to free, or NULL when that is `path` itself in the current
+   folder. */
+static char *read_from_paths(const Paths *paths, Compiler *c, const char *path, size_t *length,
+                             char **found) {
     for (int i = paths->n - 1; i >= 0; i--) {
+        if (c && hides_folder(c, paths->dir[i]))
+            continue;
         *found = join_path(paths->dir[i], path);
         if (!*found)
             return NULL;
@@ -116,7 +120,7 @@ static char *read_from_paths(const Paths *paths, const char *path, size_t *lengt
 /* FileLoader.read: a module, searched in the class paths. */
 static bool read_module(void *ud, Compiler *c, const char *path, const char **text, size_t *len) {
     char *found;
-    char *bytes = read_from_paths(ud, path, len, &found);
+    char *bytes = read_from_paths(ud, c, path, len, &found);
     if (!bytes)
         return false;
     c->found_at = found ? arena_strndup(&c->k->arena, found, strlen(found)) : NULL;
@@ -491,7 +495,7 @@ static int load_main_file(Paths *paths, const char *name, bool is_project, MainF
     while (!strncmp(name, "./", 2))
         name += 2;
     program->file = name;
-    program->text = read_from_paths(paths, name, &program->length, &program->found);
+    program->text = read_from_paths(paths, NULL, name, &program->length, &program->found);
     if (!program->text) {
         fprintf(stderr, "hxl: cannot read %s\n", name);
         return is_project ? 1 : 2;
@@ -552,6 +556,8 @@ static int run_command(int argc, char **argv, Inputs *in, const HxmlBuild *proje
         opt.ncli_args = project->nargs;
         opt.project_args = true;
         opt.module_only = !project->main;
+        opt.no_target = project->no_target;
+        opt.library = project->no_target ? getenv("HAXE_STD_PATH") : NULL;
         opt.modules = project->modules;
         opt.nmodules = project->nmodules;
     }

@@ -61,7 +61,7 @@ Mac *mac_get(Compiler *c) {
     c->mac = m;
 
     Compiler *mc = ANEW(CA(c), Compiler);
-    comp_init(mc, c->k, c->at, c->loader, true);
+    comp_init(mc, c->k, c->at, c->loader, true, false, NULL);
     /* #if in macro code sees the flags of the program, too */
     for (const Define *d = c->defs; d; d = d->next)
         comp_define(mc, d->name->s, d->value->s);
@@ -338,14 +338,17 @@ static Value call_script(Mac *m, Value fn, Value *args, int n) {
 }
 
 static Value type_val(Mac *m, Type *t);
+static Value followed_type_val(Mac *m, Type *t);
 static Value enum_field_val(Mac *m, Field *f);
 
 /* The class that holds the functions of an abstract. */
-static const char *impl_path(Mac *m, Decl *d) {
+static const char *impl_path(Compiler *c, Decl *d) {
     const Atom *pack = d->mod->pack;
+    if (d->impl_path)
+        return d->impl_path->s;
     if (pack->len)
-        return hx_sprintf(C->k, "%s._%s.%s_Impl_", pack->s, d->mod->name->s, d->name->s);
-    return hx_sprintf(C->k, "_%s.%s_Impl_", d->mod->name->s, d->name->s);
+        return hx_sprintf(c->k, "%s._%s.%s_Impl_", pack->s, d->mod->name->s, d->name->s);
+    return hx_sprintf(c->k, "_%s.%s_Impl_", d->mod->name->s, d->name->s);
 }
 
 /* It exists unless a core type has nothing to put there. */
@@ -358,7 +361,7 @@ static bool has_impl(const Decl *d) {
 
 /* Of the metadata of an abstract its class gets what concerns functions, the last one first. The
  * copy is made once and kept, because scripts may edit it through the returned place. */
-static Meta **ensure_impl_meta(Compiler *c, Decl *d) {
+Meta **ensure_impl_meta(Compiler *c, Decl *d) {
     static const char *const kept[] = {
         ":using",        ":build",  ":coreApi",    ":allow",     ":access",
         ":enum",         ":dce",    ":native",     ":hlNative",  ":jsRequire",
@@ -391,7 +394,7 @@ static const char *ref_text(Mac *m, const Handle *h) {
     switch (h->tag) {
     case H_CLASS: {
         Decl *d = h->p;
-        return d->k == D_ABSTRACT ? impl_path(m, d) : d->path->s;
+        return d->k == D_ABSTRACT ? impl_path(C, d) : d->path->s;
     }
     case H_ENUM:
     case H_DEF:
@@ -602,19 +605,14 @@ static bool field_expr_val(VM *vm, Value *a, int n, Value *r);
 static Value field_val(Mac *m, Field *f) {
     Value kind = field_kind_val(m, f);
     const bool abstract_ctor = f->owner && f->owner->k == D_ABSTRACT && !strcmp(f->name->s, "new");
-    return obj(m, "name", abstract_ctor ? str(m, "_new") : str_atom(m->vm, f->name),
-               "type", field_type_val(m, f),
-               "isPublic", BOOLV(f->flags & FF_PUBLIC),
-               "isExtern", BOOLV(f->flags & FF_EXTERN),
-               "isFinal", BOOLV(f->flags & FF_FINAL),
-               "isAbstract", BOOLV(f->flags & FF_ABSTRACT),
-               "params", params_val(m, &f->params),
-               "meta", meta_access(m, &f->meta),
-               "kind", kind,
-               "expr", closure(m, field_expr_val, "expr", 0, mk_handle(m, H_FIELD, f)),
-               "pos", mk_pos(m, f->pos),
-               "doc", f->doc ? str_atom(m->vm, f->doc) : NULLV,
-               "overloads", new_ref(m, H_OVER, f), (char *)NULL);
+    return obj(m, "name", abstract_ctor ? str(m, "_new") : str_atom(m->vm, f->name), "type",
+               field_type_val(m, f), "isPublic", BOOLV(f->flags & FF_PUBLIC), "isExtern",
+               BOOLV(f->ast && f->ast->flags & AC_EXTERN), /* not that its class is */
+               "isFinal", BOOLV(f->flags & FF_FINAL), "isAbstract", BOOLV(f->flags & FF_ABSTRACT),
+               "params", params_val(m, &f->params), "meta", meta_access(m, &f->meta), "kind", kind,
+               "expr", closure(m, field_expr_val, "expr", 0, mk_handle(m, H_FIELD, f)), "pos",
+               mk_pos(m, f->pos), "doc", f->doc ? str_atom(m->vm, f->doc) : NULLV, "overloads",
+               new_ref(m, H_OVER, f), (char *)NULL);
 }
 
 /* BaseType.exclude(): the type is left out of the program as if it were extern. */
@@ -653,7 +651,7 @@ static void set_base_fields(Mac *m, AnonO *o, Decl *d) {
     SET("module", d->mod ? str_atom(vm, d->mod->path) : NULLV);
     SET("pos", mk_pos(m, pos));
     SET("isPrivate", BOOLV(d->flags & DF_PRIVATE));
-    SET("isExtern", BOOLV(d->flags & DF_EXTERN));
+    SET("isExtern", d->k == D_ABSTRACT ? NULLV : BOOLV(d->flags & DF_EXTERN));
     SET("params", params_val(m, &d->params));
     SET("meta", meta_access(m, &d->meta));
     SET("doc", d->ast && d->ast->doc ? str_atom(vm, d->ast->doc) : NULLV);
@@ -715,15 +713,15 @@ static void set_constant_param_names(Mac *m, AnonO *o, Decl *d) {
 
 /* A class without a constructor of its own has one all the same when it inherits one or has variables
  * to initialize. Its own build macros do not see it yet. */
-static bool has_implied_ctor(Mac *m, Decl *d) {
+static bool has_implied_ctor(Compiler *c, const Mac *m, Decl *d) {
     if (d->k != D_CLASS || d->flags & DF_EXTERN || d->phase < PH_FIELDS)
         return false;
-    for (const MacCtx *x = m->cur; x; x = x->up) {
+    for (const MacCtx *x = m ? m->cur : NULL; x; x = x->up) {
         if (x->build == d)
             return false;
     }
     Type *owner;
-    return (d->super && find_ctor(C, d->super, &owner)) || has_initializers(C, d);
+    return (d->super && find_ctor(c, d->super, &owner)) || has_initializers(c, d);
 }
 
 /* Its function: all it does is to hand its arguments on to that of the parent. */
@@ -779,17 +777,26 @@ static Field *implied_ctor(Compiler *c, Decl *d) {
     return f;
 }
 
+void add_implied_ctor(Compiler *c, Decl *d) {
+    if (!d->ctor && has_implied_ctor(c, NULL, d)) {
+        d->ctor = implied_ctor(c, d);
+        d->ctor->owner = d;
+    }
+}
+
 /* haxe.macro.Type.ClassType; of an abstract, the class that holds its functions. */
 static Value class_val(Mac *m, Decl *d) {
     ensure_if_idle(m, d, PH_FIELDS); /* its own build macros run before anything is told about it */
     AnonO *o = anon_new(m->vm, 24);
     set_base_fields(m, o, d);
     if (d->k == D_ABSTRACT) {
-        char *path = hx_sprintf(C->k, "%s", impl_path(m, d)), *dot = strrchr(path, '.');
-        *dot = 0;
-        SET("name", str(m, dot + 1));
-        SET("pack", split_pack(m, path));
+        char *path = hx_sprintf(C->k, "%s", impl_path(C, d)), *dot = strrchr(path, '.');
+        if (dot)
+            *dot = 0;
+        SET("name", str(m, dot ? dot + 1 : path));
+        SET("pack", dot ? split_pack(m, path) : arr(m));
         SET("isPrivate", BOOLV(true));
+        SET("isExtern", BOOLV(d->flags & DF_EXTERN));
         SET("params", arr(m));
         SET("meta", meta_access(m, ensure_impl_meta(C, d)));
         SET("doc", NULLV);
@@ -811,7 +818,7 @@ static Value class_val(Mac *m, Decl *d) {
     if (d->ctor && d->k != D_ABSTRACT)
         SET("constructor", new_ref(m, H_FIELD, d->ctor));
     else
-        SET("constructor", has_implied_ctor(m, d) ? new_ref(m, H_CTOR, d) : NULLV);
+        SET("constructor", has_implied_ctor(C, m, d) ? new_ref(m, H_CTOR, d) : NULLV);
     SET("init", NULLV);
     Value overrides = arr(m);
     for (int i = 0; i < d->fields.n; i++) {
@@ -847,7 +854,7 @@ static Value typedef_val(Mac *m, Decl *d) {
     ensure_if_idle(m, d, PH_HEADER);
     AnonO *o = anon_new(m->vm, 16);
     set_base_fields(m, o, d);
-    SET("type", d->under ? type_val(m, d->under) : NULLV);
+    SET("type", d->under ? followed_type_val(m, d->under) : NULLV);
     return OBJV(o);
 }
 
@@ -955,11 +962,15 @@ static Value anon_status_val(Mac *m, Type *t) {
     const Anon *an = t->an;
     if (an->status >= AS_CLASS) { /* the static side of a declaration */
         const char *kind = "AAbstractStatics";
+        Value of = decl_ref(m, an->of);
         if (an->status == AS_CLASS)
             kind = "AClassStatics";
         else if (an->status == AS_ENUM)
             kind = "AEnumStatics";
-        Value of = decl_ref(m, an->of);
+        else if (has_impl(an->of)) {
+            kind = "AClassStatics";
+            of = new_ref(m, H_CLASS, an->of);
+        }
         return mk_enum(m, "Type.AnonStatus", kind, &of, 1);
     }
     if (an->ext.n) {
@@ -972,8 +983,15 @@ static Value anon_status_val(Mac *m, Type *t) {
 /* haxe.macro.Type.AnonType */
 static Value anon_val(Mac *m, Type *t) {
     Value fields = arr(m);
-    Field **by_name = named_fields(C, t->an);
-    for (int i = 0; i < t->an->f.n; i++)
+    const Anon *an = t->an;
+    Anon statics = {0};
+    if (an->status >= AS_CLASS && an->of) { /* its fields stay with the declaration */
+        for (int i = 0; i < an->of->statics.n; i++)
+            VPUSH(CA(C), &statics.f, an->of->statics.v[i]);
+        an = &statics;
+    }
+    Field **by_name = named_fields(C, an);
+    for (int i = 0; i < an->f.n; i++)
         push(m, fields, field_val(m, by_name[i]));
     return obj(m, "fields", fields, "status", anon_status_val(m, t), (char *)NULL);
 }
@@ -1018,9 +1036,45 @@ static Value ref_value(Mac *m, Handle *h) {
     }
 }
 
+/* Macros know the static side of a declaration as a typedef named Class<X>. */
+Decl *statics_typedef(Compiler *c, Type *t) {
+    if (t->k != TY_ANON || t->an->status < AS_CLASS || !t->an->of || t->an->of->k == D_PARAM)
+        return NULL;
+    Decl *of = t->an->of;
+    if (of->statics_type)
+        return of->statics_type;
+    Decl *d = ANEW(CA(c), Decl);
+    d->k = D_TYPEDEF;
+    d->flags = DF_PRIVATE;
+    d->name =
+        ATOM(c, has_impl(of) ? hx_sprintf(c->k, "Class<%s>", impl_path(c, of)) : ty_str(c, t));
+    d->path = d->name;
+    d->pack = ATOM(c, "");
+    d->mod = of->mod;
+    d->pos = d->npos = of->pos;
+    d->phase = PH_TYPED;
+    d->id = -1;
+    d->under = t;
+    d->self = ty_inst(c, d, NULL);
+    of->statics_type = d;
+    return d;
+}
+
+/* The type itself where type_val() would name that typedef. */
+static Value followed_type_val(Mac *m, Type *t) {
+    t = ty_resolve(t);
+    if (t->k != TY_ANON)
+        return type_val(m, t);
+    Value anon = new_ref(m, H_ANON, t);
+    return mk_enum(m, "Type.Type", "TAnonymous", &anon, 1);
+}
+
 /* haxe.macro.Type. un_type() is the way back. */
 static Value type_val(Mac *m, Type *t) {
     t = ty_resolve(t);
+    Decl *named = statics_typedef(C, t);
+    if (named)
+        t = named->self;
     Value a[2];
     switch (t->k) {
     case TY_MONO:
@@ -1030,8 +1084,7 @@ static Value type_val(Mac *m, Type *t) {
         a[0] = t->dyn ? type_val(m, t->dyn) : NULLV;
         return mk_enum(m, "Type.Type", "TDynamic", a, 1);
     case TY_ANON:
-        a[0] = new_ref(m, H_ANON, t);
-        return mk_enum(m, "Type.Type", "TAnonymous", a, 1);
+        return followed_type_val(m, t);
     case TY_FUN:
         a[0] = arr(m);
         for (int i = 0; i < t->fn.n; i++) {
@@ -1180,6 +1233,14 @@ static Value module_type(Mac *m, Decl *d) {
     return mk_enum(m, "Type.ModuleType", kind, &r, 1);
 }
 
+/* The same for a type in an expression: an abstract is there as the class with its functions. */
+static Value type_value_val(Mac *m, Decl *d) {
+    if (!has_impl(d))
+        return module_type(m, d);
+    Value impl = new_ref(m, H_CLASS, d);
+    return mk_enum(m, "Type.ModuleType", "TClassDecl", &impl, 1);
+}
+
 /* The name of a type in front of a static field, which the typed tree leaves out. */
 static Value type_expr_val(Mac *m, TExpr *at, Decl *d) {
     TExpr *e = ANEW(CA(C), TExpr);
@@ -1193,14 +1254,24 @@ static Value type_expr_val(Mac *m, TExpr *at, Decl *d) {
         status = AS_ABSTRACT;
     e->t = ty_anon(C, status);
     e->t->an->of = d;
-    return TX("TTypeExpr", module_type(m, d));
+    return TX("TTypeExpr", type_value_val(m, d));
+}
+
+static Value default_val(Mac *m, const TFunArg *arg) {
+    if (!arg->def || arg->def->k != X_NULL)
+        return tx_opt(m, arg->def);
+    TExpr *null = ANEW(CA(C), TExpr); /* the value may come back later */
+    *null = *arg->def;
+    null->t = arg->v->type;
+    return tx_val(m, null, false);
 }
 
 static Value func_val(Mac *m, TFunc *f) {
     Value args = arr(m);
     for (int i = 0; i < f->nargs; i++)
-        push(m, args, obj(m, "v", var_val(m, f->args[i].v), "value", tx_opt(m, f->args[i].def),
-                          (char *)NULL));
+        push(m, args,
+             obj(m, "v", var_val(m, f->args[i].v), "value", default_val(m, &f->args[i]),
+                 (char *)NULL));
     return obj(m, "args", args, "t", type_val(m, f->ret), "expr", tx_val(m, f->body, false),
                (char *)NULL);
 }
@@ -1248,8 +1319,20 @@ static Value binop_val(Mac *m, int op) {
     return cv_binop(&x, op, m->cur->pos).v;
 }
 
+/* A condition, which stands in parentheses in what generators get. */
+static Value condition_val(Mac *m, TExpr *e) {
+    Value v = tx_val(m, e, false);
+    return m->main->output && e->k != X_PAREN ? TX("TParenthesis", v) : v;
+}
+
 /* Branches and loop bodies are blocks in the macro view. */
+static Value block_val(Mac *m, TExpr *e);
+
 static Value branch_val(Mac *m, TExpr *e) {
+    return e && m->main->output ? tx_val(m, e, false) : block_val(m, e);
+}
+
+static Value block_val(Mac *m, TExpr *e) {
     if (!e)
         return NULLV;
     if (e->k == X_BLOCK || e->k == X_NOP || (e->k == X_OBJECT && !e->nargs))
@@ -1310,7 +1393,7 @@ static Value condition_chain_val(Mac *m, TExpr *e) {
         if (last && i)
             r = body;
         else
-            r = TX("TIf", tx_val(m, k->vals[0], false), body, r);
+            r = TX("TIf", condition_val(m, k->vals[0]), body, r);
         if (k->n == 1)
             continue;
         Value block = arr(m);
@@ -1322,9 +1405,45 @@ static Value condition_chain_val(Mac *m, TExpr *e) {
     return r.t == V_NULL ? TX("TBlock", arr(m)) : r;
 }
 
+/* v, the value of e, below the metadata @name or @name(n). */
+static Value noted_val(Mac *m, TExpr *e, const char *name, int n, Value v) {
+    Compiler *c = C;
+    Meta *note = ANEW(CA(c), Meta);
+    note->name = ATOM(c, name);
+    note->pos = e->pos;
+    if (n) {
+        Expr *number = ANEW(CA(c), Expr);
+        number->k = E_INT;
+        number->pos = e->pos;
+        number->name = ATOM(c, hx_sprintf(c->k, "%d", n));
+        VPUSH(CA(c), &note->params, number);
+    }
+    Cv x = values(m);
+    return TX("TMeta", AS(Arr, cv_metas(&x, note).v)->v[0], v);
+}
+
+/* A decision of shape_switch(). */
+static Value shaped_switch_val(Mac *m, TExpr *e) {
+    Value cases = arr(m);
+    for (int i = 0; i < e->ncases; i++) {
+        const TCase *k = &e->cases[i];
+        push(m, cases,
+             obj(m, "values", tx_list(m, k->vals, k->n), "expr", tx_val(m, k->body, false),
+                 (char *)NULL));
+    }
+    Value tested = tx_val(m, e->a, false);
+    if (e->flag)
+        tested = noted_val(m, e->a, ":exhaustive", 0, tested);
+    if (m->main->output)
+        tested = tx_node(m, e->a, "TParenthesis", &tested, 1);
+    return TX("TSwitch", tested, cases, tx_opt(m, e->c));
+}
+
 /* Several constant cases stay a switch, anything else becomes a chain of conditions. */
 static Value switch_val(Mac *m, TExpr *e) {
     Compiler *c = C;
+    if (e->flag2)
+        return shaped_switch_val(m, e);
     TExpr *subject = NULL;
     Value cases = arr(m);
     bool plain = e->ncases > 1;
@@ -1344,7 +1463,7 @@ static Value switch_val(Mac *m, TExpr *e) {
         tested = tx(c, X_ENUM_INDEX, c->t_int, e->pos);
         tested->a = subject->a;
     }
-    return TX("TSwitch", tx_val(m, tested, false), cases, tx_opt(m, e->c));
+    return TX("TSwitch", condition_val(m, tested), cases, tx_opt(m, e->c));
 }
 
 /* A number as it was written; one the compiler worked out always looks like a Float. */
@@ -1372,11 +1491,31 @@ static Type *called_type(Compiler *c, TExpr *e) {
     return e->a->k == X_SUPER ? constructor_type(c, e->a->t) : ty_follow(c, e->a->t);
 }
 
-/* The arguments of a call, with null for every one at the end that was left out. */
+/* What the call e calls. A method of an abstract takes the value it works on as its first argument,
+ * `this`, which its type here does not tell. */
+static TExpr *with_self(Compiler *c, TExpr *e) {
+    const Field *f = e->a->k == X_FIELD ? e->a->fld : NULL;
+    Type *t = ty_follow(c, e->a->t);
+    if (!f || !(f->flags & FF_IMPL) || f->flags & FF_STATIC || !e->nargs || t->k != TY_FUN)
+        return e->a;
+    const Type *host = ty_follow(c, e->args[0]->t);
+    TArg *args = arena_alloc(CA(c), sizeof *args * (size_t)(t->fn.n + 1));
+    memcpy(args + 1, t->fn.a, sizeof *args * (size_t)t->fn.n);
+    args[0] = (TArg){.name = ATOM(c, "this"), .t = f->owner->under};
+    if (host->k == TY_INST && host->i.d == f->owner)
+        args[0].t = ty_apply(c, &f->owner->params, host->i.p, f->owner->under);
+    TExpr *callee = ANEW(CA(c), TExpr);
+    *callee = *e->a;
+    callee->t = ty_fun(c, args, t->fn.n + 1, t->fn.ret);
+    return callee;
+}
+
+/* The arguments of a call. With a target there is null for every one at the end that was left out.
+ */
 static Value call_args_val(Mac *m, TExpr *e, Type *f) {
     Compiler *c = C;
     Value args = tx_list(m, e->args, e->nargs);
-    if (!f || f->k != TY_FUN)
+    if (!f || f->k != TY_FUN || c->cross)
         return args;
     const Field *callee = e->k == X_CALL && e->a->k == X_FIELD ? e->a->fld : NULL;
     /* the value a method of an abstract works on is no part of its type */
@@ -1389,19 +1528,34 @@ static Value call_args_val(Mac *m, TExpr *e, Type *f) {
     return args;
 }
 
-/* An operand of e. In a sum that makes a String, what is neither text nor a number is seen as a call
- * of Std.string. */
-static Value operand_val(Mac *m, TExpr *e, TExpr *operand) {
-    Compiler *c = C;
-    Type *t = ty_strip_null(c, ty_follow(c, operand->t));
-    if (e->op != OP_ADD || !ty_is(c, ty_strip_null(c, ty_follow(c, e->t)), c->d_string) ||
-        operand->k == X_NULL || t->k == TY_MONO || ty_is(c, t, c->d_string) ||
-        ty_is(c, t, c->d_int) || ty_is(c, t, c->d_float))
-        return tx_val(m, operand, false);
+/* In a sum that makes a String, and in what is appended to one, an operand that is neither text nor
+ * a number is seen as a call of Std.string. */
+bool is_made_string(Compiler *c, const TExpr *e, const TExpr *operand) {
+    const bool appends = e->op == (OP_ASSIGN_OP | OP_ADD) && operand == e->b;
+    if (e->k != X_BINOP || (e->op != OP_ADD && !appends) || operand->k == X_NULL ||
+        !ty_is(c, ty_strip_null(c, ty_follow(c, e->t)), c->d_string))
+        return false;
+    Type *t = ty_under(c, ty_strip_null(c, ty_follow(c, operand->t)));
+    return t->k != TY_MONO && !ty_is(c, t, c->d_string) && !ty_is(c, t, c->d_int) &&
+           !ty_is(c, t, c->d_float);
+}
+
+/* Std.string(operand) */
+static TExpr *string_call(Compiler *c, TExpr *operand) {
     Field *f = decl_static(c, std_type(c, "Std"), ATOM(c, "string"));
-    TExpr *args[1] = {operand};
-    return tx_val(m, tx_call(c, tx_static(c, f, operand->pos), args, 1, c->t_string, operand->pos),
-                  false);
+    TExpr *callee = tx(c, X_FIELD, field_type(c, f), operand->pos);
+    callee->fld = f;
+    callee->flag = FA_STATIC;
+    TExpr *call = tx(c, X_CALL, std_type(c, "String")->self, operand->pos);
+    call->a = callee;
+    call->args = arena_alloc(CA(c), sizeof(TExpr *));
+    call->args[0] = operand;
+    call->nargs = 1;
+    return call;
+}
+
+static Value operand_val(Mac *m, TExpr *e, TExpr *operand) {
+    return tx_val(m, is_made_string(C, e, operand) ? string_call(C, operand) : operand, false);
 }
 
 /* "value is Type" as the call it stands for: Std.isOfType(value, Type). */
@@ -1456,9 +1610,9 @@ static TExpr *cast_literal(Compiler *c, TExpr *e, const Field *f) {
 
 /* ---- inline calls as macros see them ---- */
 
-/* The compiler of Haxe has replaced the calls of inline functions by the time macros look at a typed
- * tree. Here they stay calls until code is generated, so the replacement is made for the macro: for
- * functions that are an expression or a list of them. The call of any other one is shown as it is. */
+/* The compiler of Haxe has replaced the calls of inline functions by the time macros look at a
+ * typed tree. Here they stay calls until code is generated, so the replacement is made for the
+ * macro. The call of a function that returns in the middle of something is shown as it is. */
 typedef struct Inlining {
     Compiler *c;
     TFunc *fn;
@@ -1471,6 +1625,11 @@ typedef struct Inlining {
     Type **param_args;
     Pos pos;
     bool keep_pos;
+    bool again;           /* within a loop or function: read there means read many times */
+    bool in_function;     /* where a return belongs to that function */
+    VEC(Var *) old, made; /* the variables of the body and those of the copy */
+    bool places;          /* for copy_for_place() */
+    bool ctor, failed;    /* for inlined_ctor() */
 } Inlining;
 
 enum { MAX_INLINE_DEPTH = 30 };
@@ -1487,44 +1646,116 @@ static int inlined_param(const Inlining *in, const Var *v) {
 static bool can_inline(Inlining *in, TExpr *e) {
     if (!e)
         return true;
-    int param;
     switch (e->k) {
-    case X_INT:
-    case X_FLOAT:
-    case X_STRING:
-    case X_BOOL:
-    case X_NULL:
-    case X_TYPE:
-        return true;
     case X_THIS:
-        in->reads[in->fn->nargs]++;
+        in->reads[in->fn->nargs] += in->again ? 2 : 1;
         return in->self != NULL;
-    case X_LOCAL:
-        param = inlined_param(in, e->v);
-        if (param < 0 || e->v->mutated || e->v->captured)
-            return false;
-        in->reads[param]++;
+    case X_LOCAL: {
+        const int param = inlined_param(in, e->v);
+        if (param >= 0)
+            in->reads[param] += in->again ? 2 : 1;
         return true;
-    case X_FIELD:
-    case X_ARRAY:
-    case X_ARRAYDECL:
-    case X_CALL:
-    case X_NEW:
-    case X_BINOP:
-    case X_UNOP:
-    case X_CAST:
-    case X_PAREN:
-        break;
-    default:
-        return false;
     }
-    if (e->a && e->a->k == X_SUPER)
-        return false;
+    case X_SUPER:
+    case X_RETURN: /* as_inlined_value() has taken away those at the end */
+        return in->in_function && e->k == X_RETURN && can_inline(in, e->a);
+    case X_CALL:
+        if (!in->ctor || in->in_function || e->a->k != X_SUPER)
+            break;
+        in->reads[in->fn->nargs]++;
+        for (int i = 0; i < e->nargs; i++) {
+            if (!can_inline(in, e->args[i]))
+                return false;
+        }
+        return true;
+    case X_VAR:
+        if (e->v->stat || e->v->is_inline || e->v->is_fun)
+            return false;
+        break;
+    case X_FUNC: {
+        const bool again = in->again, in_function = in->in_function;
+        in->again = in->in_function = true;
+        const bool ok = can_inline(in, e->fn->body);
+        in->again = again;
+        in->in_function = in_function;
+        return ok;
+    }
+    case X_WHILE: {
+        const bool again = in->again;
+        in->again = true;
+        const bool ok = can_inline(in, e->a) && can_inline(in, e->b);
+        in->again = again;
+        return ok;
+    }
+    default:
+        break;
+    }
     for (int i = 0, n = child_count(e); i < n; i++) {
         if (!can_inline(in, iter_children(e, i)))
             return false;
     }
     return true;
+}
+
+static bool has_return(TExpr *e) {
+    if (!e || e->k == X_FUNC)
+        return false;
+    if (e->k == X_RETURN)
+        return true;
+    for (int i = 0, n = child_count(e); i < n; i++) {
+        if (has_return(iter_children(e, i)))
+            return true;
+    }
+    return false;
+}
+
+/* The body of a function as the value it returns: without the return at its end, and with what
+ * follows "if (x) return y;" as the other branch. A return anywhere else is left where it is. */
+static TExpr *as_inlined_value(Compiler *c, TExpr *e, Type *t) {
+    if (!e)
+        return e;
+    if (e->k == X_RETURN && e->a)
+        return as_inlined_value(c, e->a, t);
+    if (!has_return(e))
+        return e;
+    TExpr *copy = ANEW(CA(c), TExpr);
+    *copy = *e;
+    copy->t = t;
+    if (e->k == X_IF && e->c) {
+        copy->b = as_inlined_value(c, e->b, t);
+        copy->c = as_inlined_value(c, e->c, t);
+    } else if (e->k == X_PAREN) {
+        copy->a = as_inlined_value(c, e->a, t);
+    } else if (e->k == X_SWITCH) {
+        copy->cases = arena_alloc(CA(c), sizeof *copy->cases * (size_t)(e->ncases + 1));
+        for (int i = 0; i < e->ncases; i++) {
+            copy->cases[i] = e->cases[i];
+            copy->cases[i].body = as_inlined_value(c, e->cases[i].body, t);
+        }
+        copy->c = as_inlined_value(c, e->c, t);
+    } else if (e->k == X_BLOCK) {
+        copy->args = arena_alloc(CA(c), sizeof *copy->args * (size_t)(e->nargs + 1));
+        for (int i = 0; i < e->nargs; i++) {
+            TExpr *part = e->args[i];
+            copy->args[i] = part;
+            if (i == e->nargs - 1) {
+                copy->args[i] = as_inlined_value(c, part, t);
+            } else if (part->k == X_IF && !part->c && has_return(part->b)) {
+                TExpr *choice = ANEW(CA(c), TExpr);
+                *choice = *part;
+                choice->t = t;
+                choice->b = as_inlined_value(c, part->b, t);
+                choice->c = as_inlined_value(
+                    c, tx_block(c, e->args + i + 1, e->nargs - i - 1, t, part->pos), t);
+                copy->args[i] = choice;
+                copy->nargs = i + 1;
+                break;
+            }
+        }
+        if (copy->nargs == 1 && copy->args[0]->k != X_VAR)
+            return copy->args[0];
+    }
+    return copy;
 }
 
 static Type *inlined_type(const Inlining *in, Type *t) {
@@ -1535,25 +1766,127 @@ static Type *inlined_type(const Inlining *in, Type *t) {
     return t;
 }
 
-static TExpr *inlined_copy(const Inlining *in, TExpr *e) {
+/* A new variable for v and what is copied from now on. */
+static Var *copied_var(Inlining *in, Var *v) {
+    Var *copy = ANEW(CA(in->c), Var);
+    *copy = *v;
+    copy->id = new_var(in->c, v->name, v->type, v->pos)->id;
+    copy->type = inlined_type(in, v->type);
+    VPUSH(CA(in->c), &in->old, v);
+    VPUSH(CA(in->c), &in->made, copy);
+    return copy;
+}
+
+/* The variable that stands for v in this copy of the body. */
+static Var *inlined_var(Inlining *in, Var *v) {
+    for (int i = in->old.n - 1; i >= 0; i--) {
+        if (in->old.v[i] == v)
+            return in->made.v[i];
+    }
+    return in->places ? v : copied_var(in, v);
+}
+
+static TExpr *inlined_copy(Inlining *in, TExpr *e);
+
+/* super(...) in an inlined constructor: the constructor of the parent for the same object. */
+static TExpr *inlined_super(Inlining *in, TExpr *e) {
+    Compiler *c = in->c;
+    TExpr *made = tx(c, X_NEW, inlined_type(in, e->a->t), e->pos);
+    made->owner = ty_follow(c, made->t)->i.d;
+    made->nargs = e->nargs;
+    made->args = arena_alloc(CA(c), sizeof *made->args * (size_t)(e->nargs + 1));
+    for (int i = 0; i < e->nargs; i++)
+        made->args[i] = inlined_copy(in, e->args[i]);
+    TExpr *body = inlined_ctor(c, made, in->self);
+    if (!body)
+        in->failed = true;
+    return body ? body : made;
+}
+
+static TExpr *inlined_copy(Inlining *in, TExpr *e) {
     if (!e)
         return NULL;
-    if (e->k == X_THIS)
+    if (in->ctor && e->k == X_CALL && e->a->k == X_SUPER)
+        return inlined_super(in, e);
+    if (e->k == X_THIS && !in->places)
         return in->self;
-    if (e->k == X_LOCAL)
+    if (e->k == X_VAR && in->places) {
+        if (e->v->is_fun) { /* a named function can call itself */
+            TExpr *decl = ANEW(CA(in->c), TExpr);
+            *decl = *e;
+            decl->v = copied_var(in, e->v);
+            decl->a = inlined_copy(in, e->a);
+            return decl;
+        }
+        TExpr *decl = ANEW(CA(in->c), TExpr);
+        *decl = *e;
+        decl->a = inlined_copy(in, e->a);
+        decl->v = copied_var(in, e->v);
+        return decl;
+    }
+    if (e->k == X_LOCAL && inlined_param(in, e->v) >= 0)
         return in->given[inlined_param(in, e->v)];
-    TExpr *copy = ANEW(CA(in->c), TExpr);
+    Arena *arena = CA(in->c);
+    TExpr *copy = ANEW(arena, TExpr);
     *copy = *e;
     copy->t = inlined_type(in, e->t);
     if (!in->keep_pos)
         copy->pos = in->pos;
     copy->a = inlined_copy(in, e->a);
+    if (e->k == X_VAR || e->k == X_LOCAL)
+        copy->v = inlined_var(in, e->v);
     copy->b = inlined_copy(in, e->b);
+    if (e->k == X_BINOP) { /* the types of the declaration decide, not those of the call */
+        if (is_made_string(in->c, e, e->a))
+            copy->a = string_call(in->c, copy->a);
+        if (is_made_string(in->c, e, e->b))
+            copy->b = string_call(in->c, copy->b);
+    }
     copy->c = inlined_copy(in, e->c);
-    copy->args = arena_alloc(CA(in->c), sizeof *copy->args * (size_t)(e->nargs + 1));
+    copy->args = arena_alloc(arena, sizeof *copy->args * (size_t)(e->nargs + 1));
     for (int i = 0; i < e->nargs; i++)
         copy->args[i] = inlined_copy(in, e->args[i]);
+    if (e->k == X_FUNC) {
+        TFunc *fn = copy->fn = ANEW(arena, TFunc);
+        *fn = *e->fn;
+        fn->ret = inlined_type(in, fn->ret);
+        fn->args = arena_alloc(arena, sizeof *fn->args * (size_t)(fn->nargs + 1));
+        for (int i = 0; i < fn->nargs; i++) {
+            fn->args[i] = e->fn->args[i];
+            fn->args[i].v =
+                in->places ? copied_var(in, fn->args[i].v) : inlined_var(in, fn->args[i].v);
+        }
+        fn->body = inlined_copy(in, e->fn->body);
+    } else if (e->k == X_SWITCH) {
+        copy->cases = arena_alloc(arena, sizeof *copy->cases * (size_t)(e->ncases + 1));
+        for (int i = 0; i < e->ncases; i++) {
+            TCase *k = &copy->cases[i];
+            *k = e->cases[i];
+            k->vals = arena_alloc(arena, sizeof *k->vals * (size_t)(k->n + 1));
+            for (int q = k->n - 1; q >= 0; q--) /* the variables before the test that reads them */
+                k->vals[q] = inlined_copy(in, e->cases[i].vals[q]);
+            k->body = inlined_copy(in, e->cases[i].body);
+        }
+    } else if (e->k == X_TRY) {
+        copy->catches = arena_alloc(arena, sizeof *copy->catches * (size_t)(e->ncases + 1));
+        for (int i = 0; i < e->ncases; i++) {
+            copy->catches[i] = e->catches[i];
+            copy->catches[i].v =
+                in->places ? copied_var(in, e->catches[i].v) : inlined_var(in, e->catches[i].v);
+            copy->catches[i].t = inlined_type(in, e->catches[i].t);
+            copy->catches[i].body = inlined_copy(in, e->catches[i].body);
+        }
+    }
     return copy;
+}
+
+/* A copy of e with variables of its own, also where e declares one twice. v is replaced by value.
+ */
+TExpr *copy_for_place(Compiler *c, TExpr *e, Var *v, TExpr *value) {
+    TFunArg arg = {.v = v};
+    TFunc none = {.nargs = v != NULL, .args = &arg};
+    Inlining in = {.c = c, .fn = &none, .given = &value, .keep_pos = true, .places = true};
+    return inlined_copy(&in, e);
 }
 
 static bool is_defined(const Compiler *c, const char *name) {
@@ -1577,13 +1910,23 @@ static TExpr *unchecked_cast(Compiler *c, TExpr *e, Type *t) {
     return cast;
 }
 
+/* Numbers and Bool, which a target with static types does not let be null. */
+bool is_never_null(Compiler *c, Type *t) {
+    if (ty_is_null(c, t))
+        return false;
+    t = ty_under(c, t);
+    return ty_is(c, t, c->d_int) || ty_is(c, t, c->d_float) || ty_is(c, t, c->d_bool);
+}
+
 /* The function whose body stands for the call e, NULL when the call stays. What is inline in the
  * library is not always so in that of Haxe; the arguments of Rest are what programs meet. */
 static TFunc *shown_inline(Compiler *c, const TExpr *e) {
     const Field *f = e->a->k == X_FIELD ? e->a->fld : NULL;
-    if (!f || !f->owner || f->kind != F_METHOD || f->flags & (FF_OVERLOAD | FF_GENERIC) ||
-        (f->meth != M_INLINE && e->a->flag2 != CALL_INLINE) || !strcmp(f->name->s, "new") ||
-        (f->owner->flags & DF_STD && f->owner->path != ATOM(c, "haxe.Rest")) ||
+    if (!f || !f->owner || f->flags & (FF_OVERLOAD | FF_GENERIC) ||
+        (f->kind != F_METHOD && (f->kind != F_CTOR || f->owner->k != D_ABSTRACT)) ||
+        (f->meth != M_INLINE && e->a->flag2 != CALL_INLINE) ||
+        (f->owner->flags & DF_STD && f->owner->path != ATOM(c, "haxe.Rest") &&
+         (!c->cross || f->owner != c->d_array)) ||
         (e->a->a && e->a->a->k == X_SUPER))
         return NULL;
     if (!(f->flags & FF_EXTERN) && e->a->flag2 != CALL_INLINE && is_defined(c, "no-inline"))
@@ -1605,26 +1948,57 @@ static bool find_inlined_types(Inlining *in, const TExpr *e) {
             return false;
         in->owner_args = host->i.p;
     }
+    const Type *made = in->self ? NULL : ty_follow(c, e->t); /* by the constructor of an abstract */
+    if (made && f->owner->k == D_ABSTRACT && f->name == ATOM(c, "new") && made->k == TY_INST &&
+        made->i.d == f->owner)
+        in->owner_args = made->i.p;
     if (f->params.n) {
         Type *own = in->owner_args ? ty_apply(c, &f->owner->params, in->owner_args, f->type)
                                    : f->type;
         in->params = &f->params;
         own = inst_params(c, &f->params, own, &in->param_args);
-        if (!ty_unify(c, e->a->t, own))
-            return false;
+        if (e->a->t != f->type)
+            return ty_unify(c, e->a->t, own);
+        /* a conversion that the compiler has put in: only the values have the types */
+        for (int i = 0; i < own->fn.n && i < e->nargs; i++) {
+            if (!ty_unify(c, e->args[i]->t, own->fn.a[i].t))
+                return false;
+        }
     }
     return true;
 }
 
-/* The tree that stands for the call e of an inline function, NULL when the call stays. */
-static TExpr *inlined_call(Mac *m, TExpr *e) {
-    Compiler *c = C;
-    TFunc *fn = m->inline_depth < MAX_INLINE_DEPTH ? shown_inline(c, e) : NULL;
-    if (!fn || !fn->body)
-        return NULL;
+static const TExpr *without_cast(const TExpr *e) {
+    while (e->k == X_CAST && !e->flag)
+        e = e->a;
+    return e;
+}
+
+/* Can what else the call does change the value of e, so that e has to be read first? */
+static bool reads_place(TExpr *e) {
+    if (!e || e->k == X_FUNC)
+        return false;
+    if ((e->k == X_ARRAY && without_cast(e->a)->k != X_LOCAL && without_cast(e->a)->k != X_ARRAY) ||
+        (e->k == X_FIELD && (!e->fld || e->fld->kind != F_METHOD)))
+        return true;
+    for (int i = 0, n = child_count(e); i < n; i++) {
+        if (reads_place(iter_children(e, i)))
+            return true;
+    }
+    return false;
+}
+
+/* The tree that stands for the call e of the function fn, NULL when the call stays. */
+static TExpr *expanded_call(Compiler *c, TExpr *e, TFunc *fn, bool is_ctor) {
+    const bool splitting = c->splitting;
+    c->splitting = false;
     const int hidden = e->flag; /* the receiver of an abstract is the first argument */
     const int n = fn->nargs;
-    Inlining in = {.c = c, .fn = fn, .pos = e->pos, .keep_pos = is_defined(c, "keep-inline-positions")};
+    Inlining in = {.c = c,
+                   .fn = fn,
+                   .pos = e->pos,
+                   .ctor = is_ctor,
+                   .keep_pos = is_defined(c, "keep-inline-positions")};
     in.reads = arena_alloc(CA(c), sizeof *in.reads * (size_t)(n + 1));
     memset(in.reads, 0, sizeof *in.reads * (size_t)(n + 1));
     in.given = arena_alloc(CA(c), sizeof *in.given * (size_t)(n + 1));
@@ -1632,26 +2006,32 @@ static TExpr *inlined_call(Mac *m, TExpr *e) {
         return NULL;
     in.self = hidden ? e->args[0] : e->a->flag == FA_STATIC ? NULL : e->a->a;
 
-    const bool nothing = is_void(c, fn->ret);
+    const bool nothing = is_ctor || is_void(c, fn->ret);
     TExpr *body = fn->body;
     if (!nothing) {
-        while (body->k == X_BLOCK && body->nargs == 1)
-            body = body->args[0];
-        if (body->k != X_RETURN || !body->a)
+        body = as_inlined_value(c, body, fn->ret);
+        if (body == fn->body && !dead_end(c, body))
             return NULL;
-        body = body->a;
     }
-    const bool list = nothing && body->k == X_BLOCK;
+    const bool list = body->k == X_BLOCK;
     for (int i = 0; i < (list ? body->nargs : 1); i++) {
         if (!can_inline(&in, list ? body->args[i] : body))
             return NULL;
     }
     if (!find_inlined_types(&in, e))
         return NULL;
+    bool has_effect = is_ctor || tx_has_effect(c, body);
+    for (int i = 0; i < e->nargs; i++)
+        has_effect = has_effect || tx_has_effect(c, e->args[i]);
 
     /* the arguments, and variables for those that must not be repeated or left out */
-    TExpr **out = arena_alloc(CA(c), sizeof *out * (size_t)(n + 2 + (list ? body->nargs : 1)));
-    int nout = 0;
+    const int inits = is_ctor ? in.owner->fields.n : 0;
+    int parts = list ? body->nargs : 1;
+    for (int i = 0; list && i < body->nargs; i++)
+        parts += body->args[i]->nargs;
+    TExpr **out = arena_alloc(CA(c), sizeof *out * (size_t)(2 * n + 3 + inits + parts));
+    TExpr **tests = arena_alloc(CA(c), sizeof *tests * (size_t)(n + 1));
+    int nout = 0, ntests = 0;
     for (int i = hidden ? 0 : -1; i < n; i++) {
         const bool is_self = i < 0 || (hidden && i == 0);
         if (i < 0 && !in.self)
@@ -1670,28 +2050,48 @@ static TExpr *inlined_call(Mac *m, TExpr *e) {
             if (!is_literal(def))
                 return NULL;
             arg = def;
-        } else if (def && def->k != X_NULL) {
-            return NULL;
         }
-        for (TExpr *inner; arg->k == X_CALL && (m->inline_depth++, inner = inlined_call(m, arg),
-                                                m->inline_depth--, inner);)
+        const bool has_default = !missing && def && def->k != X_NULL;
+        if (has_default && !is_literal(def))
+            return NULL;
+        for (TExpr *inner; arg->k == X_CALL && (c->inline_depth++, inner = inlined_call(c, arg),
+                                                                   c->inline_depth--, inner);)
             arg = inner;
         Type *want = i < 0 ? arg->t : inlined_type(&in, fn->args[i].v->type);
-        if (hidden && i == 0)
+        /* a target where numbers cannot be null needs no test, but a variable of the exact type */
+        const bool is_number = c->cross && !is_self && is_never_null(c, want);
+        const bool is_left_out = is_number && missing && !is_null;
+        const bool may_be_null = has_default && !is_number;
+        const bool loses_null = is_number && ty_is_null(c, arg->t);
+        if (hidden && i == 0 && arg->k != X_BLOCK)
+            arg = unchecked_cast(c, arg, want);
+        else if (ty_follow(c, want)->k == TY_DYN && ty_follow(c, arg->t)->k != TY_DYN && !is_null)
             arg = unchecked_cast(c, arg, want);
         const TExpr *plain = arg;
         while (plain->k == X_CAST && !plain->flag)
             plain = plain->a;
+        const bool was_field = i >= 0 && plain->k == X_LOCAL && plain->v->is_part;
         const bool simple = is_literal(plain) || plain->k == X_LOCAL || plain->k == X_THIS;
         if (is_null && !reads) /* what Haxe leaves of the variable */
             out[nout++] = tx_block(c, NULL, 0, c->t_void, e->pos);
-        else if (is_null || tx_has_effect(c, arg) || (reads > 1 && !simple)) {
+        else if (is_null || tx_has_effect(c, arg) || (reads > 1 && !simple) ||
+                 (has_effect && !splitting && (was_field || reads_place(arg))) || is_left_out ||
+                 may_be_null || loses_null || (i >= 0 && fn->args[i].v->mutated)) {
             Var *v = new_var(c, i < 0 ? ATOM(c, "_this") : fn->args[i].v->name, want, e->pos);
             out[nout] = tx(c, X_VAR, c->t_void, e->pos);
             out[nout]->v = v;
-            out[nout++]->a = arg;
+            out[nout++]->a = hidden && i == 0 ? (TExpr *)plain : arg;
+            v->seen_as = hidden && i == 0 && c->cross ? chosen_class(c, plain->t) : NULL;
             arg = tx(c, X_LOCAL, want, e->pos);
             arg->v = v;
+            if (may_be_null) { /* if (v == null) v = def; */
+                TExpr *test = tx(c, X_IF, c->t_void, e->pos);
+                test->flag = 1;
+                test->a = tx(c, X_PAREN, c->t_bool, e->pos);
+                test->a->a = tx_binop(c, OP_EQ, arg, tx_null(c, e->pos), c->t_bool, e->pos);
+                test->b = tx_binop(c, OP_ASSIGN, arg, def, want, e->pos);
+                tests[ntests++] = test;
+            }
         }
         if (i < 0)
             in.self = arg;
@@ -1700,36 +2100,105 @@ static TExpr *inlined_call(Mac *m, TExpr *e) {
         if (hidden && i == 0)
             in.self = arg;
     }
+    while (ntests) /* the last one comes first */
+        out[nout++] = tests[--ntests];
 
+    for (int i = 0; i < inits; i++) { /* the values written with the variables come first */
+        Field *f = in.owner->fields.v[i];
+        if (f->kind == F_METHOD || !f->expr)
+            continue;
+        TExpr *place = tx(c, X_FIELD, inlined_type(&in, f->type), e->pos);
+        place->a = in.self;
+        place->fld = f;
+        place->owner = f->owner;
+        out[nout++] = tx_binop(c, OP_ASSIGN, place, inlined_copy(&in, f->expr), place->t, e->pos);
+    }
     if (nothing) {
         for (int i = 0; i < (list ? body->nargs : 1); i++)
             out[nout++] = inlined_copy(&in, list ? body->args[i] : body);
-        if (list && !body->nargs)
+        if (list && !body->nargs && !is_ctor)
             out[nout++] = tx_null(c, e->pos);
-        return tx_block(c, out, nout, e->t, e->pos);
+        return in.failed ? NULL : tx_block(c, out, nout, e->t, e->pos);
+    }
+    if (list) { /* its variables and those of the arguments share one block */
+        for (int i = 0; i < body->nargs - 1; i++) {
+            TExpr *part = body->args[i];
+            const bool nested = part->k == X_BLOCK && in.owner->k == D_ABSTRACT &&
+                                e->a->fld->name == ATOM(c, "new"); /* see wrap_abstract_ctor() */
+            for (int k = 0; k < (nested ? part->nargs : 1); k++)
+                out[nout++] = inlined_copy(&in, nested ? part->args[k] : part);
+        }
+        body = body->args[body->nargs - 1];
     }
     TExpr *value = inlined_copy(&in, body);
-    if (!same_but_for_null(c, value->t, e->t))
+    /* a target with static types tells Null<T> from T, and has no type yet for a Null<T> that comes
+     * from a type parameter */
+    const bool of_param = c->cross && body->k == X_LOCAL && ty_is_null(c, fn->ret) &&
+                          ty_follow(c, fn->ret)->k == TY_INST &&
+                          ty_follow(c, fn->ret)->i.d->k == D_PARAM;
+    const bool is_cast = of_param || !same_but_for_null(c, value->t, e->t) ||
+                         (c->cross && ty_is_null(c, value->t) != ty_is_null(c, e->t));
+    /* the constructor of an abstract gives its variable that type itself */
+    const bool inside = !c->cross || e->a->fld->name == ATOM(c, "new");
+    if (is_cast && inside)
         value = unchecked_cast(c, value, e->t);
-    if (!nout)
-        return value;
-    out[nout++] = value;
-    return tx_block(c, out, nout, e->t, e->pos);
+    if (nout && c->cross && !list && value->k == X_CALL) {
+        c->inline_depth++;
+        TExpr *inner = inlined_call(c, value);
+        c->inline_depth--;
+        value = inner ? inner : value;
+    }
+    if (nout && c->cross && !list && value->k == X_BLOCK && value->nargs) {
+        TExpr **all = arena_alloc(CA(c), sizeof *all * (size_t)(nout + value->nargs));
+        memcpy(all, out, sizeof *all * (size_t)nout);
+        memcpy(all + nout, value->args, sizeof *all * (size_t)value->nargs);
+        value = tx_block(c, all, nout + value->nargs, value->t, e->pos);
+    } else if (nout) {
+        out[nout++] = value;
+        value = tx_block(c, out, nout, value->t, e->pos);
+    }
+    if (is_cast && !inside) {
+        value->t = of_param ? ty_strip_null(c, value->t) : value->t;
+        value = unchecked_cast(c, value, e->t);
+    } else if (nout) {
+        value->t = e->t;
+    }
+    return value;
+}
+
+TExpr *inlined_call(Compiler *c, TExpr *e) {
+    TFunc *fn = c->inline_depth < MAX_INLINE_DEPTH ? shown_inline(c, e) : NULL;
+    return fn && fn->body ? expanded_call(c, e, fn, false) : NULL;
+}
+
+TExpr *inlined_ctor(Compiler *c, TExpr *made, TExpr *self) {
+    Field *f = made->owner->ctor;
+    if (!f || f->owner != made->owner || f->meth != M_INLINE || !f->expr || f->expr->k != X_FUNC ||
+        !f->expr->fn->body)
+        return NULL;
+    TExpr *call = tx(c, X_CALL, c->t_void, made->pos);
+    call->args = made->args;
+    call->nargs = made->nargs;
+    call->a = tx(c, X_FIELD, f->type, made->pos);
+    call->a->a = self;
+    call->a->fld = f;
+    call->a->owner = f->owner;
+    return expanded_call(c, call, f->expr->fn, true);
 }
 
 static Value tx_val(Mac *m, TExpr *e, bool called);
 
 static Value inlined_val(Mac *m, TExpr *e, bool called) {
-    m->inline_depth++;
+    C->inline_depth++;
     Value v = tx_val(m, e, called);
-    m->inline_depth--;
+    C->inline_depth--;
     return v;
 }
 
 static Value tx_val(Mac *m, TExpr *e, bool called) {
     if (!e)
         return NULLV;
-    TExpr *replaced = e->k == X_CALL ? inlined_call(m, e) : NULL;
+    TExpr *replaced = e->k == X_CALL ? inlined_call(C, e) : NULL;
     if (replaced)
         return inlined_val(m, replaced, called);
     Compiler *c = C;
@@ -1785,7 +2254,7 @@ static Value tx_val(Mac *m, TExpr *e, bool called) {
         r = TX("TField", v, access_val(m, e, called));
         break;
     case X_TYPE:
-        r = TX("TTypeExpr", module_type(m, e->d));
+        r = TX("TTypeExpr", type_value_val(m, e->d));
         break;
     case X_PAREN:
         v = tx_val(m, e->a, false);
@@ -1808,7 +2277,7 @@ static Value tx_val(Mac *m, TExpr *e, bool called) {
         r = TX("TArrayDecl", tx_list(m, e->args, e->nargs));
         break;
     case X_CALL:
-        v = tx_val(m, e->a, true);
+        v = tx_val(m, with_self(c, e), true);
         r = TX("TCall", v, call_args_val(m, e, called_type(c, e)));
         break;
     case X_NEW: {
@@ -1834,10 +2303,15 @@ static Value tx_val(Mac *m, TExpr *e, bool called) {
         r = TX("TBlock", tx_list(m, e->args, e->nargs));
         break;
     case X_IF:
-        r = TX("TIf", tx_val(m, e->a, false), branch_val(m, e->b), branch_val(m, e->c));
+        if (e->flag)
+            r = TX("TIf", condition_val(m, e->a), tx_val(m, e->b, false), NULLV);
+        else
+            r = TX("TIf", condition_val(m, e->a), branch_val(m, e->b), branch_val(m, e->c));
         break;
     case X_WHILE:
-        r = TX("TWhile", tx_val(m, e->a, false), branch_val(m, e->b), BOOLV(e->flag));
+        r = TX("TWhile", condition_val(m, e->a), branch_val(m, e->b), BOOLV(e->flag));
+        if (e->ncases)
+            r = noted_val(m, e, ":loopLabel", e->ncases, r);
         break;
     case X_SWITCH:
         r = switch_val(m, e);
@@ -1851,15 +2325,18 @@ static Value tx_val(Mac *m, TExpr *e, bool called) {
     case X_TRY:
         v = arr(m);
         for (int i = 0; i < e->ncases; i++)
-            push(m, v, obj(m, "v", var_val(m, e->catches[i].v),
-                           "expr", branch_val(m, e->catches[i].body), (char *)NULL));
-        r = TX("TTry", branch_val(m, e->a), v);
+            push(m, v,
+                 obj(m, "v", var_val(m, e->catches[i].v), "expr", block_val(m, e->catches[i].body),
+                     (char *)NULL));
+        r = TX("TTry", block_val(m, e->a), v);
         break;
     case X_RETURN:
         r = TX("TReturn", tx_opt(m, e->a));
         break;
     case X_BREAK:
         r = tx_node(m, e, "TBreak", NULL, 0);
+        if (e->ncases)
+            r = noted_val(m, e, ":loopLabel", e->ncases, r);
         break;
     case X_CONTINUE:
         r = tx_node(m, e, "TContinue", NULL, 0);
@@ -2444,7 +2921,7 @@ static void push_decl(Mac *m, Value list, Decl *d, bool as_type) {
         push(m, list, mk_enum(m, "Type.Type", "TAbstract", inst, 2));
     else
         push(m, list, type_val(m, type_of_decl(C, d)));
-    if (!has_impl(d))
+    if (!has_impl(d) || d->impl_gone)
         return;
 
     Value impl[2] = {new_ref(m, H_CLASS, d), no_params};
@@ -2554,8 +3031,13 @@ static Value all_types(Mac *m, bool as_type, int from) {
     Decl **all = as_type ? decl_order(c, &n) : c->decls.v;
     for (int i = from; i < n; i++) {
         Decl *d = all[i];
-        if (d->k != D_PARAM && d->phase >= PH_HEADER)
+        /* the class with the fields of a module comes after the types of that module */
+        Decl *fields = !as_type && d->mod ? d->mod->statics : NULL;
+        const int ntypes = fields ? d->mod->types.n : 0;
+        if (d->k != D_PARAM && d->phase >= PH_HEADER && (d != fields || !ntypes))
             push_decl(m, list, d, as_type);
+        if (ntypes && d == d->mod->types.v[ntypes - 1] && fields->phase >= PH_HEADER)
+            push_decl(m, list, fields, as_type);
     }
     return list;
 }
@@ -2643,7 +3125,9 @@ static TExpr *type_in_context(Mac *m, Value v) {
     }
     c->k->caught = true; /* the script may catch the error */
     c->reflect_expr = true;
+    const int values = c->type_values.n;
     TExpr *e = type_expr(c, syntax, WVAL);
+    c->type_values.n = values; /* a script may look at an abstract as a value */
     TRY_END(c, fr);
     c->reflect_expr = reflect;
     c->k->caught = caught;
@@ -2652,37 +3136,9 @@ static TExpr *type_in_context(Mac *m, Value v) {
     return e;
 }
 
-/* Macros know the static side of a declaration as the typedef Class<X>, made once per name. */
-static Type *ensure_statics_typedef(Compiler *c, Type *t) {
-    Type *statics = ty_resolve(t);
-    if (statics->k != TY_ANON || statics->an->status < AS_CLASS)
-        return t;
-    const Decl *of = statics->an->of;
-    if (!of || of->k == D_PARAM)
-        return t;
-    Atom *name = ATOM(c, ty_str(c, statics));
-    for (int i = 0; i < c->decls.n; i++) {
-        if (c->decls.v[i]->k == D_TYPEDEF && c->decls.v[i]->name == name)
-            return c->decls.v[i]->self;
-    }
-    Decl *d = ANEW(CA(c), Decl);
-    d->k = D_TYPEDEF;
-    d->flags = DF_PRIVATE;
-    d->name = d->path = name;
-    d->pack = ATOM(c, "");
-    d->mod = of->mod;
-    d->pos = d->npos = of->pos;
-    d->phase = PH_TYPED;
-    d->id = -1;
-    d->under = statics;
-    d->self = ty_inst(c, d, NULL);
-    VPUSH(CA(c), &c->decls, d);
-    return d->self;
-}
-
 API(ctx_typeof) {
     USE;
-    *r = type_val(m, ensure_statics_typedef(C, type_in_context(m, a[0])->t));
+    *r = type_val(m, type_in_context(m, a[0])->t);
 }
 
 API(ctx_type_expr) {
@@ -2916,7 +3372,7 @@ API(ctx_follow) {
         t = ty_follow(C, t);
     else if (t->k == TY_INST && t->i.d->k == D_TYPEDEF)
         t = ty_resolve(ty_expand_typedef(C, t));
-    *r = type_val(m, t);
+    *r = followed_type_val(m, t);
 }
 
 /* followWithAbstracts(type, ?once): once looks through one typedef or one abstract. */
@@ -2926,7 +3382,7 @@ API(ctx_follow_abs) {
     Type *t = ty_resolve(un_type(m, a[0]));
     if (t->k == TY_INST && t->i.d->k == D_TYPEDEF) {
         if (once) {
-            *r = type_val(m, ty_expand_typedef(C, t));
+            *r = followed_type_val(m, ty_expand_typedef(C, t));
             return;
         }
         t = ty_follow(C, t);
@@ -2934,7 +3390,7 @@ API(ctx_follow_abs) {
     if (t->k == TY_INST && t->i.d->flags & DF_MULTITYPE) {
         Type *chosen = multi_type(C, t, NULL);
         if (chosen) {
-            *r = type_val(m, once ? chosen : ty_under(C, chosen));
+            *r = followed_type_val(m, once ? chosen : ty_under(C, chosen));
             return;
         }
     }
@@ -2942,7 +3398,7 @@ API(ctx_follow_abs) {
         t = ty_under(C, t);
     else if (t->k == TY_INST && t->i.d->k == D_ABSTRACT && !(t->i.d->flags & DF_CORE))
         t = ty_apply(C, &t->i.d->params, t->i.p, t->i.d->under);
-    *r = type_val(m, t);
+    *r = followed_type_val(m, t);
 }
 
 /* applyTypeParameters(type, [params], [types]) */
@@ -2973,12 +3429,21 @@ API(ctx_type_str) {
         /* the class behind an abstract, not the abstract */
         const Handle *h = ref_handle(m, AS(EnumV, a[0])->a[0]);
         if (h->tag == H_CLASS && ((Decl *)h->p)->k == D_ABSTRACT) {
-            *r = str(m, impl_path(m, h->p));
+            *r = str(m, impl_path(C, h->p));
             return;
         }
     }
     Type *t = ty_resolve(un_type(m, a[0]));
     C->pr_monos.n = 0;
+    if (t->k == TY_INST && t->i.d->k == D_TYPEDEF && t->i.d->under) {
+        Type *statics = ty_resolve(t->i.d->under);
+        if (statics->k == TY_ANON && statics->an->status == AS_ABSTRACT)
+            t = statics->an->of->statics_type == t->i.d ? statics : t;
+        if (t == statics) {
+            *r = str(m, ty_str(C, statics));
+            return;
+        }
+    }
     /* the typedef Class<X> has its name, what stands behind it does not */
     if (t->k == TY_ANON && t->an->status >= AS_CLASS && t->an->of && t->an->of->k != D_PARAM) {
         const char *kind = "AbstractStatics";
@@ -3115,6 +3580,13 @@ API(ctx_paths) {
     for (int i = C->loader.ndirs - 1; i >= 0; i--)
         push(m, *r, str(m, folder_name(C, C->loader.dirs[i])));
     push(m, *r, str(m, ""));
+    if (C->library)
+        push(m, *r, str(m, folder_name(C, C->library)));
+}
+
+API(comp_library) {
+    USE;
+    *r = C->library ? str(m, folder_name(C, C->library)) : NULLV;
 }
 
 /* ---- haxe.macro.Context: new types ---- */
@@ -3206,18 +3678,19 @@ API(ctx_init_done) {
 API(ctx_main_expr) {
     USE;
     Compiler *c = m->main;
-    if (!c->main_name)
-        return;
-    Module *mod = find_module(c, ATOM(c, c->main_name));
-    if (!mod || !m->typed)
-        return;
-    Atom *name = ATOM(c, "main");
-    Decl *d = find_module_type(mod, mod->name);
-    if (!d || !decl_static(c, d, name))
-        d = mod->statics;
-    Field *f = d ? decl_static(c, d, name) : NULL;
+    Field *f = c->entry;
+    if (!f) {
+        Module *mod = c->main_name ? find_module(c, ATOM(c, c->main_name)) : NULL;
+        if (!mod || !m->typed)
+            return;
+        Atom *name = ATOM(c, "main");
+        Decl *d = find_module_type(mod, mod->name);
+        if (!d || !decl_static(c, d, name))
+            d = mod->statics;
+        f = d ? decl_static(c, d, name) : NULL;
+    }
     if (f)
-        *r = tx_val(m, tx_call(c, tx_static(c, f, f->pos), NULL, 0, c->t_void, f->pos), false);
+        *r = tx_val(m, tx_call(c, tx_static(c, f, (Pos){0}), NULL, 0, c->t_void, (Pos){0}), false);
 }
 
 /* Resources go into the machine of the program at once. */
@@ -3569,6 +4042,7 @@ Native macro_native(const char *name) {
         {"Compiler.flushDiskCache", comp_flush},
         {"Compiler.arguments", comp_args},
         {"Compiler.entryPoint", comp_main},
+        {"Compiler.libraryPath", comp_library},
 
         {"MacroStringTools.formatString", ctx_format},
 
@@ -4021,7 +4495,7 @@ bool macro_hook(Compiler *c, MacroEvent event, Atom *name) {
         [MACRO_NULL_SAFETY] = "fireNullSafety",
     };
     Mac *m = mac_get(c);
-    if (event == MACRO_GENERATE)
+    if (event == MACRO_GENERATE || event == MACRO_AFTER_GENERATE)
         m->typed = true;
     Decl *context = std_type(m->mc, "haxe.macro.Context");
     ensure(m->mc, context, PH_FIELDS);

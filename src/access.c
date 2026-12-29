@@ -772,7 +772,7 @@ static bool try_abstract_member(Compiler *c, const FieldQuery *q, TExpr *host, T
     if (!d->under)
         return false;
     Type *under = underlying_type(c, d, t);
-    TExpr *self = view_as(c, host, under);
+    TExpr *self = c->cross ? cast_expr(c, host, under, host->pos) : view_as(c, host, under);
     return try_member(c, q, self, under, out, depth + 1);
 }
 
@@ -815,7 +815,7 @@ static Acc make_enum_ctor_access(Compiler *c, const FieldQuery *q, Decl *d, Fiel
 }
 
 /* The functions of an abstract live in a class of their own, and messages name that class. */
-static const char *impl_class_path(Compiler *c, Decl *d) {
+const char *impl_class_path(Compiler *c, Decl *d) {
     const char *path = d->path->s;
     if (d->flags & DF_PRIVATE)
         return hx_sprintf(c->k, "%s_Impl_", path);
@@ -1796,6 +1796,8 @@ static Acc resolve_path_start(Compiler *c, Expr **parts, int n, int mode, WithTy
         d = resolve_type_name(c, parts, n, used);
     else if (!alone)
         d = resolve_packaged_type(c, parts, n, used);
+    if (d && d->k == D_PARAM && c->untyped && !is_generic_param(c, d))
+        d = NULL; /* just a name, for a target that has such parameters */
     if (d)
         return make_type_access(c, d, parts[*used - 1]->pos, mode, *used == n);
 
@@ -2825,10 +2827,16 @@ static TExpr *call_field(Compiler *c, Acc *a, Field *f, Type *ft, ExprVec *args,
     TExpr **v = call_args(c, args, ft, &n, p, f->name->s);
     if (a->impl) {
         TExpr *call = call_impl_method(c, f, a->e, v, n, ft->fn.ret, p);
+        if (c->cross && call->k == X_CALL)
+            call->a->t = ft;
         return widen_inline_result(c, call, f);
     }
-    if (n == 1 && f->owner && same_type_path(f->owner, "Std") && !strcmp(f->name->s, "string"))
+    if (n == 1 && f->owner && same_type_path(f->owner, "Std") && !strcmp(f->name->s, "string")) {
+        const TExpr *given = v[0];
         string_arg(c, &v[0]);
+        if (c->cross && v[0] != given)
+            return v[0];
+    }
     Acc chosen = *a;
     chosen.f = f;
     chosen.ft = ft;

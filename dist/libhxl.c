@@ -805,6 +805,11 @@ struct Decl {
     Module *mod;
     Module *import_mod; /* separate imports when a macro adds a new block to this module */
     TypeDecl *ast;
+    bool elide;                /* nothing uses it, see cross.c */
+    bool impl_used, impl_gone; /* abstract: the same for the class with its functions */
+    bool direct;               /* named in code that is used, not only in a type (cross.c) */
+    Atom *impl_path;           /* abstract: the name its class gets in the output, or NULL */
+    struct Decl *statics_type; /* Class<X>, the typedef macros see for this type as a value */
     TypeDecl *written; /* ast as it was before build macros replaced it, or NULL */
     Pos pos, npos;
     int flags;
@@ -973,6 +978,8 @@ struct Var {
     Field *stat; /* static local */
     TExpr *cval; /* inline constant */
     Meta *meta;
+    Type *seen_as; /* no-target mode: the class of the Map that `this` of an inlined call holds */
+    bool is_part;  /* no-target mode: was a field of an object, see split.c */
 };
 
 typedef struct TFunArg {
@@ -1018,13 +1025,15 @@ enum {
  *
  * flag    X_NEW must be inlined; X_UNOP postfix; X_WHILE test first; X_FIELD a FieldAccess;
  *         X_BLOCK is a statement list; X_CAST checked at run time; X_SWITCH every value has a case;
- *         X_CALL passes the receiver of an abstract method as its first argument
- * flag2   X_FIELD CALL_SUPER or CALL_INLINE when it is the function of a call;
+ *         X_CALL passes the receiver of an abstract method as its first argument;
+ *         X_IF the test of an argument against null, whose branch is no block
+ * flag2   X_SWITCH a compared with constants, see shape_switch() in match.c;
+ *         X_FIELD CALL_SUPER or CALL_INLINE when it is the function of a call;
  *         X_CALL is a super call; X_NEW use the expected template; X_WHILE the condition is
  *         written in parentheses; X_BLOCK a decision that the cases behind it describe */
 struct TExpr {
     uint8_t k;  /* XKind */
-    uint8_t op; /* X_BINOP and X_UNOP: OP_* */
+    uint8_t op; /* X_BINOP and X_UNOP: OP_*; X_WHILE: made from a for */
     uint8_t flag;
     uint8_t flag2;
     bool implicit; /* made by a conversion function nobody wrote */
@@ -1051,7 +1060,8 @@ struct TExpr {
         Meta *annotation;
     };
     Decl *owner; /* field: declaration that provides it */
-    int ncases;  /* field: 1 for the length read by a loop over an array */
+    int ncases;  /* field: 1 for the length read by a loop over an array; loop and break: its label
+                  */
 };
 
 /* ---- type operations ---- */
@@ -1402,11 +1412,18 @@ struct Compiler {
 
     /* macros */
     bool is_macro; /* this is the compiler of the macro side */
+    Field *entry;  /* the static "main", once everything is typed */
+    bool output;   /* the trees are as a generator gets them, see cross.c */
+    const char *library; /* folder with the library of Haxe, for a program without a target */
+    bool cross;          /* no target: the program is typed for macros and never runs */
     int looking;   /* modules loaded now are idle; nothing raises it at present */
     int wanted;    /* counts those that were needed later on */
     Compiler *macro, *main;
     struct Mac *mac;
     int macro_depth;   /* nested macro calls */
+    int inline_depth;  /* calls of inline functions replaced inside each other */
+    bool may_split;    /* split.c has not run yet */
+    bool splitting;    /* the inlined method belongs to an object that split.c takes apart */
     bool reflect_expr; /* Context.typeExpr sees syntax before simplification */
     struct HxlVM *vm;
 
@@ -1550,7 +1567,8 @@ static inline bool macro_listens(const Compiler *c, MacroEvent event) {
 /* ---- typeload.c: files, modules, declarations and signatures ---- */
 
 /* setting up */
-static void comp_init(Compiler *c, Core *k, AtomTable *at, FileLoader loader, bool is_macro);
+static void comp_init(Compiler *c, Core *k, AtomTable *at, FileLoader loader, bool is_macro, bool cross,
+               const char *library);
 static void comp_define(Compiler *c, const char *name, const char *value);
 
 /* files */
@@ -1558,6 +1576,9 @@ static bool load_file(Compiler *c, const char *path, const char **text, size_t *
 static bool find_file(Compiler *c, const char *file, FoundFile *out);
 static bool lists_folders(const Compiler *c);                    /* whether find_file() can be used */
 static const char *folder_name(Compiler *c, const char *folder); /* with a slash at the end */
+static bool hides_folder(Compiler *c, const char *folder);
+static bool is_library_file(const Compiler *c, const SrcFile *f); /* embedded or below Compiler.library */
+static void split_path(Compiler *c, Atom *path, Atom **pack, Atom **name);
 
 /* modules */
 static Module *find_module(Compiler *c, Atom *path); /* NULL when it is not loaded; never loads */
@@ -1905,11 +1926,26 @@ static void check_analyzer_options(Compiler *c);
 static void classic_message(Buf *b, Pos p, const char *prefix, const char *message);
 static void show_notes(const Core *k, Buf *b);
 
+/* ---- cross.c and split.c: the program as a generator gets it ---- */
+
+static Type *chosen_class(Compiler *c, Type *t);
+static TExpr *shorten_tree(Compiler *c, TExpr *e);
+static void split_objects(Compiler *c, TExpr *fn);
+static bool waits_for_split(Compiler *c, const TExpr *call);
+
 /* ---- context.c and macro.c: macros ---- */
 
 /* context.c: running the macros of the program */
 static void macro_init(Compiler *c, const char *call); /* a call named on the command line */
 static bool macro_hook(Compiler *c, MacroEvent event, Atom *name);
+static const char *impl_class_path(Compiler *c, Decl *d);
+static Meta **ensure_impl_meta(Compiler *c, Decl *d); /* of the class with the functions of an abstract */
+static void add_implied_ctor(Compiler *c, Decl *d);   /* the constructor a class has without writing one */
+static TExpr *copy_for_place(Compiler *c, TExpr *e, Var *v, TExpr *value);
+static TExpr *inlined_call(Compiler *c, TExpr *e); /* what stands for the call e, NULL when it stays */
+static bool is_never_null(Compiler *c, Type *t);
+static bool is_made_string(Compiler *c, const TExpr *e, const TExpr *operand);
+static TExpr *inlined_ctor(Compiler *c, TExpr *made, TExpr *self); /* X_NEW as assignments to self */
 static void macro_build(Compiler *c, Decl *d, Scope *s);
 static Type *macro_generic(Compiler *c, Decl *d, Type *t, Type **rest, int nrest, Scope *s, Pos p);
 static Expr *macro_expand(Compiler *c, Field *f, ExprVec *args, TExpr *this_e, WithType w, Pos p);
@@ -2882,7 +2918,6 @@ typedef struct Mac {
     VEC(SrcFile *) files;       /* files that positions name by index or by path */
     Diag last;                  /* the compiler error most recently handed to a script */
     int depth;                  /* macros running inside each other */
-    int inline_depth;           /* bodies shown in the place of calls, inside each other */
     bool typed;                 /* every body has been typed */
 } Mac;
 
@@ -2920,6 +2955,7 @@ static Nd cv_metas(Cv *x, Meta *m);
 static Nd cv_binop(Cv *x, int op, Pos p);
 static Nd cv_unop(Cv *x, int op, Pos p);
 static Expr *quote(Compiler *c, Expr *e, int mode);
+static Decl *statics_typedef(Compiler *c, Type *t);        /* Class<X> for the static side of X, or NULL */
 static CType *ctype_of(Compiler *c, Type *t, Pos p);       /* NULL while a part of the type is unknown */
 static Value op_val(Mac *m, int op, bool unary);
 /* type: "Name" in haxe.macro.Expr, "Type.Name" in haxe.macro.Type, "Context.Name" in Context.
@@ -2956,6 +2992,10 @@ static Class *code_class(Compiler *mc, VM *vm, Decl *d);
 /* Fills vm->pr from the typed program. main: the type whose static function "main" starts it, NULL
  * for none. FAILs for expressions that have no code. */
 static void generate(Compiler *c, VM *vm, Decl *main);
+/* cross.c: a program without a target, for macros that write its code themselves */
+static void prepare_for_output(Compiler *c); /* before onGenerate */
+static void finish_for_output(Compiler *c);  /* before onAfterGenerate */
+static const char *explain_missing_entry(Compiler *c, Arena *arena, const Decl *main);
 
 #endif
 
@@ -2990,6 +3030,8 @@ struct BuildOptions {
     int nmodules;
     MessageModes *message_modes;     /* optional output, interned for the life of the VM */
     bool check_only;
+    bool no_target;      /* the project names none: types and macros only, as "cross" */
+    const char *library; /* with no_target: the folder of the library the program sees */
     bool *ran_main;                  /* CLI run only: set when a hook made main run first */
     const char *shown;               /* where the program was found, NULL when that is its name */
 };
@@ -9929,12 +9971,14 @@ static Decl *require_builtin(Compiler *c, const char *name) {
 
 /* Sets up an empty compiler with the built-in types. Allocates from the arena of `k` and may
  * fail by FAIL. */
-static void comp_init(Compiler *c, Core *k, AtomTable *at, FileLoader loader, bool is_macro) {
+static void comp_init(Compiler *c, Core *k, AtomTable *at, FileLoader loader, bool is_macro, bool cross,
+               const char *library) {
     memset(c, 0, sizeof *c);
     c->k = k;
     c->at = at;
     c->loader = loader;
     c->is_macro = is_macro;
+    c->cross = cross;
     c->nslots = 509;
     c->mods = arena_alloc(CA(c), sizeof *c->mods * (size_t)c->nslots);
 
@@ -9942,12 +9986,19 @@ static void comp_init(Compiler *c, Core *k, AtomTable *at, FileLoader loader, bo
     comp_define(c, "haxe_ver", "4.307");
     comp_define(c, "source-header", "Generated by Haxe 4.3.7");
     static const char *const flags[] = {
-        "true", "eval", "interp", "sys", "target.sys", "target.unicode", "haxe3", "haxe4",
+        "true", "sys", "target.sys", "target.unicode", "haxe3", "haxe4",
+    };
+    static const char *const eval_flags[] = {"eval", "interp", "target.threaded"};
+    static const char *const cross_flags[] = {
+        "cross", "static", "target.static", "utf16", "target.utf16",
     };
     for (size_t i = 0; i < sizeof flags / sizeof *flags; i++)
         comp_define(c, flags[i], "1");
-    comp_define(c, "target.name", "eval");
-    comp_define(c, "target.threaded", "1");
+    for (size_t i = 0; !cross && i < sizeof eval_flags / sizeof *eval_flags; i++)
+        comp_define(c, eval_flags[i], "1");
+    for (size_t i = 0; cross && i < sizeof cross_flags / sizeof *cross_flags; i++)
+        comp_define(c, cross_flags[i], "1");
+    comp_define(c, "target.name", cross ? "cross" : "eval");
     comp_define(c, "dce", "std");
     if (is_macro)
         comp_define(c, "macro", "1");
@@ -9955,6 +10006,7 @@ static void comp_init(Compiler *c, Core *k, AtomTable *at, FileLoader loader, bo
     /* StdTypes comes first: names without a module are looked up in c->root */
     c->t_dyn = ty_new(c, TY_DYN);
     c->root = load_module(c, ATOM(c, "StdTypes"), (Pos){0}, true);
+    c->library = library; /* StdTypes has types of the compiler and is always its own */
     c->d_void = require_builtin(c, "Void");
     c->d_int = require_builtin(c, "Int");
     c->d_float = require_builtin(c, "Float");
@@ -10125,6 +10177,18 @@ static const char *folder_name(Compiler *c, const char *folder) {
     return n && !is_path_separator(folder[n - 1]) ? hx_sprintf(c->k, "%s/", folder) : folder;
 }
 
+/* Macros do not see the folders in which a target replaces classes of the standard library. */
+static bool hides_folder(Compiler *c, const char *folder) {
+    return c->is_macro && strstr(folder_name(c, folder), "/_std/");
+}
+
+static bool is_library_file(const Compiler *c, const SrcFile *f) {
+    if (!f || f->is_std)
+        return f != NULL;
+    const size_t n = c->library ? strlen(c->library) : 0;
+    return n && !strncmp(f->path, c->library, n) && is_path_separator(f->path[n]);
+}
+
 static int compare_names(const void *a, const void *b) {
     return strcmp(*(char *const *)a, *(char *const *)b);
 }
@@ -10169,7 +10233,7 @@ static int first_seen(Compiler *c, const char *at) {
 /* Looks for `name` in the folder `at` of every class path listed so far. The first one with the
  * plain file wins, but the last one with a file for the platform wins over all of those. */
 static bool find_in_seen(Compiler *c, const char *at, const char *name, FoundFile *out) {
-    const char *platform = c->is_macro ? ".macro" : ".eval";
+    const char *platform = c->is_macro ? ".macro" : c->cross ? ".cross" : ".eval";
     const char *dot = strrchr(name, '.');
     char *special = NULL;
     if (dot)
@@ -10237,7 +10301,8 @@ static bool split_file(Compiler *c, const char *file, const char **at, const cha
  *   3. the folders added by macros, the last one first
  *   4. the folders of the loader, the last one first
  *   5. the current directory
- * Each folder of 3 to 5 is listed at most once and only as long as nothing has been found. */
+ *   6. the library of Haxe, if the build names its folder
+ * Each folder of 3 to 6 is listed at most once and only as long as nothing has been found. */
 static bool find_file(Compiler *c, const char *file, FoundFile *out) {
     if (is_absolute_path(file)) {
         *out = (FoundFile){file, file, false};
@@ -10252,13 +10317,13 @@ static bool find_file(Compiler *c, const char *file, FoundFile *out) {
     /* macros add folders to the compiler of the program */
     const Compiler *owner = c->main ? c->main : c;
     const int nadded = owner->folders.n, nroots = nadded + c->loader.ndirs;
-    for (int i = 0; i <= nroots; i++) {
-        const char *root = "";
+    for (int i = 0; i <= nroots + (c->library != NULL); i++) {
+        const char *root = i > nroots ? c->library : "";
         if (i < nadded)
             root = owner->folders.v[nadded - 1 - i];
         else if (i < nroots)
             root = c->loader.dirs[nroots - 1 - i];
-        if (is_folder_seen(c, root, at))
+        if (hides_folder(c, root) || is_folder_seen(c, root, at))
             continue;
         const char *full = hx_sprintf(c->k, "%s%s", folder_name(c, root), file);
         list_folder(c, root, at, parent_folder(c, full));
@@ -10290,6 +10355,8 @@ static bool load_file(Compiler *c, const char *path, const char **text, size_t *
         return false;
     Compiler *owner = c->main ? c->main : c;
     for (int i = owner->folders.n - 1; i >= 0; i--) {
+        if (hides_folder(c, owner->folders.v[i]))
+            continue;
         const char *full = hx_sprintf(c->k, "%s%s", owner->folders.v[i], path);
         if (!c->loader.read(c->loader.ud, c, full, text, len))
             continue;
@@ -11039,7 +11106,8 @@ static bool read_source(Compiler *c, const char *file, const char **text, size_t
     if (c->is_macro && c->main) {
         for (int i = 0; i < c->main->modlist.n; i++) {
             const Module *m = c->main->modlist.v[i];
-            if (!m->file || m->file->is_std || !m->parsed || strcmp(asked_name(m->file), file) != 0)
+            if (!m->file || m->file->is_std || !m->parsed || is_library_file(c->main, m->file) ||
+                strcmp(asked_name(m->file), file) != 0)
                 continue;
             take_text(c, m->file, text, len);
             return true;
@@ -15075,7 +15143,7 @@ static bool try_abstract_member(Compiler *c, const FieldQuery *q, TExpr *host, T
     if (!d->under)
         return false;
     Type *under = underlying_type_access(c, d, t);
-    TExpr *self = view_as(c, host, under);
+    TExpr *self = c->cross ? cast_expr(c, host, under, host->pos) : view_as(c, host, under);
     return try_member(c, q, self, under, out, depth + 1);
 }
 
@@ -16099,6 +16167,8 @@ static Acc resolve_path_start(Compiler *c, Expr **parts, int n, int mode, WithTy
         d = resolve_type_name(c, parts, n, used);
     else if (!alone)
         d = resolve_packaged_type(c, parts, n, used);
+    if (d && d->k == D_PARAM && c->untyped && !is_generic_param(c, d))
+        d = NULL; /* just a name, for a target that has such parameters */
     if (d)
         return make_type_access(c, d, parts[*used - 1]->pos, mode, *used == n);
 
@@ -17128,10 +17198,16 @@ static TExpr *call_field(Compiler *c, Acc *a, Field *f, Type *ft, ExprVec *args,
     TExpr **v = call_args(c, args, ft, &n, p, f->name->s);
     if (a->impl) {
         TExpr *call = call_impl_method(c, f, a->e, v, n, ft->fn.ret, p);
+        if (c->cross && call->k == X_CALL)
+            call->a->t = ft;
         return widen_inline_result(c, call, f);
     }
-    if (n == 1 && f->owner && same_type_path(f->owner, "Std") && !strcmp(f->name->s, "string"))
+    if (n == 1 && f->owner && same_type_path(f->owner, "Std") && !strcmp(f->name->s, "string")) {
+        const TExpr *given = v[0];
         string_arg(c, &v[0]);
+        if (c->cross && v[0] != given)
+            return v[0];
+    }
     Acc chosen = *a;
     chosen.f = f;
     chosen.ft = ft;
@@ -18711,6 +18787,17 @@ static TExpr *apply_macro_cast(Compiler *c, TExpr *e, Type *t, Field *f, Pos p) 
     return mc.out;
 }
 
+/* The type of the function f where it makes a `to` of a `from`. */
+static Type *conversion_type(Compiler *c, Field *f, Type *from, Type *to) {
+    Type *host = ty_inst_monos(c, f->owner);
+    Type *t = ty_apply(c, &f->owner->params, host->i.p, f->type);
+    if (f->params.n)
+        t = inst_params(c, &f->params, t, NULL);
+    ty_unify_quiet(c, from, f->flags & FF_IMPL || !t->fn.n ? host : t->fn.a[0].t);
+    ty_unify_quiet(c, t->fn.ret, to);
+    return t;
+}
+
 static TExpr *apply_cast(Compiler *c, TExpr *e, Type *t, CastHit *h, Pos p) {
     Field *f = h->f;
     if (is_cast_active(c, f))
@@ -18726,12 +18813,14 @@ static TExpr *apply_cast(Compiler *c, TExpr *e, Type *t, CastHit *h, Pos p) {
     }
 
     field_type(c, f);
-    if (h->to && f->flags & FF_IMPL && !f->ast->fn->body) {
+    if (h->to && f->flags & FF_IMPL && !f->ast->fn->body && !c->cross) {
         r = cast_expr(c, e, t, p); /* only declared: the value stays as it is */
     } else {
         TExpr **args = arena_alloc(CA(c), sizeof *args);
         args[0] = e;
         TExpr *callee = tx_static(c, f, p);
+        if (c->cross)
+            callee->t = conversion_type(c, f, e->t, t);
         int nargs = 1;
         args = add_pos(c, f, args, &nargs, p);
         r = tx_call(c, callee, args, nargs, t, p);
@@ -18740,7 +18829,15 @@ static TExpr *apply_cast(Compiler *c, TExpr *e, Type *t, CastHit *h, Pos p) {
     }
     r->implicit = true;
     c->cast_fields.n--;
-    return r;
+    if (!c->cross)
+        return r;
+    TExpr *marked = tx(c, X_PAREN, t, p);
+    marked->a = r;
+    marked->implicit = true;
+    marked->annotation = ANEW(CA(c), Meta);
+    marked->annotation->name = ATOM(c, ":implicitCast");
+    marked->annotation->pos = p;
+    return marked;
 }
 
 static TExpr *cast_expr(Compiler *c, TExpr *e, Type *t, Pos p) {
@@ -19217,6 +19314,12 @@ static Type *unify_numbers(Compiler *c, TExpr *a, OperandClass x, TExpr *b, Oper
 
 /* ---- strings ---- */
 
+/* A variable of this object or of a class, without a function in between. */
+static bool is_plain_place(const TExpr *e) {
+    return e->k == X_FIELD && e->fld && e->fld->kind != F_METHOD && e->fld->read == ACC_NORMAL &&
+           (e->fld->flags & FF_STATIC || (e->a && e->a->k == X_THIS));
+}
+
 /* An abstract prints through its own toString; null stays "null". Any other value comes back as it
  * is. */
 static TExpr *own_string(Compiler *c, TExpr *e) {
@@ -19230,8 +19333,8 @@ static TExpr *own_string(Compiler *c, TExpr *e) {
     if (!decl_member(c, d, name) && !decl_static(c, d, name))
         return e;
 
-    TExpr *decl;
-    TExpr *value = temp_var(c, e, &decl);
+    TExpr *decl = NULL;
+    TExpr *value = c->cross && is_plain_place(e) ? e : temp_var(c, e, &decl);
     /* like a call written there, which the visibility does not stop */
     bool priv = c->priv_access;
     ExprVec none = {0};
@@ -19242,11 +19345,14 @@ static TExpr *own_string(Compiler *c, TExpr *e) {
     if (r->k == X_CALL)
         r->flag = 1; /* first argument is an abstract receiver */
 
-    if (e->k != X_INT && e->k != X_STRING) {
+    if (e->k != X_INT && e->k != X_STRING && !(c->cross && is_never_null(c, value->t))) {
         TExpr *test = tx(c, X_IF, c->t_string, e->pos);
         TExpr *null_text = tx(c, X_STRING, c->t_string, e->pos);
         null_text->s = ATOM(c, "null");
-        test->a = tx_binop(c, OP_EQ, value, tx_null(c, e->pos), c->t_bool, e->pos);
+        TExpr *null = tx_null(c, e->pos);
+        if (c->cross)
+            null->t = value->t;
+        test->a = tx_binop(c, OP_EQ, value, null, c->t_bool, e->pos);
         test->b = null_text;
         test->c = r;
         r = test;
@@ -20401,7 +20507,7 @@ static bool is_ident_char(char ch, bool first) {
 }
 
 /* Appends to a chain of additions: *chain becomes `*chain + part`. */
-static void add_part(Compiler *c, Expr **chain, Expr *part) {
+static void add_part_typer(Compiler *c, Expr **chain, Expr *part) {
     if (!*chain) {
         *chain = part;
         return;
@@ -20421,7 +20527,7 @@ static void add_text_typer(Compiler *c, Expr **chain, Buf *text, Pos p, bool for
     Expr *string = mk_expr(c->k, E_STRING, p);
     string->name = atom_n(c->at, text->n ? text->s : "", text->n);
     text->n = 0;
-    add_part(c, chain, string);
+    add_part_typer(c, chain, string);
 }
 
 /* The place of a part of a formatted string: Haxe counts the bytes of the value from the opening
@@ -20532,7 +20638,7 @@ static Expr *format_string(Compiler *c, Expr *e) {
                 FAIL(c, "PARSE_EXPR", code, "Expression cannot be empty");
             }
             add_text_typer(c, &chain, &text, e->pos, !chain);
-            add_part(c, &chain, parse_interpolated(c, e, exact, from, end, code.lo));
+            add_part_typer(c, &chain, parse_interpolated(c, e, exact, from, end, code.lo));
             i = end + 1;
             continue;
         }
@@ -20546,7 +20652,7 @@ static Expr *format_string(Compiler *c, Expr *e) {
             place.hi = PLACE(end) - dollars;
             Expr *name = mk_expr(c->k, E_IDENT, place);
             name->name = atom_n(c->at, s + i + 1, end - i - 1);
-            add_part(c, &chain, name);
+            add_part_typer(c, &chain, name);
             i = end;
             continue;
         }
@@ -21558,7 +21664,7 @@ static Type *element_hint(Compiler *c, Type *t, bool *dyn, int depth) {
         return iterable_param(c, t);
     if (t->k != TY_INST || depth > 6)
         return NULL;
-    if (same_type_path(t->i.d, "Any")) {
+    if (same_type_path(t->i.d, "Any") && t->i.d->flags & DF_STD) {
         *dyn = true;
         return c->t_dyn;
     }
@@ -22011,7 +22117,9 @@ static TExpr *coerce_object_field(Compiler *c, TExpr *x, Type *t) {
     x = coerce(c, x, t, x->pos);
     if (ty_eq(c, x->t, t, EQ_STRICT) && !gains_null)
         return x;
-    if (x->k == X_FUNC)
+    if (c->cross && gains_null && !is_never_null(c, x->t) && x->k != X_NULL)
+        return x;
+    if (x->k == X_FUNC || (c->cross && x->k != X_NULL))
         return cast_expr(c, x, t, x->pos);
     TExpr *copy = ANEW(CA(c), TExpr);
     *copy = *x;
@@ -22826,6 +22934,7 @@ static TExpr *get_iterator(Compiler *c, TExpr *e, const char *name, Type **elem)
 static TExpr *tx_while(Compiler *c, TExpr *cond, TExpr **body, int n, Pos p) {
     TExpr *loop = tx(c, X_WHILE, c->t_void, p);
     loop->flag = 1;
+    loop->op = 1;
     loop->a = cond;
     loop->b = tx_block(c, body, n, c->t_void, p);
     return loop;
@@ -22858,7 +22967,7 @@ static bool count_body_nodes(TExpr *e, int *n) {
 /* A few constant rounds are written out one after the other, so the body surely runs. The limit
  * is on nodes after writing them out. */
 static bool can_unroll(TExpr *body, int64_t rounds) {
-    int n = 1;
+    int n = body->k == X_BLOCK && !body->nargs ? 0 : 1;
     return rounds >= 0 && count_body_nodes(body, &n) && n * rounds <= 250;
 }
 
@@ -22923,12 +23032,26 @@ static TExpr *tx_loop_block(Compiler *c, TExpr *init, TExpr *loop, Pos p) {
     return tx_block(c, block, 2, c->t_void, p);
 }
 
+/* A generator finds it named after the variable of the loop, unless its methods are inline. */
+static Atom *iterator_name(Compiler *c, const ForLoop *f, Type *t) {
+    t = ty_follow(c, t);
+    if (!c->cross)
+        return ATOM(c, "`it");
+    if (t->k == TY_INST && t->i.d->k == D_CLASS) {
+        const Field *next = class_field(c, t, ATOM(c, "next"), NULL);
+        const Field *has_next = class_field(c, t, ATOM(c, "hasNext"), NULL);
+        if (next && has_next && next->meth == M_INLINE && has_next->meth == M_INLINE)
+            return ATOM(c, "`it");
+    }
+    return f->value->name;
+}
+
 /* {var it = iter; while (it.hasNext()) {var v = it.next(); body}}. The condition is typed after the
  * body. to_bool: hasNext() belongs to an abstract and may give a type that converts to Bool. */
 static TExpr *loop_with_iterator(Compiler *c, const ForLoop *f, TExpr *iter, Type *elem,
                                  bool to_bool) {
     Pos p = f->p;
-    Var *it = new_var(c, ATOM(c, "`it"), iter->t, p);
+    Var *it = new_var(c, iterator_name(c, f, iter->t), iter->t, p);
     TExpr *init = tx_filled_var(c, it, iter, p);
     Var *v = add_local(c, f->value->name, elem, f->value->pos);
     TExpr *body = type_loop_body(c, f->body);
@@ -23018,8 +23141,10 @@ static TExpr *loop_over_range(Compiler *c, const ForLoop *f) {
     int n = 0;
     Var *i = new_var(c, ATOM(c, "`i"), c->t_int, p), *limit = NULL;
     out[n++] = tx_filled_var(c, i, from, p);
+    if (c->cross && !ty_is(c, ty_strip_null(c, ty_follow(c, to->t)), c->d_int))
+        to = cast_expr(c, to, c->t_int, to->pos);
     if (to->k != X_INT) {
-        limit = new_var(c, ATOM(c, "`n"), c->t_int, p);
+        limit = new_var(c, ATOM(c, "`n"), c->cross && ty_is_null(c, to->t) ? to->t : c->t_int, p);
         out[n++] = tx_filled_var(c, limit, to, p);
     }
     Var *v = add_local(c, f->value->name, c->t_int, f->value->pos);
@@ -23161,7 +23286,8 @@ static TExpr *loop_over_values(Compiler *c, const ForLoop *f) {
         if (attempt(c, try_method0, &has_next) && attempt(c, try_method0, &next))
             return loop_with_iterator(c, f, subject, next.out->t, true);
         Type *under = ty_follow(c, ty_apply(c, &t->i.d->params, t->i.p, t->i.d->under));
-        if (forwards_iterator(c, t->i.d) && under->k == TY_INST && under->i.d == c->d_array)
+        if (!c->cross && forwards_iterator(c, t->i.d) && under->k == TY_INST &&
+            under->i.d == c->d_array)
             return loop_over_array(c, f, cast_expr(c, subject, under, subject->pos), under->i.p[0]);
     }
     if (!iter && t->k != TY_DYN && t->k != TY_MONO)
@@ -23443,7 +23569,9 @@ static Type *load_cast_type(Compiler *c, Type *t, Pos p) {
     }
     if (f->k == TY_INST && f->i.d->k == D_PARAM)
         FAIL(c, "INVALID_VALUE", p, "Can't cast to a type parameter");
-    if (f->k != TY_INST || (f->i.d->k == D_ABSTRACT && !is_testable_core(c, f->i.d)))
+    /* others with @:runtimeValue have a meaning for generators only */
+    if (f->k != TY_INST || (f->i.d->k == D_ABSTRACT && !is_testable_core(c, f->i.d) &&
+                            !(c->cross && meta_has(f->i.d->meta, ":runtimeValue"))))
         FAIL(c, "INVALID_VALUE", p, "Cast type must be a class or an enum");
     for (int i = 0; i < f->i.d->params.n; i++) {
         Type *param = ty_follow(c, f->i.p[i]);
@@ -24531,7 +24659,7 @@ static bool is_literal_operation(int op, TExpr *a, TExpr *b) {
     return r >= INT32_MIN && r <= INT32_MAX;
 }
 
-static bool is_number(const TExpr *e, double v) {
+static bool is_number_typer(const TExpr *e, double v) {
     return (e->k == X_INT && e->i == (int)v) || (e->k == X_FLOAT && e->f == v);
 }
 
@@ -24540,9 +24668,9 @@ static Atom *kept_text(int op, const TExpr *a, const TExpr *b) {
     if (op != OP_ADD && op != OP_SUB && op != OP_MULT)
         return NULL;
     double neutral = op == OP_MULT;
-    if (a->k == X_FLOAT && is_number(b, neutral))
+    if (a->k == X_FLOAT && is_number_typer(b, neutral))
         return a->s2;
-    if (op != OP_SUB && b->k == X_FLOAT && is_number(a, neutral))
+    if (op != OP_SUB && b->k == X_FLOAT && is_number_typer(a, neutral))
         return b->s2;
     return NULL;
 }
@@ -24706,7 +24834,7 @@ static TExpr *fold_binop(Compiler *c, TExpr *e, FoldEnv *env) {
 /* A match as the typer builds it: vals[0] is the condition of a case, the others set its
  * variables. */
 static TExpr *fold_switch(Compiler *c, TExpr *e, FoldEnv *env) {
-    if (!c->folding)
+    if (!c->folding || e->flag2)
         return NULL;
     TExpr *returned = NULL;
     for (int i = 0; i < e->ncases; i++) {
@@ -26660,6 +26788,7 @@ struct Node_match {
     int n;
     Rows rows; /* what a switch was made from */
     Node_match *chain;
+    bool written; /* by shape_node() */
     int seen;  /* the last walk of check_node() that found this covered */
     int asked; /* the last walk of has_unasked_switch() */
 };
@@ -26684,6 +26813,11 @@ typedef struct Tree {
     Var *pick;  /* gets the number of the chosen case */
     int budget; /* nodes that may still be written, shared ones count each time */
     int runs;   /* the last number given to a walk */
+
+    /* for shape_node() */
+    Type *result;
+    VarVec fetched; /* what extractors gave, the last one first */
+    bool shared;    /* a part of the tree has been written more than once */
 } Tree;
 
 static bool same_bindings(const Binding *a, const Binding *b) {
@@ -27075,13 +27209,13 @@ static Node_match *build_fetch(Tree *t, const Rows *rows, Subject **s, int n) {
 }
 
 /* The parts of a value that become columns. */
-typedef struct Parts {
+typedef struct Parts_match {
     const Pat *con;
     Subject **s; /* with room for the columns that follow */
     int n;
     Atom **names;   /* of the fields of a structure */
     Binding *reads; /* variables that hold the fields */
-} Parts;
+} Parts_match;
 
 typedef struct FieldPart {
     Atom *name;
@@ -27091,7 +27225,7 @@ typedef struct FieldPart {
 
 /* One column for every field that some row mentions, in the order in which the type declares them.
  * They are read into variables once, when the structure is looked at. */
-static Parts collect_fields(Tree *t, const Rows *rows, const Pat *con, Subject *s, int room) {
+static Parts_match collect_fields(Tree *t, const Rows *rows, const Pat *con, Subject *s, int room) {
     Compiler *c = t->c;
     VEC(FieldPart) fields = {0};
     for (int i = 0; i < rows->n; i++) {
@@ -27113,7 +27247,7 @@ static Parts collect_fields(Tree *t, const Rows *rows, const Pat *con, Subject *
         }
     }
 
-    Parts parts = {.con = con, .n = fields.n};
+    Parts_match parts = {.con = con, .n = fields.n};
     parts.s = arena_alloc(CA(c), sizeof(Subject *) * (size_t)(parts.n + room + 1));
     parts.names = arena_alloc(CA(c), sizeof(Atom *) * (size_t)(parts.n + 1));
     Binding **last = &parts.reads;
@@ -27121,7 +27255,8 @@ static Parts collect_fields(Tree *t, const Rows *rows, const Pat *con, Subject *
         Subject *field = fields.v[k].s;
         Var *v = new_var(c, ATOM(c, "`f"), field->e->t, field->e->pos);
         v->declared = v->assumed = true;
-        VPUSH(CA(c), &t->reads, v);
+        if (!c->cross)
+            VPUSH(CA(c), &t->reads, v);
         Binding *b = *last = ANEW(CA(c), Binding);
         last = &b->next;
         *b = (Binding){v, field, NULL};
@@ -27135,7 +27270,7 @@ static Parts collect_fields(Tree *t, const Rows *rows, const Pat *con, Subject *
 }
 
 /* One column for every argument of an enum constructor or element of an array. */
-static Parts collect_arguments(Tree *t, const Rows *rows, Pat *con, Subject *s, int room) {
+static Parts_match collect_arguments(Tree *t, const Rows *rows, Pat *con, Subject *s, int room) {
     Compiler *c = t->c;
     int n = 0;
     for (int i = 0; i < rows->n; i++) {
@@ -27155,15 +27290,27 @@ static Parts collect_arguments(Tree *t, const Rows *rows, Pat *con, Subject *s, 
                 p->sub[j]->at = con->sub[j]->pos;
         }
     }
-    Parts parts = {.con = con, .n = n};
+    Parts_match parts = {.con = con, .n = n};
     parts.s = arena_alloc(CA(c), sizeof(Subject *) * (size_t)(n + room + 1));
-    for (int j = 0; j < n; j++)
-        parts.s[j] = part_subject(c, s, con, j);
+    Binding **last = &parts.reads;
+    for (int j = 0; j < n; j++) {
+        Subject *part = parts.s[j] = part_subject(c, s, con, j);
+        if (!c->cross)
+            continue;
+        Var *v = new_var(c, ATOM(c, "`"), part->e->t, part->e->pos);
+        v->declared = v->assumed = true;
+        Binding *b = *last = ANEW(CA(c), Binding);
+        last = &b->next;
+        *b = (Binding){v, part, NULL};
+        parts.s[j] = ANEW(CA(c), Subject);
+        *parts.s[j] = *part;
+        parts.s[j]->e = tx_local(c, v, part->e->pos);
+    }
     return parts;
 }
 
 /* What p says about part j, NULL if nothing. */
-static Pat *find_part_pattern(const Pat *p, const Parts *parts, int j) {
+static Pat *find_part_pattern(const Pat *p, const Parts_match *parts, int j) {
     if (p->k != P_CON)
         return NULL;
     if (parts->con->ck != C_FIELDS)
@@ -27180,7 +27327,7 @@ static Pat *find_part_pattern(const Pat *p, const Parts *parts, int j) {
  * new columns in front. */
 static Node_match *build_branch(Tree *t, const Rows *rows, Pat *con, Subject **s, int n) {
     Compiler *c = t->c;
-    Parts parts = con->ck == C_FIELDS ? collect_fields(t, rows, con, s[0], n)
+    Parts_match parts = con->ck == C_FIELDS ? collect_fields(t, rows, con, s[0], n)
                                       : collect_arguments(t, rows, con, s[0], n);
     memcpy(parts.s + parts.n, s + 1, sizeof *parts.s * (size_t)(n - 1));
 
@@ -27203,6 +27350,8 @@ static Node_match *build_branch(Tree *t, const Rows *rows, Pat *con, Subject **s
     Node_match *r = build_node(t, &fitting, parts.s, parts.n + n - 1, false);
     if (parts.n)
         return make_node(t, (Node_match){.k = N_BIND, .s = parts.s[0], .bound = parts.reads, .next = r});
+    if (c->cross && con->ck != C_FIELDS)
+        r = make_node(t, (Node_match){.k = N_BIND, .next = r}); /* a block of its own */
     /* Haxe counts one shared empty binding for each distinct branch. */
     if (!r->counted) {
         r->counted = true;
@@ -27446,6 +27595,9 @@ static int compare_constructors(const Pat *a, const Pat *b) {
             return x->f < y->f ? -1 : x->f > y->f;
         return x->i < y->i ? -1 : x->i > y->i;
     }
+    case C_TYPE:
+        return a->e->k == X_TYPE && b->e->k == X_TYPE ? strcmp(a->e->d->path->s, b->e->d->path->s)
+                                                      : 0;
     default:
         return 0;
     }
@@ -27631,6 +27783,12 @@ static TExpr *in_order(Compiler *c, TExpr *a, TExpr *b) {
     memcpy(list, a->k == X_BLOCK ? a->args : &a, sizeof *list * (size_t)na);
     memcpy(list + na, b->k == X_BLOCK ? b->args : &b, sizeof *list * (size_t)nb);
     return tx_block(c, list, na + nb, c->t_void, a->pos);
+}
+
+static TExpr **one_part_match(Compiler *c, TExpr *e) {
+    TExpr **parts = arena_alloc(CA(c), sizeof *parts);
+    *parts = e;
+    return parts;
 }
 
 static TExpr *make_if(Compiler *c, TExpr *cond, TExpr *yes, TExpr *no) {
@@ -27822,6 +27980,230 @@ static TExpr *emit_node(Tree *t, Node_match *x, const PendingFetch *pending) {
     }
     hx_leave(c->k);
     return r;
+}
+
+/* ---- the tree for generators ---- */
+
+/* Those that write the code of another language from the typed program expect the tree itself: a
+ * switch over the constructors with the body of the case in each place that leads to it. Parts of
+ * the value are read into variables where they are known to exist, so nothing has to be evaluated
+ * under a condition within a condition. */
+
+static TExpr *in_parens(Compiler *c, TExpr *e) {
+    if (e->k != X_BINOP)
+        return e;
+    TExpr *r = tx(c, X_PAREN, e->t, e->pos);
+    r->a = e;
+    return r;
+}
+
+/* e, which reads a subject or a part of one. An extractor whose result it reads first runs there:
+ * result = extractor. */
+static TExpr *read_subject(Tree *t, TExpr *e, const PendingFetch **pending) {
+    Compiler *c = t->c;
+    if (e->k != X_LOCAL) {
+        TExpr *from = e->a && *pending ? read_subject(t, e->a, pending) : e->a;
+        if (from == e->a)
+            return e;
+        TExpr *copy = ANEW(CA(c), TExpr);
+        *copy = *e;
+        copy->a = in_parens(c, from);
+        return copy;
+    }
+    for (const PendingFetch *q = *pending; q; q = q->next) {
+        Fetch *f = q->f;
+        if (f->out != e->v)
+            continue;
+        *pending = without_fetch(c, *pending, f);
+        TExpr *arg = read_subject(t, q->s->e, pending);
+        TExpr *run = make_assign(c, f->out, copy_for_place(c, f->e, f->arg, in_parens(c, arg)));
+        VPUSH(CA(c), &t->fetched, f->out);
+        for (int i = t->fetched.n - 1; i > 0; i--)
+            t->fetched.v[i] = t->fetched.v[i - 1];
+        t->fetched.v[0] = f->out;
+        return run;
+    }
+    return e;
+}
+
+static TExpr *shape_node(Tree *t, Node_match *x, const PendingFetch *pending);
+
+static TExpr *shape_if(Tree *t, TExpr *cond, TExpr *yes, TExpr *no) {
+    TExpr *r = make_if(t->c, cond, yes, no);
+    r->t = t->result;
+    return r;
+}
+
+/* What a branch for this constructor compares with. */
+static TExpr *constructor_value(Compiler *c, const Pat *p) {
+    if (p->ck == C_ENUM)
+        return tx_int(c, p->f->index, p->pos);
+    return p->ck == C_ARRAY ? tx_int(c, p->n, p->pos) : plain_constant(c, p->e);
+}
+
+static TExpr *shape_switch(Tree *t, Node_match *x, const PendingFetch *pending) {
+    Compiler *c = t->c;
+    const Pat *first = x->branches[0].con;
+    if (first->ck == C_FIELDS)
+        return shape_node(t, x->branches[0].node, pending);
+    Subject subject = *x->s;
+    subject.e = read_subject(t, subject.e, &pending);
+
+    /* the order does not depend on that of the source */
+    Branch_match *sorted = arena_alloc(CA(c), sizeof *sorted * (size_t)x->n);
+    memcpy(sorted, x->branches, sizeof *sorted * (size_t)x->n);
+    for (int i = 1; i < x->n; i++) {
+        for (int k = i; k > 0; k--) {
+            const Branch_match b = sorted[k];
+            if (compare_constructors(b.con, sorted[k - 1].con) >= 0)
+                break;
+            sorted[k] = sorted[k - 1];
+            sorted[k - 1] = b;
+        }
+    }
+
+    Cover v = {.c = c, .is_statement = t->is_statement, .pos = t->pos, .run = ++t->runs};
+    PatVec all = {0}, missing = {0};
+    const bool finite = list_constructors(&v, x->s, first, &all) != LIST_OPEN;
+    collect_missing(&v, x, &all, &missing);
+    const bool complete = finite && !missing.n;
+
+    const bool is_bool = first->ck == C_CONST && first->e->k == X_BOOL;
+    if (is_bool && complete) {
+        TExpr *no = shape_node(t, sorted[0].node, pending);
+        TExpr *yes = shape_node(t, sorted[1].node, pending);
+        return shape_if(t, subject.e, yes, no);
+    }
+
+    /* branches that lead to the same place are one */
+    TExpr *r = tx(c, X_SWITCH, t->result, t->pos);
+    r->flag = complete;
+    r->flag2 = 1;
+    r->cases = arena_alloc(CA(c), sizeof *r->cases * (size_t)(x->n + 1));
+    Node_match **places = arena_alloc(CA(c), sizeof *places * (size_t)x->n);
+    for (int i = 0; i < x->n; i++) {
+        int k = 0;
+        while (k < r->ncases && !is_same_tree(places[k], sorted[i].node, 0))
+            k++;
+        TCase *in = &r->cases[k];
+        if (k == r->ncases) {
+            places[r->ncases++] = sorted[i].node;
+            *in = (TCase){.vals = arena_alloc(CA(c), sizeof(TExpr *) * (size_t)x->n)};
+        }
+        in->vals[in->n++] = constructor_value(c, sorted[i].con);
+    }
+    if (r->ncases == 1 && complete)
+        return shape_node(t, places[0], pending);
+    for (int k = 0; k < r->ncases; k++) {
+        TExpr *body = shape_node(t, places[k], pending);
+        r->cases[k].body = body ? body : tx_block(c, NULL, 0, c->t_void, t->pos);
+    }
+    if (!complete)
+        r->c = shape_node(t, x->other, pending);
+
+    if (first->ck == C_ENUM) {
+        r->a = tx(c, X_ENUM_INDEX, c->t_int, subject.e->pos);
+        r->a->a = subject.e;
+    } else if (first->ck == C_ARRAY)
+        r->a = type_field_access(c, subject.e, ATOM(c, "length"), subject.e->pos);
+    else
+        r->a = subject.e;
+    if (r->ncases > 1 || r->cases[0].n > 1)
+        return r;
+    TExpr *test = tx_binop(c, OP_EQ, in_parens(c, r->a), r->cases[0].vals[0], c->t_bool, r->a->pos);
+    return shape_if(t, test, r->cases[0].body, r->c);
+}
+
+/* The tree as an expression with the value of the switch, NULL where no case is left. Bodies that
+ * are needed more than once still are the same here, see shape_tree(). When the budget is used up,
+ * t->budget is negative and the result is of no use. */
+static TExpr *shape_node(Tree *t, Node_match *x, const PendingFetch *pending) {
+    Compiler *c = t->c;
+    if (--t->budget < 0)
+        return NULL;
+    t->shared |= x->written;
+    x->written = true;
+    TExpr *r = NULL;
+    hx_enter(c->k, x->s ? x->s->e->pos : (Pos){0});
+    switch (x->k) {
+    case N_FAIL:
+        break;
+    case N_LEAF:
+        r = t->cases[x->row].body;
+        if (!r)
+            r = tx_block(c, NULL, 0, c->t_void, t->cases[x->row].pos);
+        else if (r->k != X_BLOCK)
+            r = tx_block(c, one_part_match(c, r), 1, r->t, r->pos);
+        break;
+    case N_GUARD: {
+        TExpr *yes = shape_node(t, x->next, pending);
+        r = shape_if(t, t->cases[x->row].guard, yes, shape_node(t, x->other, pending));
+        break;
+    }
+    case N_NULL: {
+        Cover v = {.c = c, .is_statement = t->is_statement, .pos = t->pos, .run = ++t->runs};
+        if (check_node(&v, x->next, AT_TOP) == FALLS_THROUGH) {
+            r = shape_node(t, x->other, pending);
+            break;
+        }
+        TExpr *tested = read_subject(t, x->s->e, &pending);
+        TExpr *null = tx_null(c, tested->pos);
+        null->t = tested->t;
+        TExpr *is_null = tx_binop(c, OP_EQ, in_parens(c, tested), null, c->t_bool, tested->pos);
+        TExpr *yes = shape_node(t, x->next, pending);
+        r = shape_if(t, is_null, yes, shape_node(t, x->other, pending));
+        break;
+    }
+    case N_BIND: {
+        VEC(TExpr *) all = {0};
+        for (Binding *b = x->bound; b; b = b->next)
+            VPUSH(CA(c), &all, make_var(c, b->v, read_subject(t, b->s->e, &pending), b->s->e->pos));
+        r = shape_node(t, x->next, pending);
+        if (r)
+            VPUSH(CA(c), &all, r);
+        r = tx_block(c, all.v, all.n, t->result, t->pos);
+        break;
+    }
+    case N_FETCH:
+        for (Fetch *f = x->fetch; f; f = f->next) {
+            PendingFetch *q = ANEW(CA(c), PendingFetch);
+            *q = (PendingFetch){f, x->s, pending};
+            pending = q;
+        }
+        r = shape_node(t, x->next, pending);
+        break;
+    case N_SWITCH:
+        r = shape_switch(t, x, pending);
+        break;
+    }
+    hx_leave(c->k);
+    return r;
+}
+
+/* { temporaries; results of extractors; tree }, or the tree alone. NULL if it has become too
+ * large. */
+static TExpr *shape_tree(Tree *t, Node_match *root, Type *result, TExpr **pre, int npre) {
+    Compiler *c = t->c;
+    t->result = result;
+    TExpr *tree = shape_node(t, root, NULL);
+    if (t->budget < 0)
+        return NULL;
+    if (!tree)
+        tree = tx_block(c, NULL, 0, c->t_void, t->pos);
+    if (t->shared) /* every place has its own variables */
+        tree = copy_for_place(c, tree, NULL, NULL);
+    VEC(TExpr *) all = {0};
+    for (int i = 0; i < npre; i++)
+        VPUSH(CA(c), &all, pre[i]);
+    for (int i = 0; i < t->fetched.n; i++) {
+        t->fetched.v[i]->name = ATOM(c, "_hx_tmp");
+        t->fetched.v[i]->assumed = true;
+        VPUSH(CA(c), &all, make_var(c, t->fetched.v[i], NULL, t->pos));
+    }
+    if (!all.n)
+        return tree;
+    VPUSH(CA(c), &all, tree);
+    return tx_block(c, all.v, all.n, result, t->pos);
 }
 
 /* ---- typing a case ---- */
@@ -28396,6 +28778,13 @@ static TExpr *type_switch(Compiler *c, Expr *e, WithType w) {
         check_empty_switch(&s);
 
     /* 5. lowering */
+    if (c->cross && root) {
+        TExpr *shape = shape_tree(&tree, root, s.out->t, s.pre, s.npre);
+        if (shape) {
+            c->null_pattern_count = null_pattern_count;
+            return shape;
+        }
+    }
     TExpr *decision = needs_tree_order(&s, &tree, root) ? emit_tree(&tree, root) : NULL;
     TExpr *r = lower_switch(&s, &tree, decision);
     c->null_pattern_count = null_pattern_count;
@@ -28442,6 +28831,20 @@ static TExpr *type_match(Compiler *c, Expr *subject, Expr *pat, Pos p) {
     Tree tree = {.c = c, .cases = &only};
     Cover v = {.c = c, .is_statement = true, .pos = p, .run = 1};
     check_node(&v, build_node(&tree, &rows, s, values.n, tuple), AT_TOP);
+
+    if (c->cross) {
+        TypedCase both[2] = {only, {.pat = new_pattern(c, P_ANY_match, p), .pos = p}};
+        both[0].body = tx_bool(c, true, p);
+        both[1].body = tx_bool(c, false, p);
+        add_rows(c, both[1].pat, values.n, tuple, (Row){.at = p, .case_index = 1}, &rows);
+        Tree answer = {.c = c, .cases = both, .pos = p, .budget = EMIT_BUDGET, .runs = 1};
+        Node_match *root = build_node(&answer, &rows, s, values.n, tuple);
+        TExpr *shape = shape_tree(&answer, root, c->t_bool, pre, npre);
+        if (shape) {
+            c->null_pattern_count = null_pattern_count;
+            return shape;
+        }
+    }
 
     bool has_catch_all = c->has_catch_all;
     c->has_catch_all = true;
@@ -28559,14 +28962,14 @@ static bool has_loop_jump(TExpr *e) {
     return false;
 }
 
-static bool has_return(TExpr *e) {
+static bool has_return_flow(TExpr *e) {
     if (!e || e->k == X_FUNC)
         return false;
     if (e->k == X_RETURN)
         return true;
     int n = child_count(e);
     for (int i = 0; i < n; i++) {
-        if (has_return(iter_children(e, i)))
+        if (has_return_flow(iter_children(e, i)))
             return true;
     }
     return false;
@@ -28618,7 +29021,7 @@ static bool never_completes(Compiler *c, TExpr *e, int inlined) {
             if (never_completes(c, s, inlined))
                 return true;
             /* what follows "if (a) return;" is its other branch once inlined */
-            if (inlined && s->k == X_IF && !s->c && has_return(s->b) &&
+            if (inlined && s->k == X_IF && !s->c && has_return_flow(s->b) &&
                 !never_completes(c, s->b, inlined))
                 return false;
         }
@@ -31178,6 +31581,8 @@ static void visit(Ns *s, TExpr *e) {
         visit_loop(s, e);
         return;
     case X_SWITCH:
+        if (e->flag2) /* only constants to compare with */
+            break;
         visit_cases(s, e, 0);
         return;
     case X_TRY:
@@ -31653,7 +32058,7 @@ static void warn_in(Compiler *c, const Decl *d, const Field *f, const char *code
 }
 
 static void warn(Compiler *c, const Scope *s, const char *code, Pos p, const char *fmt, ...) {
-    if (s && s->mod && s->mod->is_std)
+    if (s && s->mod && (s->mod->is_std || is_library_file(c, s->mod->file)))
         return;
     va_list ap, again;
     va_start(ap, fmt);
@@ -40719,8 +41124,10 @@ static CType *type_syntax(Compiler *c, Type *t, Pos p) {
         return inst_syntax(c, t, p);
     case TY_FUN:
         return function_syntax(c, t, p);
-    case TY_ANON:
-        return structure_syntax(c, t, p);
+    case TY_ANON: {
+        const Decl *statics = statics_typedef(c, t);
+        return statics ? inst_syntax(c, statics->self, p) : structure_syntax(c, t, p);
+    }
     }
     return NULL;
 }
@@ -42274,7 +42681,7 @@ static Mac *mac_get(Compiler *c) {
     c->mac = m;
 
     Compiler *mc = ANEW(CA(c), Compiler);
-    comp_init(mc, c->k, c->at, c->loader, true);
+    comp_init(mc, c->k, c->at, c->loader, true, false, NULL);
     /* #if in macro code sees the flags of the program, too */
     for (const Define *d = c->defs; d; d = d->next)
         comp_define(mc, d->name->s, d->value->s);
@@ -42551,14 +42958,17 @@ static Value call_script(Mac *m, Value fn, Value *args, int n) {
 }
 
 static Value type_val(Mac *m, Type *t);
+static Value followed_type_val(Mac *m, Type *t);
 static Value enum_field_val(Mac *m, Field *f);
 
 /* The class that holds the functions of an abstract. */
-static const char *impl_path(Mac *m, Decl *d) {
+static const char *impl_path(Compiler *c, Decl *d) {
     const Atom *pack = d->mod->pack;
+    if (d->impl_path)
+        return d->impl_path->s;
     if (pack->len)
-        return hx_sprintf(C->k, "%s._%s.%s_Impl_", pack->s, d->mod->name->s, d->name->s);
-    return hx_sprintf(C->k, "_%s.%s_Impl_", d->mod->name->s, d->name->s);
+        return hx_sprintf(c->k, "%s._%s.%s_Impl_", pack->s, d->mod->name->s, d->name->s);
+    return hx_sprintf(c->k, "_%s.%s_Impl_", d->mod->name->s, d->name->s);
 }
 
 /* It exists unless a core type has nothing to put there. */
@@ -42604,7 +43014,7 @@ static const char *ref_text(Mac *m, const Handle *h) {
     switch (h->tag) {
     case H_CLASS: {
         Decl *d = h->p;
-        return d->k == D_ABSTRACT ? impl_path(m, d) : d->path->s;
+        return d->k == D_ABSTRACT ? impl_path(C, d) : d->path->s;
     }
     case H_ENUM:
     case H_DEF:
@@ -42815,19 +43225,14 @@ static bool field_expr_val(VM *vm, Value *a, int n, Value *r);
 static Value field_val(Mac *m, Field *f) {
     Value kind = field_kind_val(m, f);
     const bool abstract_ctor = f->owner && f->owner->k == D_ABSTRACT && !strcmp(f->name->s, "new");
-    return obj(m, "name", abstract_ctor ? str(m, "_new") : str_atom(m->vm, f->name),
-               "type", field_type_val(m, f),
-               "isPublic", BOOLV(f->flags & FF_PUBLIC),
-               "isExtern", BOOLV(f->flags & FF_EXTERN),
-               "isFinal", BOOLV(f->flags & FF_FINAL),
-               "isAbstract", BOOLV(f->flags & FF_ABSTRACT),
-               "params", params_val(m, &f->params),
-               "meta", meta_access(m, &f->meta),
-               "kind", kind,
-               "expr", closure(m, field_expr_val, "expr", 0, mk_handle(m, H_FIELD, f)),
-               "pos", mk_pos(m, f->pos),
-               "doc", f->doc ? str_atom(m->vm, f->doc) : NULLV,
-               "overloads", new_ref(m, H_OVER, f), (char *)NULL);
+    return obj(m, "name", abstract_ctor ? str(m, "_new") : str_atom(m->vm, f->name), "type",
+               field_type_val(m, f), "isPublic", BOOLV(f->flags & FF_PUBLIC), "isExtern",
+               BOOLV(f->ast && f->ast->flags & AC_EXTERN), /* not that its class is */
+               "isFinal", BOOLV(f->flags & FF_FINAL), "isAbstract", BOOLV(f->flags & FF_ABSTRACT),
+               "params", params_val(m, &f->params), "meta", meta_access(m, &f->meta), "kind", kind,
+               "expr", closure(m, field_expr_val, "expr", 0, mk_handle(m, H_FIELD, f)), "pos",
+               mk_pos(m, f->pos), "doc", f->doc ? str_atom(m->vm, f->doc) : NULLV, "overloads",
+               new_ref(m, H_OVER, f), (char *)NULL);
 }
 
 /* BaseType.exclude(): the type is left out of the program as if it were extern. */
@@ -42866,7 +43271,7 @@ static void set_base_fields(Mac *m, AnonO *o, Decl *d) {
     SET("module", d->mod ? str_atom(vm, d->mod->path) : NULLV);
     SET("pos", mk_pos(m, pos));
     SET("isPrivate", BOOLV(d->flags & DF_PRIVATE));
-    SET("isExtern", BOOLV(d->flags & DF_EXTERN));
+    SET("isExtern", d->k == D_ABSTRACT ? NULLV : BOOLV(d->flags & DF_EXTERN));
     SET("params", params_val(m, &d->params));
     SET("meta", meta_access(m, &d->meta));
     SET("doc", d->ast && d->ast->doc ? str_atom(vm, d->ast->doc) : NULLV);
@@ -42928,15 +43333,15 @@ static void set_constant_param_names(Mac *m, AnonO *o, Decl *d) {
 
 /* A class without a constructor of its own has one all the same when it inherits one or has variables
  * to initialize. Its own build macros do not see it yet. */
-static bool has_implied_ctor(Mac *m, Decl *d) {
+static bool has_implied_ctor(Compiler *c, const Mac *m, Decl *d) {
     if (d->k != D_CLASS || d->flags & DF_EXTERN || d->phase < PH_FIELDS)
         return false;
-    for (const MacCtx *x = m->cur; x; x = x->up) {
+    for (const MacCtx *x = m ? m->cur : NULL; x; x = x->up) {
         if (x->build == d)
             return false;
     }
     Type *owner;
-    return (d->super && find_ctor(C, d->super, &owner)) || has_initializers(C, d);
+    return (d->super && find_ctor(c, d->super, &owner)) || has_initializers(c, d);
 }
 
 /* Its function: all it does is to hand its arguments on to that of the parent. */
@@ -42992,17 +43397,26 @@ static Field *implied_ctor(Compiler *c, Decl *d) {
     return f;
 }
 
+static void add_implied_ctor(Compiler *c, Decl *d) {
+    if (!d->ctor && has_implied_ctor(c, NULL, d)) {
+        d->ctor = implied_ctor(c, d);
+        d->ctor->owner = d;
+    }
+}
+
 /* haxe.macro.Type.ClassType; of an abstract, the class that holds its functions. */
 static Value class_val(Mac *m, Decl *d) {
     ensure_if_idle(m, d, PH_FIELDS); /* its own build macros run before anything is told about it */
     AnonO *o = anon_new(m->vm, 24);
     set_base_fields(m, o, d);
     if (d->k == D_ABSTRACT) {
-        char *path = hx_sprintf(C->k, "%s", impl_path(m, d)), *dot = strrchr(path, '.');
-        *dot = 0;
-        SET("name", str(m, dot + 1));
-        SET("pack", split_pack(m, path));
+        char *path = hx_sprintf(C->k, "%s", impl_path(C, d)), *dot = strrchr(path, '.');
+        if (dot)
+            *dot = 0;
+        SET("name", str(m, dot ? dot + 1 : path));
+        SET("pack", dot ? split_pack(m, path) : arr(m));
         SET("isPrivate", BOOLV(true));
+        SET("isExtern", BOOLV(d->flags & DF_EXTERN));
         SET("params", arr(m));
         SET("meta", meta_access(m, ensure_impl_meta(C, d)));
         SET("doc", NULLV);
@@ -43024,7 +43438,7 @@ static Value class_val(Mac *m, Decl *d) {
     if (d->ctor && d->k != D_ABSTRACT)
         SET("constructor", new_ref(m, H_FIELD, d->ctor));
     else
-        SET("constructor", has_implied_ctor(m, d) ? new_ref(m, H_CTOR, d) : NULLV);
+        SET("constructor", has_implied_ctor(C, m, d) ? new_ref(m, H_CTOR, d) : NULLV);
     SET("init", NULLV);
     Value overrides = arr(m);
     for (int i = 0; i < d->fields.n; i++) {
@@ -43060,7 +43474,7 @@ static Value typedef_val(Mac *m, Decl *d) {
     ensure_if_idle(m, d, PH_HEADER);
     AnonO *o = anon_new(m->vm, 16);
     set_base_fields(m, o, d);
-    SET("type", d->under ? type_val(m, d->under) : NULLV);
+    SET("type", d->under ? followed_type_val(m, d->under) : NULLV);
     return OBJV(o);
 }
 
@@ -43168,11 +43582,15 @@ static Value anon_status_val(Mac *m, Type *t) {
     const Anon *an = t->an;
     if (an->status >= AS_CLASS) { /* the static side of a declaration */
         const char *kind = "AAbstractStatics";
+        Value of = decl_ref(m, an->of);
         if (an->status == AS_CLASS)
             kind = "AClassStatics";
         else if (an->status == AS_ENUM)
             kind = "AEnumStatics";
-        Value of = decl_ref(m, an->of);
+        else if (has_impl(an->of)) {
+            kind = "AClassStatics";
+            of = new_ref(m, H_CLASS, an->of);
+        }
         return mk_enum(m, "Type.AnonStatus", kind, &of, 1);
     }
     if (an->ext.n) {
@@ -43185,8 +43603,15 @@ static Value anon_status_val(Mac *m, Type *t) {
 /* haxe.macro.Type.AnonType */
 static Value anon_val(Mac *m, Type *t) {
     Value fields = arr(m);
-    Field **by_name = named_fields(C, t->an);
-    for (int i = 0; i < t->an->f.n; i++)
+    const Anon *an = t->an;
+    Anon statics = {0};
+    if (an->status >= AS_CLASS && an->of) { /* its fields stay with the declaration */
+        for (int i = 0; i < an->of->statics.n; i++)
+            VPUSH(CA(C), &statics.f, an->of->statics.v[i]);
+        an = &statics;
+    }
+    Field **by_name = named_fields(C, an);
+    for (int i = 0; i < an->f.n; i++)
         push(m, fields, field_val(m, by_name[i]));
     return obj(m, "fields", fields, "status", anon_status_val(m, t), (char *)NULL);
 }
@@ -43231,9 +43656,45 @@ static Value ref_value(Mac *m, Handle *h) {
     }
 }
 
+/* Macros know the static side of a declaration as a typedef named Class<X>. */
+static Decl *statics_typedef(Compiler *c, Type *t) {
+    if (t->k != TY_ANON || t->an->status < AS_CLASS || !t->an->of || t->an->of->k == D_PARAM)
+        return NULL;
+    Decl *of = t->an->of;
+    if (of->statics_type)
+        return of->statics_type;
+    Decl *d = ANEW(CA(c), Decl);
+    d->k = D_TYPEDEF;
+    d->flags = DF_PRIVATE;
+    d->name =
+        ATOM(c, has_impl(of) ? hx_sprintf(c->k, "Class<%s>", impl_path(c, of)) : ty_str(c, t));
+    d->path = d->name;
+    d->pack = ATOM(c, "");
+    d->mod = of->mod;
+    d->pos = d->npos = of->pos;
+    d->phase = PH_TYPED;
+    d->id = -1;
+    d->under = t;
+    d->self = ty_inst(c, d, NULL);
+    of->statics_type = d;
+    return d;
+}
+
+/* The type itself where type_val() would name that typedef. */
+static Value followed_type_val(Mac *m, Type *t) {
+    t = ty_resolve(t);
+    if (t->k != TY_ANON)
+        return type_val(m, t);
+    Value anon = new_ref(m, H_ANON, t);
+    return mk_enum(m, "Type.Type", "TAnonymous", &anon, 1);
+}
+
 /* haxe.macro.Type. un_type() is the way back. */
 static Value type_val(Mac *m, Type *t) {
     t = ty_resolve(t);
+    Decl *named = statics_typedef(C, t);
+    if (named)
+        t = named->self;
     Value a[2];
     switch (t->k) {
     case TY_MONO:
@@ -43243,8 +43704,7 @@ static Value type_val(Mac *m, Type *t) {
         a[0] = t->dyn ? type_val(m, t->dyn) : NULLV;
         return mk_enum(m, "Type.Type", "TDynamic", a, 1);
     case TY_ANON:
-        a[0] = new_ref(m, H_ANON, t);
-        return mk_enum(m, "Type.Type", "TAnonymous", a, 1);
+        return followed_type_val(m, t);
     case TY_FUN:
         a[0] = arr(m);
         for (int i = 0; i < t->fn.n; i++) {
@@ -43393,6 +43853,14 @@ static Value module_type(Mac *m, Decl *d) {
     return mk_enum(m, "Type.ModuleType", kind, &r, 1);
 }
 
+/* The same for a type in an expression: an abstract is there as the class with its functions. */
+static Value type_value_val(Mac *m, Decl *d) {
+    if (!has_impl(d))
+        return module_type(m, d);
+    Value impl = new_ref(m, H_CLASS, d);
+    return mk_enum(m, "Type.ModuleType", "TClassDecl", &impl, 1);
+}
+
 /* The name of a type in front of a static field, which the typed tree leaves out. */
 static Value type_expr_val(Mac *m, TExpr *at, Decl *d) {
     TExpr *e = ANEW(CA(C), TExpr);
@@ -43406,14 +43874,24 @@ static Value type_expr_val(Mac *m, TExpr *at, Decl *d) {
         status = AS_ABSTRACT;
     e->t = ty_anon(C, status);
     e->t->an->of = d;
-    return TX("TTypeExpr", module_type(m, d));
+    return TX("TTypeExpr", type_value_val(m, d));
+}
+
+static Value default_val(Mac *m, const TFunArg *arg) {
+    if (!arg->def || arg->def->k != X_NULL)
+        return tx_opt(m, arg->def);
+    TExpr *null = ANEW(CA(C), TExpr); /* the value may come back later */
+    *null = *arg->def;
+    null->t = arg->v->type;
+    return tx_val(m, null, false);
 }
 
 static Value func_val(Mac *m, TFunc *f) {
     Value args = arr(m);
     for (int i = 0; i < f->nargs; i++)
-        push(m, args, obj(m, "v", var_val(m, f->args[i].v), "value", tx_opt(m, f->args[i].def),
-                          (char *)NULL));
+        push(m, args,
+             obj(m, "v", var_val(m, f->args[i].v), "value", default_val(m, &f->args[i]),
+                 (char *)NULL));
     return obj(m, "args", args, "t", type_val(m, f->ret), "expr", tx_val(m, f->body, false),
                (char *)NULL);
 }
@@ -43461,8 +43939,20 @@ static Value binop_val(Mac *m, int op) {
     return cv_binop(&x, op, m->cur->pos).v;
 }
 
+/* A condition, which stands in parentheses in what generators get. */
+static Value condition_val(Mac *m, TExpr *e) {
+    Value v = tx_val(m, e, false);
+    return m->main->output && e->k != X_PAREN ? TX("TParenthesis", v) : v;
+}
+
 /* Branches and loop bodies are blocks in the macro view. */
+static Value block_val(Mac *m, TExpr *e);
+
 static Value branch_val(Mac *m, TExpr *e) {
+    return e && m->main->output ? tx_val(m, e, false) : block_val(m, e);
+}
+
+static Value block_val(Mac *m, TExpr *e) {
     if (!e)
         return NULLV;
     if (e->k == X_BLOCK || e->k == X_NOP || (e->k == X_OBJECT && !e->nargs))
@@ -43523,7 +44013,7 @@ static Value condition_chain_val(Mac *m, TExpr *e) {
         if (last && i)
             r = body;
         else
-            r = TX("TIf", tx_val(m, k->vals[0], false), body, r);
+            r = TX("TIf", condition_val(m, k->vals[0]), body, r);
         if (k->n == 1)
             continue;
         Value block = arr(m);
@@ -43535,9 +44025,45 @@ static Value condition_chain_val(Mac *m, TExpr *e) {
     return r.t == V_NULL ? TX("TBlock", arr(m)) : r;
 }
 
+/* v, the value of e, below the metadata @name or @name(n). */
+static Value noted_val(Mac *m, TExpr *e, const char *name, int n, Value v) {
+    Compiler *c = C;
+    Meta *note = ANEW(CA(c), Meta);
+    note->name = ATOM(c, name);
+    note->pos = e->pos;
+    if (n) {
+        Expr *number = ANEW(CA(c), Expr);
+        number->k = E_INT;
+        number->pos = e->pos;
+        number->name = ATOM(c, hx_sprintf(c->k, "%d", n));
+        VPUSH(CA(c), &note->params, number);
+    }
+    Cv x = values(m);
+    return TX("TMeta", AS(Arr, cv_metas(&x, note).v)->v[0], v);
+}
+
+/* A decision of shape_switch(). */
+static Value shaped_switch_val(Mac *m, TExpr *e) {
+    Value cases = arr(m);
+    for (int i = 0; i < e->ncases; i++) {
+        const TCase *k = &e->cases[i];
+        push(m, cases,
+             obj(m, "values", tx_list(m, k->vals, k->n), "expr", tx_val(m, k->body, false),
+                 (char *)NULL));
+    }
+    Value tested = tx_val(m, e->a, false);
+    if (e->flag)
+        tested = noted_val(m, e->a, ":exhaustive", 0, tested);
+    if (m->main->output)
+        tested = tx_node(m, e->a, "TParenthesis", &tested, 1);
+    return TX("TSwitch", tested, cases, tx_opt(m, e->c));
+}
+
 /* Several constant cases stay a switch, anything else becomes a chain of conditions. */
 static Value switch_val(Mac *m, TExpr *e) {
     Compiler *c = C;
+    if (e->flag2)
+        return shaped_switch_val(m, e);
     TExpr *subject = NULL;
     Value cases = arr(m);
     bool plain = e->ncases > 1;
@@ -43557,7 +44083,7 @@ static Value switch_val(Mac *m, TExpr *e) {
         tested = tx(c, X_ENUM_INDEX, c->t_int, e->pos);
         tested->a = subject->a;
     }
-    return TX("TSwitch", tx_val(m, tested, false), cases, tx_opt(m, e->c));
+    return TX("TSwitch", condition_val(m, tested), cases, tx_opt(m, e->c));
 }
 
 /* A number as it was written; one the compiler worked out always looks like a Float. */
@@ -43585,11 +44111,31 @@ static Type *called_type(Compiler *c, TExpr *e) {
     return e->a->k == X_SUPER ? constructor_type(c, e->a->t) : ty_follow(c, e->a->t);
 }
 
-/* The arguments of a call, with null for every one at the end that was left out. */
+/* What the call e calls. A method of an abstract takes the value it works on as its first argument,
+ * `this`, which its type here does not tell. */
+static TExpr *with_self(Compiler *c, TExpr *e) {
+    const Field *f = e->a->k == X_FIELD ? e->a->fld : NULL;
+    Type *t = ty_follow(c, e->a->t);
+    if (!f || !(f->flags & FF_IMPL) || f->flags & FF_STATIC || !e->nargs || t->k != TY_FUN)
+        return e->a;
+    const Type *host = ty_follow(c, e->args[0]->t);
+    TArg *args = arena_alloc(CA(c), sizeof *args * (size_t)(t->fn.n + 1));
+    memcpy(args + 1, t->fn.a, sizeof *args * (size_t)t->fn.n);
+    args[0] = (TArg){.name = ATOM(c, "this"), .t = f->owner->under};
+    if (host->k == TY_INST && host->i.d == f->owner)
+        args[0].t = ty_apply(c, &f->owner->params, host->i.p, f->owner->under);
+    TExpr *callee = ANEW(CA(c), TExpr);
+    *callee = *e->a;
+    callee->t = ty_fun(c, args, t->fn.n + 1, t->fn.ret);
+    return callee;
+}
+
+/* The arguments of a call. With a target there is null for every one at the end that was left out.
+ */
 static Value call_args_val(Mac *m, TExpr *e, Type *f) {
     Compiler *c = C;
     Value args = tx_list(m, e->args, e->nargs);
-    if (!f || f->k != TY_FUN)
+    if (!f || f->k != TY_FUN || c->cross)
         return args;
     const Field *callee = e->k == X_CALL && e->a->k == X_FIELD ? e->a->fld : NULL;
     /* the value a method of an abstract works on is no part of its type */
@@ -43602,19 +44148,34 @@ static Value call_args_val(Mac *m, TExpr *e, Type *f) {
     return args;
 }
 
-/* An operand of e. In a sum that makes a String, what is neither text nor a number is seen as a call
- * of Std.string. */
-static Value operand_val(Mac *m, TExpr *e, TExpr *operand) {
-    Compiler *c = C;
-    Type *t = ty_strip_null(c, ty_follow(c, operand->t));
-    if (e->op != OP_ADD || !ty_is(c, ty_strip_null(c, ty_follow(c, e->t)), c->d_string) ||
-        operand->k == X_NULL || t->k == TY_MONO || ty_is(c, t, c->d_string) ||
-        ty_is(c, t, c->d_int) || ty_is(c, t, c->d_float))
-        return tx_val(m, operand, false);
+/* In a sum that makes a String, and in what is appended to one, an operand that is neither text nor
+ * a number is seen as a call of Std.string. */
+static bool is_made_string(Compiler *c, const TExpr *e, const TExpr *operand) {
+    const bool appends = e->op == (OP_ASSIGN_OP | OP_ADD) && operand == e->b;
+    if (e->k != X_BINOP || (e->op != OP_ADD && !appends) || operand->k == X_NULL ||
+        !ty_is(c, ty_strip_null(c, ty_follow(c, e->t)), c->d_string))
+        return false;
+    Type *t = ty_under(c, ty_strip_null(c, ty_follow(c, operand->t)));
+    return t->k != TY_MONO && !ty_is(c, t, c->d_string) && !ty_is(c, t, c->d_int) &&
+           !ty_is(c, t, c->d_float);
+}
+
+/* Std.string(operand) */
+static TExpr *string_call(Compiler *c, TExpr *operand) {
     Field *f = decl_static(c, std_type(c, "Std"), ATOM(c, "string"));
-    TExpr *args[1] = {operand};
-    return tx_val(m, tx_call(c, tx_static(c, f, operand->pos), args, 1, c->t_string, operand->pos),
-                  false);
+    TExpr *callee = tx(c, X_FIELD, field_type(c, f), operand->pos);
+    callee->fld = f;
+    callee->flag = FA_STATIC;
+    TExpr *call = tx(c, X_CALL, std_type(c, "String")->self, operand->pos);
+    call->a = callee;
+    call->args = arena_alloc(CA(c), sizeof(TExpr *));
+    call->args[0] = operand;
+    call->nargs = 1;
+    return call;
+}
+
+static Value operand_val(Mac *m, TExpr *e, TExpr *operand) {
+    return tx_val(m, is_made_string(C, e, operand) ? string_call(C, operand) : operand, false);
 }
 
 /* "value is Type" as the call it stands for: Std.isOfType(value, Type). */
@@ -43669,9 +44230,9 @@ static TExpr *cast_literal(Compiler *c, TExpr *e, const Field *f) {
 
 /* ---- inline calls as macros see them ---- */
 
-/* The compiler of Haxe has replaced the calls of inline functions by the time macros look at a typed
- * tree. Here they stay calls until code is generated, so the replacement is made for the macro: for
- * functions that are an expression or a list of them. The call of any other one is shown as it is. */
+/* The compiler of Haxe has replaced the calls of inline functions by the time macros look at a
+ * typed tree. Here they stay calls until code is generated, so the replacement is made for the
+ * macro. The call of a function that returns in the middle of something is shown as it is. */
 typedef struct Inlining {
     Compiler *c;
     TFunc *fn;
@@ -43684,6 +44245,11 @@ typedef struct Inlining {
     Type **param_args;
     Pos pos;
     bool keep_pos;
+    bool again;           /* within a loop or function: read there means read many times */
+    bool in_function;     /* where a return belongs to that function */
+    VEC(Var *) old, made; /* the variables of the body and those of the copy */
+    bool places;          /* for copy_for_place() */
+    bool ctor, failed;    /* for inlined_ctor() */
 } Inlining;
 
 enum { MAX_INLINE_DEPTH = 30 };
@@ -43700,44 +44266,116 @@ static int inlined_param(const Inlining *in, const Var *v) {
 static bool can_inline(Inlining *in, TExpr *e) {
     if (!e)
         return true;
-    int param;
     switch (e->k) {
-    case X_INT:
-    case X_FLOAT:
-    case X_STRING:
-    case X_BOOL:
-    case X_NULL:
-    case X_TYPE:
-        return true;
     case X_THIS:
-        in->reads[in->fn->nargs]++;
+        in->reads[in->fn->nargs] += in->again ? 2 : 1;
         return in->self != NULL;
-    case X_LOCAL:
-        param = inlined_param(in, e->v);
-        if (param < 0 || e->v->mutated || e->v->captured)
-            return false;
-        in->reads[param]++;
+    case X_LOCAL: {
+        const int param = inlined_param(in, e->v);
+        if (param >= 0)
+            in->reads[param] += in->again ? 2 : 1;
         return true;
-    case X_FIELD:
-    case X_ARRAY:
-    case X_ARRAYDECL:
-    case X_CALL:
-    case X_NEW:
-    case X_BINOP:
-    case X_UNOP:
-    case X_CAST:
-    case X_PAREN:
-        break;
-    default:
-        return false;
     }
-    if (e->a && e->a->k == X_SUPER)
-        return false;
+    case X_SUPER:
+    case X_RETURN: /* as_inlined_value() has taken away those at the end */
+        return in->in_function && e->k == X_RETURN && can_inline(in, e->a);
+    case X_CALL:
+        if (!in->ctor || in->in_function || e->a->k != X_SUPER)
+            break;
+        in->reads[in->fn->nargs]++;
+        for (int i = 0; i < e->nargs; i++) {
+            if (!can_inline(in, e->args[i]))
+                return false;
+        }
+        return true;
+    case X_VAR:
+        if (e->v->stat || e->v->is_inline || e->v->is_fun)
+            return false;
+        break;
+    case X_FUNC: {
+        const bool again = in->again, in_function = in->in_function;
+        in->again = in->in_function = true;
+        const bool ok = can_inline(in, e->fn->body);
+        in->again = again;
+        in->in_function = in_function;
+        return ok;
+    }
+    case X_WHILE: {
+        const bool again = in->again;
+        in->again = true;
+        const bool ok = can_inline(in, e->a) && can_inline(in, e->b);
+        in->again = again;
+        return ok;
+    }
+    default:
+        break;
+    }
     for (int i = 0, n = child_count(e); i < n; i++) {
         if (!can_inline(in, iter_children(e, i)))
             return false;
     }
     return true;
+}
+
+static bool has_return_context(TExpr *e) {
+    if (!e || e->k == X_FUNC)
+        return false;
+    if (e->k == X_RETURN)
+        return true;
+    for (int i = 0, n = child_count(e); i < n; i++) {
+        if (has_return_context(iter_children(e, i)))
+            return true;
+    }
+    return false;
+}
+
+/* The body of a function as the value it returns: without the return at its end, and with what
+ * follows "if (x) return y;" as the other branch. A return anywhere else is left where it is. */
+static TExpr *as_inlined_value(Compiler *c, TExpr *e, Type *t) {
+    if (!e)
+        return e;
+    if (e->k == X_RETURN && e->a)
+        return as_inlined_value(c, e->a, t);
+    if (!has_return_context(e))
+        return e;
+    TExpr *copy = ANEW(CA(c), TExpr);
+    *copy = *e;
+    copy->t = t;
+    if (e->k == X_IF && e->c) {
+        copy->b = as_inlined_value(c, e->b, t);
+        copy->c = as_inlined_value(c, e->c, t);
+    } else if (e->k == X_PAREN) {
+        copy->a = as_inlined_value(c, e->a, t);
+    } else if (e->k == X_SWITCH) {
+        copy->cases = arena_alloc(CA(c), sizeof *copy->cases * (size_t)(e->ncases + 1));
+        for (int i = 0; i < e->ncases; i++) {
+            copy->cases[i] = e->cases[i];
+            copy->cases[i].body = as_inlined_value(c, e->cases[i].body, t);
+        }
+        copy->c = as_inlined_value(c, e->c, t);
+    } else if (e->k == X_BLOCK) {
+        copy->args = arena_alloc(CA(c), sizeof *copy->args * (size_t)(e->nargs + 1));
+        for (int i = 0; i < e->nargs; i++) {
+            TExpr *part = e->args[i];
+            copy->args[i] = part;
+            if (i == e->nargs - 1) {
+                copy->args[i] = as_inlined_value(c, part, t);
+            } else if (part->k == X_IF && !part->c && has_return_context(part->b)) {
+                TExpr *choice = ANEW(CA(c), TExpr);
+                *choice = *part;
+                choice->t = t;
+                choice->b = as_inlined_value(c, part->b, t);
+                choice->c = as_inlined_value(
+                    c, tx_block(c, e->args + i + 1, e->nargs - i - 1, t, part->pos), t);
+                copy->args[i] = choice;
+                copy->nargs = i + 1;
+                break;
+            }
+        }
+        if (copy->nargs == 1 && copy->args[0]->k != X_VAR)
+            return copy->args[0];
+    }
+    return copy;
 }
 
 static Type *inlined_type(const Inlining *in, Type *t) {
@@ -43748,25 +44386,127 @@ static Type *inlined_type(const Inlining *in, Type *t) {
     return t;
 }
 
-static TExpr *inlined_copy(const Inlining *in, TExpr *e) {
+/* A new variable for v and what is copied from now on. */
+static Var *copied_var(Inlining *in, Var *v) {
+    Var *copy = ANEW(CA(in->c), Var);
+    *copy = *v;
+    copy->id = new_var(in->c, v->name, v->type, v->pos)->id;
+    copy->type = inlined_type(in, v->type);
+    VPUSH(CA(in->c), &in->old, v);
+    VPUSH(CA(in->c), &in->made, copy);
+    return copy;
+}
+
+/* The variable that stands for v in this copy of the body. */
+static Var *inlined_var(Inlining *in, Var *v) {
+    for (int i = in->old.n - 1; i >= 0; i--) {
+        if (in->old.v[i] == v)
+            return in->made.v[i];
+    }
+    return in->places ? v : copied_var(in, v);
+}
+
+static TExpr *inlined_copy(Inlining *in, TExpr *e);
+
+/* super(...) in an inlined constructor: the constructor of the parent for the same object. */
+static TExpr *inlined_super(Inlining *in, TExpr *e) {
+    Compiler *c = in->c;
+    TExpr *made = tx(c, X_NEW, inlined_type(in, e->a->t), e->pos);
+    made->owner = ty_follow(c, made->t)->i.d;
+    made->nargs = e->nargs;
+    made->args = arena_alloc(CA(c), sizeof *made->args * (size_t)(e->nargs + 1));
+    for (int i = 0; i < e->nargs; i++)
+        made->args[i] = inlined_copy(in, e->args[i]);
+    TExpr *body = inlined_ctor(c, made, in->self);
+    if (!body)
+        in->failed = true;
+    return body ? body : made;
+}
+
+static TExpr *inlined_copy(Inlining *in, TExpr *e) {
     if (!e)
         return NULL;
-    if (e->k == X_THIS)
+    if (in->ctor && e->k == X_CALL && e->a->k == X_SUPER)
+        return inlined_super(in, e);
+    if (e->k == X_THIS && !in->places)
         return in->self;
-    if (e->k == X_LOCAL)
+    if (e->k == X_VAR && in->places) {
+        if (e->v->is_fun) { /* a named function can call itself */
+            TExpr *decl = ANEW(CA(in->c), TExpr);
+            *decl = *e;
+            decl->v = copied_var(in, e->v);
+            decl->a = inlined_copy(in, e->a);
+            return decl;
+        }
+        TExpr *decl = ANEW(CA(in->c), TExpr);
+        *decl = *e;
+        decl->a = inlined_copy(in, e->a);
+        decl->v = copied_var(in, e->v);
+        return decl;
+    }
+    if (e->k == X_LOCAL && inlined_param(in, e->v) >= 0)
         return in->given[inlined_param(in, e->v)];
-    TExpr *copy = ANEW(CA(in->c), TExpr);
+    Arena *arena = CA(in->c);
+    TExpr *copy = ANEW(arena, TExpr);
     *copy = *e;
     copy->t = inlined_type(in, e->t);
     if (!in->keep_pos)
         copy->pos = in->pos;
     copy->a = inlined_copy(in, e->a);
+    if (e->k == X_VAR || e->k == X_LOCAL)
+        copy->v = inlined_var(in, e->v);
     copy->b = inlined_copy(in, e->b);
+    if (e->k == X_BINOP) { /* the types of the declaration decide, not those of the call */
+        if (is_made_string(in->c, e, e->a))
+            copy->a = string_call(in->c, copy->a);
+        if (is_made_string(in->c, e, e->b))
+            copy->b = string_call(in->c, copy->b);
+    }
     copy->c = inlined_copy(in, e->c);
-    copy->args = arena_alloc(CA(in->c), sizeof *copy->args * (size_t)(e->nargs + 1));
+    copy->args = arena_alloc(arena, sizeof *copy->args * (size_t)(e->nargs + 1));
     for (int i = 0; i < e->nargs; i++)
         copy->args[i] = inlined_copy(in, e->args[i]);
+    if (e->k == X_FUNC) {
+        TFunc *fn = copy->fn = ANEW(arena, TFunc);
+        *fn = *e->fn;
+        fn->ret = inlined_type(in, fn->ret);
+        fn->args = arena_alloc(arena, sizeof *fn->args * (size_t)(fn->nargs + 1));
+        for (int i = 0; i < fn->nargs; i++) {
+            fn->args[i] = e->fn->args[i];
+            fn->args[i].v =
+                in->places ? copied_var(in, fn->args[i].v) : inlined_var(in, fn->args[i].v);
+        }
+        fn->body = inlined_copy(in, e->fn->body);
+    } else if (e->k == X_SWITCH) {
+        copy->cases = arena_alloc(arena, sizeof *copy->cases * (size_t)(e->ncases + 1));
+        for (int i = 0; i < e->ncases; i++) {
+            TCase *k = &copy->cases[i];
+            *k = e->cases[i];
+            k->vals = arena_alloc(arena, sizeof *k->vals * (size_t)(k->n + 1));
+            for (int q = k->n - 1; q >= 0; q--) /* the variables before the test that reads them */
+                k->vals[q] = inlined_copy(in, e->cases[i].vals[q]);
+            k->body = inlined_copy(in, e->cases[i].body);
+        }
+    } else if (e->k == X_TRY) {
+        copy->catches = arena_alloc(arena, sizeof *copy->catches * (size_t)(e->ncases + 1));
+        for (int i = 0; i < e->ncases; i++) {
+            copy->catches[i] = e->catches[i];
+            copy->catches[i].v =
+                in->places ? copied_var(in, e->catches[i].v) : inlined_var(in, e->catches[i].v);
+            copy->catches[i].t = inlined_type(in, e->catches[i].t);
+            copy->catches[i].body = inlined_copy(in, e->catches[i].body);
+        }
+    }
     return copy;
+}
+
+/* A copy of e with variables of its own, also where e declares one twice. v is replaced by value.
+ */
+static TExpr *copy_for_place(Compiler *c, TExpr *e, Var *v, TExpr *value) {
+    TFunArg arg = {.v = v};
+    TFunc none = {.nargs = v != NULL, .args = &arg};
+    Inlining in = {.c = c, .fn = &none, .given = &value, .keep_pos = true, .places = true};
+    return inlined_copy(&in, e);
 }
 
 static bool is_defined(const Compiler *c, const char *name) {
@@ -43790,13 +44530,23 @@ static TExpr *unchecked_cast(Compiler *c, TExpr *e, Type *t) {
     return cast;
 }
 
+/* Numbers and Bool, which a target with static types does not let be null. */
+static bool is_never_null(Compiler *c, Type *t) {
+    if (ty_is_null(c, t))
+        return false;
+    t = ty_under(c, t);
+    return ty_is(c, t, c->d_int) || ty_is(c, t, c->d_float) || ty_is(c, t, c->d_bool);
+}
+
 /* The function whose body stands for the call e, NULL when the call stays. What is inline in the
  * library is not always so in that of Haxe; the arguments of Rest are what programs meet. */
 static TFunc *shown_inline(Compiler *c, const TExpr *e) {
     const Field *f = e->a->k == X_FIELD ? e->a->fld : NULL;
-    if (!f || !f->owner || f->kind != F_METHOD || f->flags & (FF_OVERLOAD | FF_GENERIC) ||
-        (f->meth != M_INLINE && e->a->flag2 != CALL_INLINE) || !strcmp(f->name->s, "new") ||
-        (f->owner->flags & DF_STD && f->owner->path != ATOM(c, "haxe.Rest")) ||
+    if (!f || !f->owner || f->flags & (FF_OVERLOAD | FF_GENERIC) ||
+        (f->kind != F_METHOD && (f->kind != F_CTOR || f->owner->k != D_ABSTRACT)) ||
+        (f->meth != M_INLINE && e->a->flag2 != CALL_INLINE) ||
+        (f->owner->flags & DF_STD && f->owner->path != ATOM(c, "haxe.Rest") &&
+         (!c->cross || f->owner != c->d_array)) ||
         (e->a->a && e->a->a->k == X_SUPER))
         return NULL;
     if (!(f->flags & FF_EXTERN) && e->a->flag2 != CALL_INLINE && is_defined(c, "no-inline"))
@@ -43818,26 +44568,57 @@ static bool find_inlined_types(Inlining *in, const TExpr *e) {
             return false;
         in->owner_args = host->i.p;
     }
+    const Type *made = in->self ? NULL : ty_follow(c, e->t); /* by the constructor of an abstract */
+    if (made && f->owner->k == D_ABSTRACT && f->name == ATOM(c, "new") && made->k == TY_INST &&
+        made->i.d == f->owner)
+        in->owner_args = made->i.p;
     if (f->params.n) {
         Type *own = in->owner_args ? ty_apply(c, &f->owner->params, in->owner_args, f->type)
                                    : f->type;
         in->params = &f->params;
         own = inst_params(c, &f->params, own, &in->param_args);
-        if (!ty_unify(c, e->a->t, own))
-            return false;
+        if (e->a->t != f->type)
+            return ty_unify(c, e->a->t, own);
+        /* a conversion that the compiler has put in: only the values have the types */
+        for (int i = 0; i < own->fn.n && i < e->nargs; i++) {
+            if (!ty_unify(c, e->args[i]->t, own->fn.a[i].t))
+                return false;
+        }
     }
     return true;
 }
 
-/* The tree that stands for the call e of an inline function, NULL when the call stays. */
-static TExpr *inlined_call(Mac *m, TExpr *e) {
-    Compiler *c = C;
-    TFunc *fn = m->inline_depth < MAX_INLINE_DEPTH ? shown_inline(c, e) : NULL;
-    if (!fn || !fn->body)
-        return NULL;
+static const TExpr *without_cast(const TExpr *e) {
+    while (e->k == X_CAST && !e->flag)
+        e = e->a;
+    return e;
+}
+
+/* Can what else the call does change the value of e, so that e has to be read first? */
+static bool reads_place(TExpr *e) {
+    if (!e || e->k == X_FUNC)
+        return false;
+    if ((e->k == X_ARRAY && without_cast(e->a)->k != X_LOCAL && without_cast(e->a)->k != X_ARRAY) ||
+        (e->k == X_FIELD && (!e->fld || e->fld->kind != F_METHOD)))
+        return true;
+    for (int i = 0, n = child_count(e); i < n; i++) {
+        if (reads_place(iter_children(e, i)))
+            return true;
+    }
+    return false;
+}
+
+/* The tree that stands for the call e of the function fn, NULL when the call stays. */
+static TExpr *expanded_call(Compiler *c, TExpr *e, TFunc *fn, bool is_ctor) {
+    const bool splitting = c->splitting;
+    c->splitting = false;
     const int hidden = e->flag; /* the receiver of an abstract is the first argument */
     const int n = fn->nargs;
-    Inlining in = {.c = c, .fn = fn, .pos = e->pos, .keep_pos = is_defined(c, "keep-inline-positions")};
+    Inlining in = {.c = c,
+                   .fn = fn,
+                   .pos = e->pos,
+                   .ctor = is_ctor,
+                   .keep_pos = is_defined(c, "keep-inline-positions")};
     in.reads = arena_alloc(CA(c), sizeof *in.reads * (size_t)(n + 1));
     memset(in.reads, 0, sizeof *in.reads * (size_t)(n + 1));
     in.given = arena_alloc(CA(c), sizeof *in.given * (size_t)(n + 1));
@@ -43845,26 +44626,32 @@ static TExpr *inlined_call(Mac *m, TExpr *e) {
         return NULL;
     in.self = hidden ? e->args[0] : e->a->flag == FA_STATIC ? NULL : e->a->a;
 
-    const bool nothing = is_void(c, fn->ret);
+    const bool nothing = is_ctor || is_void(c, fn->ret);
     TExpr *body = fn->body;
     if (!nothing) {
-        while (body->k == X_BLOCK && body->nargs == 1)
-            body = body->args[0];
-        if (body->k != X_RETURN || !body->a)
+        body = as_inlined_value(c, body, fn->ret);
+        if (body == fn->body && !dead_end(c, body))
             return NULL;
-        body = body->a;
     }
-    const bool list = nothing && body->k == X_BLOCK;
+    const bool list = body->k == X_BLOCK;
     for (int i = 0; i < (list ? body->nargs : 1); i++) {
         if (!can_inline(&in, list ? body->args[i] : body))
             return NULL;
     }
     if (!find_inlined_types(&in, e))
         return NULL;
+    bool has_effect = is_ctor || tx_has_effect(c, body);
+    for (int i = 0; i < e->nargs; i++)
+        has_effect = has_effect || tx_has_effect(c, e->args[i]);
 
     /* the arguments, and variables for those that must not be repeated or left out */
-    TExpr **out = arena_alloc(CA(c), sizeof *out * (size_t)(n + 2 + (list ? body->nargs : 1)));
-    int nout = 0;
+    const int inits = is_ctor ? in.owner->fields.n : 0;
+    int parts = list ? body->nargs : 1;
+    for (int i = 0; list && i < body->nargs; i++)
+        parts += body->args[i]->nargs;
+    TExpr **out = arena_alloc(CA(c), sizeof *out * (size_t)(2 * n + 3 + inits + parts));
+    TExpr **tests = arena_alloc(CA(c), sizeof *tests * (size_t)(n + 1));
+    int nout = 0, ntests = 0;
     for (int i = hidden ? 0 : -1; i < n; i++) {
         const bool is_self = i < 0 || (hidden && i == 0);
         if (i < 0 && !in.self)
@@ -43883,28 +44670,48 @@ static TExpr *inlined_call(Mac *m, TExpr *e) {
             if (!is_literal(def))
                 return NULL;
             arg = def;
-        } else if (def && def->k != X_NULL) {
-            return NULL;
         }
-        for (TExpr *inner; arg->k == X_CALL && (m->inline_depth++, inner = inlined_call(m, arg),
-                                                m->inline_depth--, inner);)
+        const bool has_default = !missing && def && def->k != X_NULL;
+        if (has_default && !is_literal(def))
+            return NULL;
+        for (TExpr *inner; arg->k == X_CALL && (c->inline_depth++, inner = inlined_call(c, arg),
+                                                                   c->inline_depth--, inner);)
             arg = inner;
         Type *want = i < 0 ? arg->t : inlined_type(&in, fn->args[i].v->type);
-        if (hidden && i == 0)
+        /* a target where numbers cannot be null needs no test, but a variable of the exact type */
+        const bool is_number = c->cross && !is_self && is_never_null(c, want);
+        const bool is_left_out = is_number && missing && !is_null;
+        const bool may_be_null = has_default && !is_number;
+        const bool loses_null = is_number && ty_is_null(c, arg->t);
+        if (hidden && i == 0 && arg->k != X_BLOCK)
+            arg = unchecked_cast(c, arg, want);
+        else if (ty_follow(c, want)->k == TY_DYN && ty_follow(c, arg->t)->k != TY_DYN && !is_null)
             arg = unchecked_cast(c, arg, want);
         const TExpr *plain = arg;
         while (plain->k == X_CAST && !plain->flag)
             plain = plain->a;
+        const bool was_field = i >= 0 && plain->k == X_LOCAL && plain->v->is_part;
         const bool simple = is_literal(plain) || plain->k == X_LOCAL || plain->k == X_THIS;
         if (is_null && !reads) /* what Haxe leaves of the variable */
             out[nout++] = tx_block(c, NULL, 0, c->t_void, e->pos);
-        else if (is_null || tx_has_effect(c, arg) || (reads > 1 && !simple)) {
+        else if (is_null || tx_has_effect(c, arg) || (reads > 1 && !simple) ||
+                 (has_effect && !splitting && (was_field || reads_place(arg))) || is_left_out ||
+                 may_be_null || loses_null || (i >= 0 && fn->args[i].v->mutated)) {
             Var *v = new_var(c, i < 0 ? ATOM(c, "_this") : fn->args[i].v->name, want, e->pos);
             out[nout] = tx(c, X_VAR, c->t_void, e->pos);
             out[nout]->v = v;
-            out[nout++]->a = arg;
+            out[nout++]->a = hidden && i == 0 ? (TExpr *)plain : arg;
+            v->seen_as = hidden && i == 0 && c->cross ? chosen_class(c, plain->t) : NULL;
             arg = tx(c, X_LOCAL, want, e->pos);
             arg->v = v;
+            if (may_be_null) { /* if (v == null) v = def; */
+                TExpr *test = tx(c, X_IF, c->t_void, e->pos);
+                test->flag = 1;
+                test->a = tx(c, X_PAREN, c->t_bool, e->pos);
+                test->a->a = tx_binop(c, OP_EQ, arg, tx_null(c, e->pos), c->t_bool, e->pos);
+                test->b = tx_binop(c, OP_ASSIGN, arg, def, want, e->pos);
+                tests[ntests++] = test;
+            }
         }
         if (i < 0)
             in.self = arg;
@@ -43913,36 +44720,105 @@ static TExpr *inlined_call(Mac *m, TExpr *e) {
         if (hidden && i == 0)
             in.self = arg;
     }
+    while (ntests) /* the last one comes first */
+        out[nout++] = tests[--ntests];
 
+    for (int i = 0; i < inits; i++) { /* the values written with the variables come first */
+        Field *f = in.owner->fields.v[i];
+        if (f->kind == F_METHOD || !f->expr)
+            continue;
+        TExpr *place = tx(c, X_FIELD, inlined_type(&in, f->type), e->pos);
+        place->a = in.self;
+        place->fld = f;
+        place->owner = f->owner;
+        out[nout++] = tx_binop(c, OP_ASSIGN, place, inlined_copy(&in, f->expr), place->t, e->pos);
+    }
     if (nothing) {
         for (int i = 0; i < (list ? body->nargs : 1); i++)
             out[nout++] = inlined_copy(&in, list ? body->args[i] : body);
-        if (list && !body->nargs)
+        if (list && !body->nargs && !is_ctor)
             out[nout++] = tx_null(c, e->pos);
-        return tx_block(c, out, nout, e->t, e->pos);
+        return in.failed ? NULL : tx_block(c, out, nout, e->t, e->pos);
+    }
+    if (list) { /* its variables and those of the arguments share one block */
+        for (int i = 0; i < body->nargs - 1; i++) {
+            TExpr *part = body->args[i];
+            const bool nested = part->k == X_BLOCK && in.owner->k == D_ABSTRACT &&
+                                e->a->fld->name == ATOM(c, "new"); /* see wrap_abstract_ctor() */
+            for (int k = 0; k < (nested ? part->nargs : 1); k++)
+                out[nout++] = inlined_copy(&in, nested ? part->args[k] : part);
+        }
+        body = body->args[body->nargs - 1];
     }
     TExpr *value = inlined_copy(&in, body);
-    if (!same_but_for_null(c, value->t, e->t))
+    /* a target with static types tells Null<T> from T, and has no type yet for a Null<T> that comes
+     * from a type parameter */
+    const bool of_param = c->cross && body->k == X_LOCAL && ty_is_null(c, fn->ret) &&
+                          ty_follow(c, fn->ret)->k == TY_INST &&
+                          ty_follow(c, fn->ret)->i.d->k == D_PARAM;
+    const bool is_cast = of_param || !same_but_for_null(c, value->t, e->t) ||
+                         (c->cross && ty_is_null(c, value->t) != ty_is_null(c, e->t));
+    /* the constructor of an abstract gives its variable that type itself */
+    const bool inside = !c->cross || e->a->fld->name == ATOM(c, "new");
+    if (is_cast && inside)
         value = unchecked_cast(c, value, e->t);
-    if (!nout)
-        return value;
-    out[nout++] = value;
-    return tx_block(c, out, nout, e->t, e->pos);
+    if (nout && c->cross && !list && value->k == X_CALL) {
+        c->inline_depth++;
+        TExpr *inner = inlined_call(c, value);
+        c->inline_depth--;
+        value = inner ? inner : value;
+    }
+    if (nout && c->cross && !list && value->k == X_BLOCK && value->nargs) {
+        TExpr **all = arena_alloc(CA(c), sizeof *all * (size_t)(nout + value->nargs));
+        memcpy(all, out, sizeof *all * (size_t)nout);
+        memcpy(all + nout, value->args, sizeof *all * (size_t)value->nargs);
+        value = tx_block(c, all, nout + value->nargs, value->t, e->pos);
+    } else if (nout) {
+        out[nout++] = value;
+        value = tx_block(c, out, nout, value->t, e->pos);
+    }
+    if (is_cast && !inside) {
+        value->t = of_param ? ty_strip_null(c, value->t) : value->t;
+        value = unchecked_cast(c, value, e->t);
+    } else if (nout) {
+        value->t = e->t;
+    }
+    return value;
+}
+
+static TExpr *inlined_call(Compiler *c, TExpr *e) {
+    TFunc *fn = c->inline_depth < MAX_INLINE_DEPTH ? shown_inline(c, e) : NULL;
+    return fn && fn->body ? expanded_call(c, e, fn, false) : NULL;
+}
+
+static TExpr *inlined_ctor(Compiler *c, TExpr *made, TExpr *self) {
+    Field *f = made->owner->ctor;
+    if (!f || f->owner != made->owner || f->meth != M_INLINE || !f->expr || f->expr->k != X_FUNC ||
+        !f->expr->fn->body)
+        return NULL;
+    TExpr *call = tx(c, X_CALL, c->t_void, made->pos);
+    call->args = made->args;
+    call->nargs = made->nargs;
+    call->a = tx(c, X_FIELD, f->type, made->pos);
+    call->a->a = self;
+    call->a->fld = f;
+    call->a->owner = f->owner;
+    return expanded_call(c, call, f->expr->fn, true);
 }
 
 static Value tx_val(Mac *m, TExpr *e, bool called);
 
 static Value inlined_val(Mac *m, TExpr *e, bool called) {
-    m->inline_depth++;
+    C->inline_depth++;
     Value v = tx_val(m, e, called);
-    m->inline_depth--;
+    C->inline_depth--;
     return v;
 }
 
 static Value tx_val(Mac *m, TExpr *e, bool called) {
     if (!e)
         return NULLV;
-    TExpr *replaced = e->k == X_CALL ? inlined_call(m, e) : NULL;
+    TExpr *replaced = e->k == X_CALL ? inlined_call(C, e) : NULL;
     if (replaced)
         return inlined_val(m, replaced, called);
     Compiler *c = C;
@@ -43998,7 +44874,7 @@ static Value tx_val(Mac *m, TExpr *e, bool called) {
         r = TX("TField", v, access_val(m, e, called));
         break;
     case X_TYPE:
-        r = TX("TTypeExpr", module_type(m, e->d));
+        r = TX("TTypeExpr", type_value_val(m, e->d));
         break;
     case X_PAREN:
         v = tx_val(m, e->a, false);
@@ -44021,7 +44897,7 @@ static Value tx_val(Mac *m, TExpr *e, bool called) {
         r = TX("TArrayDecl", tx_list(m, e->args, e->nargs));
         break;
     case X_CALL:
-        v = tx_val(m, e->a, true);
+        v = tx_val(m, with_self(c, e), true);
         r = TX("TCall", v, call_args_val(m, e, called_type(c, e)));
         break;
     case X_NEW: {
@@ -44047,10 +44923,15 @@ static Value tx_val(Mac *m, TExpr *e, bool called) {
         r = TX("TBlock", tx_list(m, e->args, e->nargs));
         break;
     case X_IF:
-        r = TX("TIf", tx_val(m, e->a, false), branch_val(m, e->b), branch_val(m, e->c));
+        if (e->flag)
+            r = TX("TIf", condition_val(m, e->a), tx_val(m, e->b, false), NULLV);
+        else
+            r = TX("TIf", condition_val(m, e->a), branch_val(m, e->b), branch_val(m, e->c));
         break;
     case X_WHILE:
-        r = TX("TWhile", tx_val(m, e->a, false), branch_val(m, e->b), BOOLV(e->flag));
+        r = TX("TWhile", condition_val(m, e->a), branch_val(m, e->b), BOOLV(e->flag));
+        if (e->ncases)
+            r = noted_val(m, e, ":loopLabel", e->ncases, r);
         break;
     case X_SWITCH:
         r = switch_val(m, e);
@@ -44064,15 +44945,18 @@ static Value tx_val(Mac *m, TExpr *e, bool called) {
     case X_TRY:
         v = arr(m);
         for (int i = 0; i < e->ncases; i++)
-            push(m, v, obj(m, "v", var_val(m, e->catches[i].v),
-                           "expr", branch_val(m, e->catches[i].body), (char *)NULL));
-        r = TX("TTry", branch_val(m, e->a), v);
+            push(m, v,
+                 obj(m, "v", var_val(m, e->catches[i].v), "expr", block_val(m, e->catches[i].body),
+                     (char *)NULL));
+        r = TX("TTry", block_val(m, e->a), v);
         break;
     case X_RETURN:
         r = TX("TReturn", tx_opt(m, e->a));
         break;
     case X_BREAK:
         r = tx_node(m, e, "TBreak", NULL, 0);
+        if (e->ncases)
+            r = noted_val(m, e, ":loopLabel", e->ncases, r);
         break;
     case X_CONTINUE:
         r = tx_node(m, e, "TContinue", NULL, 0);
@@ -44657,7 +45541,7 @@ static void push_decl(Mac *m, Value list, Decl *d, bool as_type) {
         push(m, list, mk_enum(m, "Type.Type", "TAbstract", inst, 2));
     else
         push(m, list, type_val(m, type_of_decl(C, d)));
-    if (!has_impl(d))
+    if (!has_impl(d) || d->impl_gone)
         return;
 
     Value impl[2] = {new_ref(m, H_CLASS, d), no_params};
@@ -44767,8 +45651,13 @@ static Value all_types(Mac *m, bool as_type, int from) {
     Decl **all = as_type ? decl_order(c, &n) : c->decls.v;
     for (int i = from; i < n; i++) {
         Decl *d = all[i];
-        if (d->k != D_PARAM && d->phase >= PH_HEADER)
+        /* the class with the fields of a module comes after the types of that module */
+        Decl *fields = !as_type && d->mod ? d->mod->statics : NULL;
+        const int ntypes = fields ? d->mod->types.n : 0;
+        if (d->k != D_PARAM && d->phase >= PH_HEADER && (d != fields || !ntypes))
             push_decl(m, list, d, as_type);
+        if (ntypes && d == d->mod->types.v[ntypes - 1] && fields->phase >= PH_HEADER)
+            push_decl(m, list, fields, as_type);
     }
     return list;
 }
@@ -44856,7 +45745,9 @@ static TExpr *type_in_context(Mac *m, Value v) {
     }
     c->k->caught = true; /* the script may catch the error */
     c->reflect_expr = true;
+    const int values = c->type_values.n;
     TExpr *e = type_expr(c, syntax, WVAL);
+    c->type_values.n = values; /* a script may look at an abstract as a value */
     TRY_END(c, fr);
     c->reflect_expr = reflect;
     c->k->caught = caught;
@@ -44865,37 +45756,9 @@ static TExpr *type_in_context(Mac *m, Value v) {
     return e;
 }
 
-/* Macros know the static side of a declaration as the typedef Class<X>, made once per name. */
-static Type *ensure_statics_typedef(Compiler *c, Type *t) {
-    Type *statics = ty_resolve(t);
-    if (statics->k != TY_ANON || statics->an->status < AS_CLASS)
-        return t;
-    const Decl *of = statics->an->of;
-    if (!of || of->k == D_PARAM)
-        return t;
-    Atom *name = ATOM(c, ty_str(c, statics));
-    for (int i = 0; i < c->decls.n; i++) {
-        if (c->decls.v[i]->k == D_TYPEDEF && c->decls.v[i]->name == name)
-            return c->decls.v[i]->self;
-    }
-    Decl *d = ANEW(CA(c), Decl);
-    d->k = D_TYPEDEF;
-    d->flags = DF_PRIVATE;
-    d->name = d->path = name;
-    d->pack = ATOM(c, "");
-    d->mod = of->mod;
-    d->pos = d->npos = of->pos;
-    d->phase = PH_TYPED;
-    d->id = -1;
-    d->under = statics;
-    d->self = ty_inst(c, d, NULL);
-    VPUSH(CA(c), &c->decls, d);
-    return d->self;
-}
-
 API(ctx_typeof) {
     USE;
-    *r = type_val(m, ensure_statics_typedef(C, type_in_context(m, a[0])->t));
+    *r = type_val(m, type_in_context(m, a[0])->t);
 }
 
 API(ctx_type_expr) {
@@ -45129,7 +45992,7 @@ API(ctx_follow) {
         t = ty_follow(C, t);
     else if (t->k == TY_INST && t->i.d->k == D_TYPEDEF)
         t = ty_resolve(ty_expand_typedef(C, t));
-    *r = type_val(m, t);
+    *r = followed_type_val(m, t);
 }
 
 /* followWithAbstracts(type, ?once): once looks through one typedef or one abstract. */
@@ -45139,7 +46002,7 @@ API(ctx_follow_abs) {
     Type *t = ty_resolve(un_type(m, a[0]));
     if (t->k == TY_INST && t->i.d->k == D_TYPEDEF) {
         if (once) {
-            *r = type_val(m, ty_expand_typedef(C, t));
+            *r = followed_type_val(m, ty_expand_typedef(C, t));
             return;
         }
         t = ty_follow(C, t);
@@ -45147,7 +46010,7 @@ API(ctx_follow_abs) {
     if (t->k == TY_INST && t->i.d->flags & DF_MULTITYPE) {
         Type *chosen = multi_type(C, t, NULL);
         if (chosen) {
-            *r = type_val(m, once ? chosen : ty_under(C, chosen));
+            *r = followed_type_val(m, once ? chosen : ty_under(C, chosen));
             return;
         }
     }
@@ -45155,7 +46018,7 @@ API(ctx_follow_abs) {
         t = ty_under(C, t);
     else if (t->k == TY_INST && t->i.d->k == D_ABSTRACT && !(t->i.d->flags & DF_CORE))
         t = ty_apply(C, &t->i.d->params, t->i.p, t->i.d->under);
-    *r = type_val(m, t);
+    *r = followed_type_val(m, t);
 }
 
 /* applyTypeParameters(type, [params], [types]) */
@@ -45186,12 +46049,21 @@ API(ctx_type_str) {
         /* the class behind an abstract, not the abstract */
         const Handle *h = ref_handle(m, AS(EnumV, a[0])->a[0]);
         if (h->tag == H_CLASS && ((Decl *)h->p)->k == D_ABSTRACT) {
-            *r = str(m, impl_path(m, h->p));
+            *r = str(m, impl_path(C, h->p));
             return;
         }
     }
     Type *t = ty_resolve(un_type(m, a[0]));
     C->pr_monos.n = 0;
+    if (t->k == TY_INST && t->i.d->k == D_TYPEDEF && t->i.d->under) {
+        Type *statics = ty_resolve(t->i.d->under);
+        if (statics->k == TY_ANON && statics->an->status == AS_ABSTRACT)
+            t = statics->an->of->statics_type == t->i.d ? statics : t;
+        if (t == statics) {
+            *r = str(m, ty_str(C, statics));
+            return;
+        }
+    }
     /* the typedef Class<X> has its name, what stands behind it does not */
     if (t->k == TY_ANON && t->an->status >= AS_CLASS && t->an->of && t->an->of->k != D_PARAM) {
         const char *kind = "AbstractStatics";
@@ -45328,6 +46200,13 @@ API(ctx_paths) {
     for (int i = C->loader.ndirs - 1; i >= 0; i--)
         push(m, *r, str(m, folder_name(C, C->loader.dirs[i])));
     push(m, *r, str(m, ""));
+    if (C->library)
+        push(m, *r, str(m, folder_name(C, C->library)));
+}
+
+API(comp_library) {
+    USE;
+    *r = C->library ? str(m, folder_name(C, C->library)) : NULLV;
 }
 
 /* ---- haxe.macro.Context: new types ---- */
@@ -45419,18 +46298,19 @@ API(ctx_init_done) {
 API(ctx_main_expr) {
     USE;
     Compiler *c = m->main;
-    if (!c->main_name)
-        return;
-    Module *mod = find_module(c, ATOM(c, c->main_name));
-    if (!mod || !m->typed)
-        return;
-    Atom *name = ATOM(c, "main");
-    Decl *d = find_module_type(mod, mod->name);
-    if (!d || !decl_static(c, d, name))
-        d = mod->statics;
-    Field *f = d ? decl_static(c, d, name) : NULL;
+    Field *f = c->entry;
+    if (!f) {
+        Module *mod = c->main_name ? find_module(c, ATOM(c, c->main_name)) : NULL;
+        if (!mod || !m->typed)
+            return;
+        Atom *name = ATOM(c, "main");
+        Decl *d = find_module_type(mod, mod->name);
+        if (!d || !decl_static(c, d, name))
+            d = mod->statics;
+        f = d ? decl_static(c, d, name) : NULL;
+    }
     if (f)
-        *r = tx_val(m, tx_call(c, tx_static(c, f, f->pos), NULL, 0, c->t_void, f->pos), false);
+        *r = tx_val(m, tx_call(c, tx_static(c, f, (Pos){0}), NULL, 0, c->t_void, (Pos){0}), false);
 }
 
 /* Resources go into the machine of the program at once. */
@@ -45782,6 +46662,7 @@ static Native macro_native(const char *name) {
         {"Compiler.flushDiskCache", comp_flush},
         {"Compiler.arguments", comp_args},
         {"Compiler.entryPoint", comp_main},
+        {"Compiler.libraryPath", comp_library},
 
         {"MacroStringTools.formatString", ctx_format},
 
@@ -46234,7 +47115,7 @@ static bool macro_hook(Compiler *c, MacroEvent event, Atom *name) {
         [MACRO_NULL_SAFETY] = "fireNullSafety",
     };
     Mac *m = mac_get(c);
-    if (event == MACRO_GENERATE)
+    if (event == MACRO_GENERATE || event == MACRO_AFTER_GENERATE)
         m->typed = true;
     Decl *context = std_type(m->mc, "haxe.macro.Context");
     ensure(m->mc, context, PH_FIELDS);
@@ -47763,10 +48644,10 @@ typedef struct UpVar {
     bool is_this;
 } UpVar;
 
-typedef struct Loop {
-    struct Loop *up;
+typedef struct Loop_code {
+    struct Loop_code *up;
     Jumps brk, cont;
-} Loop;
+} Loop_code;
 
 /* The body of a function standing in place of a call. A return puts the value in dst and goes on
  * behind the body. */
@@ -47805,7 +48686,7 @@ typedef struct Fs {
     int locals;                  /* functions inside that got a number */
     bool has_this;
     bool discard;                /* the next emit_expr_into() may leave dst unwritten */
-    Loop *loop;
+    Loop_code *loop;
     Expansion *expansion;
     SrcFile *file;
     Pos at;                      /* where the next instruction comes from */
@@ -51612,7 +52493,7 @@ static void emit_while(Fs *f, TExpr *e) {
     if (e->flag && !known_condition(f, e->a))
         return;
     int saved_top = f->top;
-    Loop loop = {.up = f->loop};
+    Loop_code loop = {.up = f->loop};
     f->loop = &loop;
     Jumps skip = {0}, again = {0};
     if (e->flag)
@@ -52446,24 +53327,24 @@ static void add_entry(Gen *g, const Decl *main, Field *entry) {
     finish_proto(&f, p->main, 0);
 }
 
-/* The message for a program that has no "main" at all. */
-static void explain_missing_entry(Gen *g, const Decl *main) {
-    Compiler *c = g->c;
+/* The message for a program that has no "main" at all, NULL when none was asked for. */
+static const char *explain_missing_entry(Compiler *c, Arena *arena, const Decl *main) {
+    const char *message;
     if (c->main_name && (!main || main->flags & DF_MODULE_FIELDS)) {
         const char *dot = strrchr(c->main_name, '.');
         const char *type = dot ? dot + 1 : c->main_name;
-        g->p->no_main = keep_message(
-            g, hx_sprintf(c->k, "error[NO_MAIN] Module %s does not define type %s", c->main_name,
-                          type));
+        message = hx_sprintf(c->k, "error[NO_MAIN] Module %s does not define type %s", c->main_name,
+                             type);
     } else if (main) {
         SrcFile *file = main->npos.f;
-        char message[512];
-        snprintf(message, sizeof message,
-                 "%s:%d:%d: error[NO_MAIN] Invalid -main : %s does not have static function main",
-                 file ? file->path : "", file ? src_line(file, main->npos.lo) : 1,
-                 file ? src_col(file, main->npos.lo) : 1, main->path->s);
-        g->p->no_main = keep_message(g, message);
+        message = hx_sprintf(
+            c->k, "%s:%d:%d: error[NO_MAIN] Invalid -main : %s does not have static function main",
+            file ? file->path : "", file ? src_line(file, main->npos.lo) : 1,
+            file ? src_col(file, main->npos.lo) : 1, main->path->s);
+    } else {
+        return NULL;
     }
+    return arena_strndup(arena, message, strlen(message));
 }
 
 /* The static variables with what the host has to know to access them. Those of the library stay
@@ -52518,7 +53399,7 @@ static void generate(Compiler *c, VM *vm, Decl *main) {
     finish_proto(&init.all, init_proto, 0);
     p->init = init_proto;
     if (!entry)
-        explain_missing_entry(&g, main);
+        p->no_main = explain_missing_entry(c, g.ca, main);
     describe_globals(&g);
     /* class names still live in the arena of the compiler */
     for (int i = 0; i < p->protos.n; i++) {
@@ -52718,6 +53599,1742 @@ static Class *code_class(Compiler *c, VM *vm, Decl *d) {
 }
 
 #undef CC
+
+/* ======== cross.c ======== */
+/* A program without a target. It is typed for its macros, and those that write the code of another
+ * language get it the way Haxe hands it to a generator: variables have names of their own, what
+ * nothing uses is gone, and @:native names are in place. The program itself never runs, so its
+ * trees and declarations are changed directly. */
+
+static Meta *note_meta(Compiler *c, Meta **list, const char *name, Pos p);
+
+/* ---- names of local variables ---- */
+
+typedef struct Named {
+    Var *v;
+    Atom *base;
+    VEC(Var *) beside; /* those whose name it must not have */
+} Named;
+
+/* A function or a block. A block that is written directly in another one is part of that. */
+typedef struct Region {
+    struct Region *up;
+    VEC(Named *) locals;
+    int loops;           /* those around the place at hand that began in this region */
+    VEC(Var *) repeated; /* what these loops have used or declared so far */
+} Region;
+
+typedef struct Naming {
+    Compiler *c;
+    Region *in;
+    VEC(Named *) all; /* in the order of the declarations */
+} Naming;
+
+static void note_in_loop(Naming *n, Region *r, Var *v) {
+    if (!r->loops)
+        return;
+    for (int i = 0; i < r->repeated.n; i++) {
+        if (r->repeated.v[i] == v)
+            return;
+    }
+    VPUSH(CA(n->c), &r->repeated, v);
+}
+
+static void declare_local(Naming *n, Var *v) {
+    Region *r = n->in;
+    Named *l = ANEW(CA(n->c), Named);
+    l->v = v;
+    for (int i = 0; i < r->repeated.n; i++)
+        VPUSH(CA(n->c), &l->beside, r->repeated.v[i]);
+    VPUSH(CA(n->c), &r->locals, l);
+    VPUSH(CA(n->c), &n->all, l);
+    note_in_loop(n, r, v);
+}
+
+/* A variable that is still in use keeps its name from those declared since, in its own region and
+ * in those around the place at hand. */
+static void use_local(Naming *n, Var *v) {
+    for (Region *r = n->in; r; r = r->up) {
+        note_in_loop(n, r, v);
+        for (int i = r->locals.n - 1; i >= 0; i--) {
+            if (r->locals.v[i]->v == v)
+                return;
+            Named *l = r->locals.v[i];
+            if (!l->beside.n || l->beside.v[l->beside.n - 1] != v)
+                VPUSH(CA(n->c), &l->beside, v);
+        }
+    }
+}
+
+static void walk_locals(Naming *n, TExpr *e);
+
+static void walk_parts(Naming *n, TExpr *block) {
+    for (int i = 0; i < block->nargs; i++) {
+        if (block->args[i]->k == X_BLOCK)
+            walk_parts(n, block->args[i]);
+        else
+            walk_locals(n, block->args[i]);
+    }
+}
+
+static void walk_function(Naming *n, TFunc *fn) {
+    Region r = {.up = n->in};
+    n->in = &r;
+    for (int i = 0; i < fn->nargs; i++)
+        declare_local(n, fn->args[i].v);
+    for (int i = 0; i < fn->nargs; i++)
+        use_local(n, fn->args[i].v);
+    if (fn->body && fn->body->k == X_BLOCK)
+        walk_parts(n, fn->body);
+    else
+        walk_locals(n, fn->body);
+    n->in = r.up;
+}
+
+static void walk_locals(Naming *n, TExpr *e) {
+    if (!e)
+        return;
+    Region r = {.up = n->in};
+    switch (e->k) {
+    case X_LOCAL:
+        use_local(n, e->v);
+        return;
+    case X_VAR:
+        if (e->v->is_fun) /* a named function can call itself */
+            declare_local(n, e->v);
+        walk_locals(n, e->a);
+        if (!e->v->is_fun)
+            declare_local(n, e->v);
+        return;
+    case X_FUNC:
+        walk_function(n, e->fn);
+        return;
+    case X_BLOCK:
+        n->in = &r;
+        walk_parts(n, e);
+        n->in = r.up;
+        return;
+    case X_WHILE:
+        n->in->loops++;
+        walk_locals(n, e->flag ? e->a : e->b);
+        walk_locals(n, e->flag ? e->b : e->a);
+        if (!--n->in->loops)
+            n->in->repeated.n = 0;
+        return;
+    case X_SWITCH:
+        walk_locals(n, e->a);
+        for (int i = 0; i < e->ncases; i++) {
+            for (int k = e->cases[i].n - 1; k >= 0; k--)
+                walk_locals(n, e->cases[i].vals[k]);
+            walk_locals(n, e->cases[i].body);
+        }
+        walk_locals(n, e->c);
+        return;
+    case X_TRY:
+        walk_locals(n, e->a);
+        for (int i = 0; i < e->ncases; i++) {
+            n->in = &r;
+            r = (Region){.up = r.up};
+            declare_local(n, e->catches[i].v);
+            if (e->catches[i].body->k == X_BLOCK)
+                walk_parts(n, e->catches[i].body);
+            else
+                walk_locals(n, e->catches[i].body);
+            n->in = r.up;
+        }
+        return;
+    default:
+        for (int i = 0; i < child_count(e); i++)
+            walk_locals(n, iter_children(e, i));
+    }
+}
+
+static bool is_taken(const Named *l, const Atom *name) {
+    for (int i = 0; i < l->beside.n; i++) {
+        if (l->beside.v[i]->name == name)
+            return true;
+    }
+    return false;
+}
+
+/* The variables of one field. The compiler's own have hidden names, which begin with "`". */
+static void name_locals(Compiler *c, TExpr *e) {
+    Naming n = {.c = c};
+    Region r = {0};
+    n.in = &r;
+    walk_locals(&n, e);
+
+    /* only the names given before count: a later variable gives way itself */
+    for (int i = 0; i < n.all.n; i++) {
+        Named *l = n.all.v[i];
+        l->base = l->v->name->s[0] == '`' ? ATOM(c, "_g") : l->v->name;
+        l->v->name = ATOM(c, "`");
+    }
+    for (int i = 0; i < n.all.n; i++) {
+        Named *l = n.all.v[i];
+        const Atom *base = l->base, *self = ATOM(c, "this");
+        Atom *name = l->base;
+        for (int count = 1; name == self || is_taken(l, name); count++)
+            name = atom(c->at, hx_sprintf(c->k, "%s%d", base->s, count));
+        l->v->name = name;
+    }
+}
+
+/* ---- shorter trees ---- */
+
+static bool is_empty(const TExpr *e) {
+    return e->k == X_NOP || (e->k == X_BLOCK && !e->nargs);
+}
+
+static bool is_plain_constant(const TExpr *e) {
+    return e->k == X_INT || e->k == X_FLOAT || e->k == X_BOOL;
+}
+
+static bool is_bool(const TExpr *e, bool value) {
+    return e->k == X_BOOL && (e->i != 0) == value;
+}
+
+static TExpr *shorten(Compiler *c, TExpr *e);
+static TExpr *join_loop_body(Compiler *c, TExpr *e);
+
+static TExpr *shorten_tree(Compiler *c, TExpr *e) {
+    return shorten(c, e);
+}
+
+static bool is_number_cross(const TExpr *e, double value) {
+    return (e->k == X_INT && e->i == value) || (e->k == X_FLOAT && e->f == value);
+}
+
+/* x + 0, x * 1 and the like without the constant, NULL for all else. */
+static TExpr *without_neutral(Compiler *c, const TExpr *e) {
+    const double neutral = e->op == OP_MULT;
+    for (int i = 0; i < 2; i++) {
+        TExpr *constant = i ? e->a : e->b, *other = i ? e->b : e->a;
+        if (!is_number_cross(constant, neutral))
+            continue;
+        Type *t = ty_follow(c, other->t);
+        const bool is_float = ty_is(c, t, c->d_float);
+        const bool fits = is_float || (ty_is(c, t, c->d_int) && constant->k == X_INT);
+        if (e->op == OP_ADD || e->op == OP_MULT)
+            return fits ? other : NULL;
+        if (!i && (e->op == OP_SUB || e->op == OP_SHL || e->op == OP_SHR))
+            return fits ? other : NULL;
+    }
+    return NULL;
+}
+
+/* !(a < b) as a >= b, NULL when that is not the same: with NaN neither is true. */
+static TExpr *inverted(Compiler *c, const TExpr *e) {
+    static const uint8_t other[][2] = {{OP_EQ, OP_NEQ}, {OP_LT, OP_GTE}, {OP_GT, OP_LTE}};
+    TExpr *test = e->a;
+    while (test->k == X_PAREN && !test->annotation)
+        test = test->a;
+    if (test->k == X_UNOP && test->op == OP_NOT)
+        return ty_is(c, ty_follow(c, test->a->t), c->d_bool) ? test->a : NULL;
+    if (test->k != X_BINOP)
+        return NULL;
+    for (int i = 0; i < 3; i++) {
+        for (int k = 0; k < 2; k++) {
+            if (test->op != other[i][k])
+                continue;
+            if (i && (!ty_is(c, ty_strip_null(c, ty_follow(c, test->a->t)), c->d_int) ||
+                      !ty_is(c, ty_strip_null(c, ty_follow(c, test->b->t)), c->d_int)))
+                return NULL;
+            return tx_binop(c, other[i][1 - k], test->a, test->b, e->t, e->pos);
+        }
+    }
+    return NULL;
+}
+
+/* Works out what has constants on both sides, and drops a side that decides nothing. */
+static TExpr *shorten_operation(Compiler *c, TExpr *e) {
+    if (e->k == X_BINOP && (e->op == OP_BOOL_AND || e->op == OP_BOOL_OR)) {
+        const bool neutral = e->op == OP_BOOL_AND;
+        if (is_bool(e->a, neutral))
+            return e->b;
+        if (is_bool(e->a, !neutral) || is_bool(e->b, neutral))
+            return e->a;
+        return e;
+    }
+    if (e->k == X_BINOP && e->op == (OP_ASSIGN_OP | OP_ADD) && ty_follow(c, e->a->t)->k == TY_DYN &&
+        ty_is(c, ty_follow(c, e->b->t), c->d_string)) {
+        TExpr *sum = tx_binop(c, OP_ADD, e->a, e->b, c->t_string, e->pos);
+        return tx_binop(c, OP_ASSIGN, e->a, sum, e->t, e->pos);
+    }
+    if (e->k == X_UNOP && e->op == OP_NOT) {
+        TExpr *test = inverted(c, e);
+        if (test)
+            return test;
+    }
+    if (e->k == X_BINOP && (e->op == OP_EQ || e->op == OP_NEQ) &&
+        ((is_literal(e->a) && e->a->k != X_NULL && e->b->k == X_NULL) ||
+         (is_literal(e->b) && e->b->k != X_NULL && e->a->k == X_NULL))) {
+        TExpr *answer = tx(c, X_BOOL, e->t, e->pos);
+        answer->i = e->op == OP_NEQ;
+        return answer;
+    }
+    if (e->k == X_BINOP && (e->op == OP_EQ || e->op == OP_NEQ) && e->a->k == X_STRING &&
+        e->b->k == X_STRING) {
+        TExpr *answer = tx(c, X_BOOL, e->t, e->pos);
+        answer->i = (e->a->s == e->b->s) == (e->op == OP_EQ);
+        return answer;
+    }
+    if (e->k == X_BINOP) {
+        TExpr *same = without_neutral(c, e);
+        if (same)
+            return same;
+    }
+    if (!is_plain_constant(e->a) || e->op == OP_MOD ||
+        (e->k == X_BINOP && !is_plain_constant(e->b)))
+        return e;
+    TExpr *value = fold_const(c, e);
+    return value && is_plain_constant(value) ? value : e;
+}
+
+/* a ?? b as the test it stands for. a ??= b is typed as a ?? (a = b). */
+static TExpr *spell_out_coalescing(Compiler *c, TExpr *e) {
+    const Pos p = e->pos;
+    TExpr *tested = e->a, *other = e->b, *set = NULL;
+    if (other->k == X_BINOP && other->op == OP_ASSIGN && other->a->k == tested->k &&
+        (tested->k == X_LOCAL ? other->a->v == tested->v
+                              : tested->k == X_FIELD && other->a->fld == tested->fld)) {
+        set = other;
+        other = set->b;
+    }
+    TExpr *value = tested;
+    Var *v = NULL;
+    if (!set) {
+        v = new_var(c, ATOM(c, "tmp"), tested->t, p);
+        value = tx(c, X_LOCAL, tested->t, p);
+        value->v = v;
+    }
+    TExpr *choice = tx(c, X_IF, e->t, p);
+    choice->a = tx_binop(c, OP_NEQ, value, tx_null(c, p), c->t_bool, p);
+    choice->b = value;
+    choice->c = other;
+    if (set) {
+        set->b = choice;
+        return set;
+    }
+    TExpr **parts = arena_alloc(CA(c), sizeof *parts * 2);
+    parts[0] = tx(c, X_VAR, c->t_void, p);
+    parts[0]->v = v;
+    parts[0]->a = tested;
+    parts[1] = choice;
+    return tx_block(c, parts, 2, e->t, p);
+}
+
+static TExpr *made_int(Compiler *c, double value, Pos p) {
+    if (!(value >= INT32_MIN && value <= INT32_MAX))
+        return NULL;
+    TExpr *e = tx(c, X_INT, c->t_int, p);
+    e->i = (int32_t)value;
+    return e;
+}
+
+static TExpr *made_string(Compiler *c, const char *text, size_t n, Pos p) {
+    TExpr *e = tx(c, X_STRING, std_type(c, "String")->self, p);
+    e->s = atom_n(c->at, text, n);
+    return e;
+}
+
+/* A call of the library whose answer is known, NULL for any other. */
+static TExpr *answer_call(Compiler *c, const TExpr *e) {
+    const Field *f = e->a->k == X_FIELD ? e->a->fld : NULL;
+    if (!f || !f->owner || !(f->flags & FF_STATIC) || e->nargs != 1)
+        return NULL;
+    const TExpr *arg = e->args[0];
+    const char *owner = f->owner->path->s, *name = f->name->s;
+    const bool is_number_cross = arg->k == X_INT || arg->k == X_FLOAT;
+    const double number = arg->k == X_INT ? arg->i : arg->k == X_FLOAT ? arg->f : 0;
+    if (!strcmp(owner, "Std") && !strcmp(name, "int") && is_number_cross)
+        return made_int(c, trunc(number), e->pos);
+    if (!strcmp(owner, "Math") && !strcmp(name, "floor") && is_number_cross)
+        return made_int(c, floor(number), e->pos);
+    if (!strcmp(owner, "Math") && !strcmp(name, "ceil") && is_number_cross)
+        return made_int(c, ceil(number), e->pos);
+    if (!strcmp(owner, "String") && !strcmp(name, "fromCharCode") && arg->k == X_INT &&
+        arg->i > 0 && arg->i < 128) {
+        const char letter = (char)arg->i;
+        return made_string(c, &letter, 1, e->pos);
+    }
+    if (!strcmp(owner, "Std") && !strcmp(name, "string")) {
+        if (arg->k == X_STRING)
+            return e->args[0];
+        const char *text = arg->k == X_INT    ? hx_sprintf(c->k, "%d", arg->i)
+                           : arg->k == X_BOOL ? (arg->i ? "true" : "false")
+                                              : NULL;
+        return text ? made_string(c, text, strlen(text), e->pos) : NULL;
+    }
+    return NULL;
+}
+
+static TExpr **one_part_cross(Compiler *c, TExpr *e) {
+    TExpr **parts = arena_alloc(CA(c), sizeof *parts);
+    *parts = e;
+    return parts;
+}
+
+/* A loop with so few rounds that Haxe writes them out, which for_loop() has noted: a block with the
+ * counter, sometimes the array, and the loop. */
+static TExpr *write_out_rounds(Compiler *c, TExpr *e) {
+    TExpr *loop = e->nargs ? e->args[e->nargs - 1] : NULL;
+    if (!loop || loop->k != X_WHILE || !loop->i || loop->a->k != X_BINOP || loop->b->k != X_BLOCK ||
+        e->args[0]->k != X_VAR || !e->args[0]->a || e->args[0]->a->k != X_INT)
+        return e;
+    const TExpr *array = e->nargs == 3 ? e->args[1] : NULL;
+    if (array && (array->k != X_VAR || !array->a || array->a->k != X_ARRAYDECL))
+        return e;
+    if (!array && loop->a->b->k != X_INT)
+        return e;
+    Var *counter = e->args[0]->v;
+    TExpr *first = loop->b->args[0], *body = loop->b->args[loop->b->nargs - 1];
+    const bool range = first->a->k == X_UNOP; /* var i = counter++ */
+    const int from = e->args[0]->a->i, to = array ? array->a->nargs : loop->a->b->i;
+    TExpr **rounds = arena_alloc(CA(c), sizeof *rounds * (size_t)(to - from + 1));
+    for (int i = from; i < to; i++) {
+        TExpr *value = tx_int(c, i, first->pos);
+        if (range) {
+            rounds[i - from] = copy_for_place(c, body, first->v, value);
+            continue;
+        }
+        TExpr *parts[2] = {first, body}, *decl = ANEW(CA(c), TExpr);
+        *decl = *first;
+        if (array)
+            decl->a = array->a->args[i];
+        parts[0] = decl;
+        rounds[i - from] = copy_for_place(
+            c, join_loop_body(c, tx_block(c, parts, 2, body->t, body->pos)), counter, value);
+    }
+    return tx_block(c, rounds, to - from, e->t, e->pos);
+}
+
+/* Without what is empty; one expression needs no block around it. */
+static TExpr *shorten_block(Compiler *c, TExpr *e) {
+    e = write_out_rounds(c, e);
+    int n = 0;
+    for (int i = 0; i < e->nargs; i++) {
+        TExpr *part = shorten(c, e->args[i]);
+        if (!is_empty(part))
+            e->args[n++] = part;
+    }
+    e->nargs = n;
+    return n == 1 && e->args[0]->k != X_VAR ? e->args[0] : e;
+}
+
+static const char *first_name(const TExpr *block) {
+    return block->args[0]->k == X_VAR ? block->args[0]->v->name->s : "";
+}
+
+/* The body of a for stands in one block with the variable of the loop. That of for (k => v in x)
+ * keeps its own. */
+static TExpr *join_loop_body(Compiler *c, TExpr *e) {
+    TExpr *last = e->k == X_BLOCK && e->nargs ? e->args[e->nargs - 1] : NULL;
+    if (!last || last->k != X_BLOCK || !strcmp(first_name(e), "`kv"))
+        return e;
+    const TExpr *first = last->nargs ? last->args[0] : NULL;
+    if (first && first->k == X_VAR && first->v->name->s[0] == '`')
+        return e; /* another loop with variables of its own, not a block of the program */
+    const int before = e->nargs - 1;
+    TExpr **all = arena_alloc(CA(c), sizeof *all * (size_t)(before + last->nargs + 1));
+    memcpy(all, e->args, sizeof *all * (size_t)before);
+    memcpy(all + before, last->args, sizeof *all * (size_t)last->nargs);
+    return tx_block(c, all, before + last->nargs, e->t, e->pos);
+}
+
+/* The class that t, a Map or another abstract with @:multiType, is at run time; NULL for others. */
+static Type *chosen_class(Compiler *c, Type *t) {
+    t = ty_follow(c, t);
+    if (t->k != TY_INST || !(t->i.d->flags & DF_MULTITYPE))
+        return NULL;
+    Type *chosen = multi_type(c, t, NULL);
+    return chosen && chosen->k == TY_INST && chosen->i.d->k == D_CLASS ? chosen : NULL;
+}
+
+/* A new object of that class, or a member of it that was looked up in its interface. */
+static void choose_class(Compiler *c, TExpr *e) {
+    if (e->k == X_NEW) {
+        Type *chosen = chosen_class(c, e->t);
+        if (chosen) {
+            e->owner = chosen->i.d;
+            e->t = chosen;
+        }
+        return;
+    }
+    if (!e->a || !e->fld || !e->fld->owner || e->fld->owner->k != D_INTERFACE)
+        return;
+    TExpr *object = e->a;
+    while (object->k == X_CAST && !object->flag)
+        object = object->a;
+    Type *held = object->k == X_LOCAL ? object->v->seen_as : NULL, *owner;
+    Type *chosen = held ? held : chosen_class(c, object->t);
+    Field *f = chosen ? class_field(c, chosen, e->fld->name, &owner) : NULL;
+    if (f) {
+        e->fld = f;
+        e->owner = f->owner;
+        e->t = field_type_in(c, f, chosen);
+        e->a = ANEW(CA(c), TExpr);
+        *e->a = *object;
+        if (!held)
+            e->a->t = chosen;
+        else {
+            e->a = tx(c, X_CAST, held, object->pos);
+            e->a->a = object;
+        }
+    }
+}
+
+static TExpr *shorten(Compiler *c, TExpr *e) {
+    if (!e)
+        return NULL;
+    if (e->k == X_CALL) {
+        for (int i = 0; i < e->nargs; i++)
+            e->args[i] = shorten(c, e->args[i]);
+        TExpr *answer = answer_call(c, e);
+        if (answer)
+            return answer;
+    }
+    if (e->k == X_CALL && e->a->k == X_FIELD)
+        choose_class(c, e->a);
+    const bool waits = c->may_split && waits_for_split(c, e);
+    TExpr *replaced = e->k == X_CALL && !waits ? inlined_call(c, e) : NULL;
+    if (replaced) {
+        c->inline_depth++;
+        replaced = shorten(c, replaced);
+        c->inline_depth--;
+        return replaced;
+    }
+    if (e->k == X_BLOCK)
+        return shorten_block(c, e);
+    if (e->k == X_WHILE && e->op)
+        e->b = join_loop_body(c, e->b), e->op = 0; /* not again after another inlining */
+    e->a = shorten(c, e->a);
+    e->b = shorten(c, e->b);
+    e->c = shorten(c, e->c);
+    for (int i = 0; i < e->nargs; i++)
+        e->args[i] = shorten(c, e->args[i]);
+    switch (e->k) {
+    case X_BINOP:
+        if (e->op == OP_NULL_COAL)
+            return spell_out_coalescing(c, e);
+        return shorten_operation(c, e);
+    case X_UNOP:
+        return shorten_operation(c, e);
+    case X_PAREN: /* add_parens() puts back those that are needed */
+        return e->annotation || e->flag ? e : e->a;
+    case X_NEW:
+    case X_FIELD:
+        choose_class(c, e);
+        break;
+    case X_CAST:
+        if (!e->flag && ty_is_null(c, e->a->t) == ty_is_null(c, e->t) &&
+            ty_eq(c, ty_follow(c, e->a->t), ty_follow(c, e->t), EQ_STRICT))
+            return e->a;
+        break;
+    case X_IF:
+        if (e->a->k != X_BOOL) {
+            if (e->b->k == X_IF) /* or an else could be read as that of the inner one */
+                e->b = tx_block(c, one_part_cross(c, e->b), 1, e->b->t, e->b->pos);
+            break;
+        }
+        if (e->a->i)
+            return e->b;
+        return e->c ? e->c : tx(c, X_NOP, c->t_void, e->pos);
+    case X_WHILE:
+        if (e->flag && is_bool(e->a, false))
+            return tx(c, X_NOP, c->t_void, e->pos);
+        break;
+    case X_SWITCH:
+        for (int i = 0; i < e->ncases; i++) {
+            for (int k = 0; k < e->cases[i].n; k++)
+                e->cases[i].vals[k] = shorten(c, e->cases[i].vals[k]);
+            e->cases[i].body = shorten(c, e->cases[i].body);
+        }
+        break;
+    case X_TRY:
+        for (int i = 0; i < e->ncases; i++)
+            e->catches[i].body = shorten(c, e->catches[i].body);
+        break;
+    case X_FUNC: {
+        TExpr *body = shorten(c, e->fn->body);
+        if (body && body->k == X_BLOCK && body->nargs) {
+            const TExpr *last = body->args[body->nargs - 1];
+            if (last->k == X_RETURN && !last->a)
+                body->nargs--;
+            if (body->nargs == 1 && body->args[0]->k == X_BLOCK)
+                body = body->args[0];
+        }
+        if (body && body->k != X_BLOCK) {
+            body = tx_block(c, one_part_cross(c, body), 1, body->t, body->pos);
+        }
+        e->fn->body = body;
+        break;
+    }
+    default:
+        break;
+    }
+    return e;
+}
+
+/* The loop around an expression, for a break that stands in a switch: where a break leaves the
+ * switch, as in C, it needs the name of the loop. */
+typedef struct Loop_cross {
+    TExpr *e;
+    int number;     /* counted in each function */
+    bool in_switch; /* on the way from the loop to here */
+} Loop_cross;
+
+static void label_loops(TExpr *e, Loop_cross *in, int *count) {
+    if (!e)
+        return;
+    if (e->k == X_FUNC) {
+        int own = 0;
+        label_loops(e->fn->body, NULL, &own);
+        return;
+    }
+    if (e->k == X_BREAK && in && in->in_switch)
+        e->ncases = in->e->ncases = in->number;
+    Loop_cross here = {e, 0, false};
+    if (e->k == X_WHILE) {
+        here.number = ++*count;
+        in = &here;
+    } else if (e->k == X_SWITCH && in) {
+        here = *in;
+        here.in_switch = true;
+        in = &here;
+    }
+    for (int i = 0, n = child_count(e); i < n; i++)
+        label_loops(iter_children(e, i), in, count);
+}
+
+/* What split_objects() leaves of declarations. */
+static void drop_empty(TExpr *e) {
+    if (!e)
+        return;
+    if (e->k == X_FUNC) {
+        drop_empty(e->fn->body);
+        return;
+    }
+    if (e->k == X_BLOCK) {
+        int n = 0;
+        for (int i = 0; i < e->nargs; i++) {
+            if (e->args[i]->k != X_NOP)
+                e->args[n++] = e->args[i];
+        }
+        e->nargs = n;
+    }
+    for (int i = 0, n = child_count(e); i < n; i++)
+        drop_empty(iter_children(e, i));
+}
+
+/* The lower, the tighter an operator binds. */
+static int binding(int op) {
+    if (op & OP_ASSIGN_OP)
+        return 10;
+    switch (op) {
+    case OP_MOD:
+        return 0;
+    case OP_MULT:
+    case OP_DIV:
+        return 1;
+    case OP_ADD:
+    case OP_SUB:
+        return 2;
+    case OP_SHL:
+    case OP_SHR:
+    case OP_USHR:
+        return 3;
+    case OP_AND:
+    case OP_OR:
+    case OP_XOR:
+        return 4;
+    case OP_EQ:
+    case OP_NEQ:
+    case OP_GT:
+    case OP_GTE:
+    case OP_LT:
+    case OP_LTE:
+        return 5;
+    case OP_INTERVAL:
+        return 7;
+    case OP_BOOL_AND:
+        return 8;
+    case OP_BOOL_OR:
+        return 9;
+    default:
+        return 10;
+    }
+}
+
+/* Does an operand of e need parentheses when it is written out? */
+static bool needs_parens(const TExpr *e, const TExpr *operand, bool left) {
+    while (operand && operand->k == X_CAST && !operand->flag)
+        operand = operand->a;
+    if (!operand || (operand->k != X_BINOP && operand->k != X_IF && operand->k != X_UNOP))
+        return false;
+    if (e->k != X_BINOP)
+        return true;
+    if (operand->k == X_UNOP)
+        return false;
+    const int outer = binding(e->op), inner = operand->k == X_IF ? 10 : binding(operand->op);
+    return left ? inner == 10 || inner > outer : outer != 10 && outer <= inner;
+}
+
+static TExpr *in_needed_parens(Compiler *c, TExpr *e, TExpr *operand, bool left) {
+    if (!needs_parens(e, operand, left) || (e->k == X_BINOP && is_made_string(c, e, operand)))
+        return operand;
+    TExpr *parens = tx(c, X_PAREN, operand->t, operand->pos);
+    parens->a = operand;
+    return parens;
+}
+
+static TExpr *without_parens(TExpr *e) {
+    while (e && e->k == X_PAREN && !e->annotation && !e->flag)
+        e = e->a;
+    return e;
+}
+
+/* The written parentheses go; those stay out that the operators around do not need, and what was
+ * inlined gets the ones it does need. */
+static TExpr *add_parens(Compiler *c, TExpr *e) {
+    if (!e)
+        return e;
+    e->a = without_parens(e->a);
+    e->b = without_parens(e->b);
+    e->c = without_parens(e->c);
+    for (int i = 0; i < e->nargs; i++)
+        e->args[i] = without_parens(e->args[i]);
+    if (e->k == X_BINOP) {
+        e->a = in_needed_parens(c, e, e->a, true);
+        e->b = in_needed_parens(c, e, e->b, false);
+    } else if (e->k == X_UNOP || e->k == X_CALL || e->k == X_FIELD || e->k == X_ARRAY) {
+        e->a = in_needed_parens(c, e, e->a, true);
+    }
+    if (e->k == X_FUNC)
+        add_parens(c, e->fn->body);
+    for (int i = 0, n = child_count(e); i < n; i++)
+        add_parens(c, iter_children(e, i));
+    return e;
+}
+
+/* Hands the tree of every field to step, which gives what takes its place. */
+static void change_trees(Compiler *c, TExpr *(*step)(Compiler *c, TExpr *e)) {
+    for (int i = 0; i < c->decls.n; i++) {
+        Decl *d = c->decls.v[i];
+        for (int k = 0; k <= d->fields.n + d->statics.n; k++) {
+            Field *f = k < d->fields.n                  ? d->fields.v[k]
+                       : k < d->fields.n + d->statics.n ? d->statics.v[k - d->fields.n]
+                                                        : d->ctor;
+            if (f && f->expr)
+                f->expr = step(c, f->expr);
+        }
+    }
+}
+
+/* The calls that waited for split.c and are still there. */
+static void expand_waiting(Compiler *c, TExpr *e) {
+    if (!e)
+        return;
+    if (e->k == X_FUNC) {
+        expand_waiting(c, e->fn->body);
+        return;
+    }
+    if (waits_for_split(c, e))
+        *e = *shorten(c, e);
+    for (int i = 0, n = child_count(e); i < n; i++)
+        expand_waiting(c, iter_children(e, i));
+}
+
+static TExpr *split_tree(Compiler *c, TExpr *e) {
+    split_objects(c, e);
+    expand_waiting(c, e);
+    drop_empty(e);
+    return add_parens(c, e);
+}
+
+static TExpr *name_tree(Compiler *c, TExpr *e) {
+    int loops = 0;
+    label_loops(e, NULL, &loops);
+    name_locals(c, e);
+    return e;
+}
+
+/* What onGenerate finds. */
+static void prepare_for_output(Compiler *c) {
+    if (c->entry)
+        note_meta(c, &c->entry->meta, ":keep", c->entry->pos);
+    c->may_split = true;
+    change_trees(c, shorten);
+    c->may_split = false;
+    change_trees(c, split_tree);
+    change_trees(c, name_tree);
+    c->output = true;
+}
+
+/* ---- what is left of the program ---- */
+
+/* The members and types that are used, found as Haxe finds them. */
+typedef struct Uses {
+    Compiler *c;
+    VEC(Field *) work; /* bodies still to be looked at */
+    VEC(Decl *) types;
+    VEC(Type *) stack; /* those use_type_of() is in */
+    bool all, none;    /* -dce full and -dce no */
+} Uses;
+
+/* Are the unused members of d removed? With -dce no they stay, but their marks are the same. */
+static bool is_reduced(const Uses *u, const Decl *d) {
+    if (d->flags & DF_EXTERN && (d->k == D_CLASS || d->k == D_INTERFACE))
+        return false;
+    return (u->all || d->flags & DF_STD || is_library_file(u->c, d->pos.f)) &&
+           !meta_find(d->meta, ":keep");
+}
+
+static bool is_method_or_value(const Field *f) {
+    return f->kind == F_METHOD || f->kind == F_CTOR || f->read == ACC_NORMAL || f->read == ACC_NO ||
+           f->read == ACC_INLINE || f->write == ACC_NORMAL || f->write == ACC_NO ||
+           meta_find(f->meta, ":isVar");
+}
+
+static void use_type(Uses *u, Decl *d) {
+    if (!d->elide || d->k == D_PARAM)
+        return;
+    d->elide = false;
+    VPUSH(CA(u->c), &u->types, d);
+}
+
+static void use_directly(Uses *u, Decl *d) {
+    d->direct = true;
+    use_type(u, d);
+}
+
+static void use_field(Uses *u, Field *f);
+
+static void use_ctors(Uses *u, const Decl *d) {
+    for (; d; d = d->super ? d->super->i.d : NULL)
+        use_field(u, d->ctor);
+}
+
+static void use_field(Uses *u, Field *f) {
+    if (!f || !f->elide)
+        return;
+    f->elide = false;
+    VPUSH(CA(u->c), &u->work, f);
+    if (f->owner && f->owner->k == D_ABSTRACT)
+        f->owner->impl_used = true;
+    if (f->owner && f->kind != F_CTOR && !(f->flags & FF_STATIC) && is_method_or_value(f))
+        use_ctors(u, f->owner);
+}
+
+/* The types a value of type t is made of. What a structure or typedef names is not looked at. */
+static void use_type_of(Uses *u, Type *t) {
+    Compiler *c = u->c;
+    t = t ? ty_follow(c, t) : NULL;
+    if (!t || (t->k != TY_INST && t->k != TY_FUN))
+        return;
+    for (int i = 0; i < u->stack.n; i++) {
+        if (u->stack.v[i] == t || ty_eq(c, u->stack.v[i], t, EQ_STRICT))
+            return;
+    }
+    VPUSH(CA(c), &u->stack, t);
+    if (t->k == TY_FUN) {
+        for (int i = 0; i < t->fn.n; i++)
+            use_type_of(u, t->fn.a[i].t);
+        use_type_of(u, t->fn.ret);
+    } else {
+        Decl *d = t->i.d;
+        Type *chosen = d->flags & DF_MULTITYPE ? multi_type(c, t, NULL) : NULL;
+        if (chosen) {
+            use_type_of(u, chosen);
+        } else {
+            use_type(u, d);
+            for (int i = 0; i < d->params.n; i++)
+                use_type_of(u, t->i.p[i]);
+            if (d->k == D_ABSTRACT && !(d->flags & DF_CORE) && d->under)
+                use_type_of(u, ty_apply(c, &d->params, t->i.p, d->under));
+        }
+    }
+    u->stack.n--;
+}
+
+/* A value that becomes text needs the toString() of its class. */
+static void use_to_string(Uses *u, Type *t) {
+    t = ty_follow(u->c, t);
+    if (t->k == TY_INST && t->i.d->k == D_ABSTRACT && !(t->i.d->flags & DF_CORE))
+        t = ty_under(u->c, t);
+    if (t->k == TY_INST && (t->i.d->k == D_CLASS || t->i.d->k == D_INTERFACE))
+        use_field(u, class_field(u->c, t, ATOM(u->c, "toString"), NULL));
+}
+
+static void use_expr(Uses *u, TExpr *e) {
+    if (!e)
+        return;
+    use_type_of(u, e->t);
+    switch (e->k) {
+    case X_FUNC:
+        for (int i = 0; i < e->fn->nargs; i++) {
+            use_type_of(u, e->fn->args[i].v->type);
+            use_expr(u, e->fn->args[i].def);
+        }
+        use_expr(u, e->fn->body);
+        return;
+    case X_FIELD:
+        if (!e->fld || !e->fld->owner)
+            break;
+        use_type(u, e->fld->owner);
+        use_field(u, e->fld);
+        if (e->fld->flags & FF_STATIC || e->fld->owner->k == D_ABSTRACT)
+            e->fld->owner->direct = true;
+        break;
+    case X_NEW:
+        use_directly(u, e->owner);
+        if (e->fld && e->fld->owner == e->owner)
+            use_field(u, e->fld);
+        use_ctors(u, e->owner);
+        break;
+    case X_CALL: {
+        const Field *f = e->a->k == X_FIELD ? e->a->fld : NULL;
+        if (f && f->owner && f->name == ATOM(u->c, "string") &&
+            f->owner->path == ATOM(u->c, "Std") && e->nargs)
+            use_to_string(u, e->args[0]->t);
+        if (e->a->k == X_SUPER && ty_follow(u->c, e->a->t)->k == TY_INST)
+            use_ctors(u, ty_follow(u->c, e->a->t)->i.d);
+        break;
+    }
+    case X_BINOP:
+        if (is_made_string(u->c, e, e->a))
+            use_to_string(u, e->a->t);
+        if (is_made_string(u->c, e, e->b))
+            use_to_string(u, e->b->t);
+        break;
+    case X_TYPE:
+    case X_ISTYPE:
+        use_directly(u, e->d);
+        break;
+    case X_CAST:
+        if (e->flag && e->d)
+            use_directly(u, e->d);
+        break;
+    case X_VAR:
+        use_type_of(u, e->v->type);
+        break;
+    case X_TRY:
+        for (int i = 0; i < e->ncases; i++) {
+            use_type_of(u, e->catches[i].v->type);
+            const Type *t = ty_follow(u->c, e->catches[i].v->type);
+            if (t->k == TY_INST)
+                use_directly(u, t->i.d);
+        }
+        break;
+    default:
+        break;
+    }
+    for (int i = 0; i < child_count(e); i++)
+        use_expr(u, iter_children(e, i));
+}
+
+/* A method that a parent or interface of the class declares and that is used there. */
+static bool is_used_above(const Uses *u, const Decl *d, Atom *name) {
+    if (d->super) {
+        const Field *f = decl_member(u->c, d->super->i.d, name);
+        if ((f && !f->elide) || is_used_above(u, d->super->i.d, name))
+            return true;
+    }
+    for (int i = 0; i < d->impl.n; i++) {
+        const Decl *iface = d->impl.v[i]->i.d;
+        const Field *f = decl_member(u->c, d->impl.v[i]->i.d, name);
+        if ((f && !f->elide) || is_used_above(u, iface, name))
+            return true;
+    }
+    return false;
+}
+
+/* Extern code may call what a class puts in place of a method or constructor of its extern parent.
+ */
+static bool stands_for_extern(Compiler *c, const Decl *d, const Field *f) {
+    if (d->flags & DF_EXTERN || f->flags & FF_STATIC)
+        return false;
+    const bool is_ctor = f == d->ctor;
+    for (int i = 0; i < d->impl.n; i++) {
+        Decl *iface = d->impl.v[i]->i.d;
+        if (iface->flags & DF_EXTERN && decl_member(c, iface, f->name))
+            return true;
+    }
+    while (d->super) {
+        Decl *up = d->super->i.d;
+        if (!(is_ctor ? up->ctor && up->ctor->owner == up : decl_member(c, up, f->name) != NULL))
+            return false;
+        d = up;
+        if (d->flags & DF_EXTERN)
+            return true;
+    }
+    return false;
+}
+
+static void find_uses(Uses *u) {
+    Compiler *c = u->c;
+    for (int i = 0; i < c->decls.n; i++) {
+        Decl *d = c->decls.v[i];
+        d->elide = true;
+        for (int k = 0; k < d->fields.n + d->statics.n; k++)
+            (k < d->fields.n ? d->fields.v[k] : d->statics.v[k - d->fields.n])->elide = true;
+        if (d->ctor)
+            d->ctor->elide = true;
+        if (d->init)
+            d->init->elide = true;
+    }
+    for (int i = 0; i < c->decls.n; i++) {
+        Decl *d = c->decls.v[i];
+        const bool whole = !is_reduced(u, d) && (!(d->flags & DF_EXTERN) || d->k == D_INTERFACE);
+        if (whole && d->k == D_ENUM)
+            use_type(u, d);
+        for (int k = 0; k < d->fields.n + d->statics.n; k++) {
+            Field *f = k < d->fields.n ? d->fields.v[k] : d->statics.v[k - d->fields.n];
+            if (whole || meta_find(f->meta, ":keep") || stands_for_extern(c, d, f))
+                use_field(u, f);
+        }
+        if (d->ctor &&
+            (whole || meta_find(d->ctor->meta, ":keep") || stands_for_extern(c, d, d->ctor)))
+            use_field(u, d->ctor);
+        if (whole)
+            use_field(u, d->init);
+    }
+
+    int done = 0;
+    do {
+        while (done < u->work.n) {
+            const Field *f = u->work.v[done++];
+            if (f->owner && f->owner->k != D_ABSTRACT && is_method_or_value(f))
+                use_type(u, f->owner);
+            use_type_of(u, f->type);
+            if (!f->owner || !(f->owner->flags & DF_EXTERN))
+                use_expr(u, f->expr);
+        }
+        for (int i = 0; i < u->types.n; i++) {
+            Decl *d = u->types.v[i];
+            if (d->super)
+                use_type_of(u, d->super);
+            if (d->super && d->super->i.d->flags & DF_EXTERN)
+                use_directly(u, d->super->i.d);
+            for (int k = 0; k < d->impl.n; k++) {
+                if (d->impl.v[k]->i.d->flags & DF_EXTERN)
+                    use_directly(u, d->impl.v[k]->i.d);
+            }
+            for (int k = 0; k < d->fields.n; k++) {
+                Field *f = d->fields.v[k];
+                if (f->elide && (f->structural || is_used_above(u, d, f->name)))
+                    use_field(u, f);
+            }
+        }
+    } while (done < u->work.n);
+}
+
+/* Inlined everywhere, or only the pattern for others. */
+static bool leaves_nothing(const Field *f) {
+    if (f->kind == F_CTOR || meta_find(f->meta, ":keep"))
+        return false;
+    const bool is_inline = f->kind == F_METHOD
+                               ? f->meth == M_INLINE
+                               : f->read == ACC_INLINE && !(f->flags & FF_ENUM_VALUE);
+    return f->flags & FF_GENERIC || (f->ast && f->ast->flags & AC_EXTERN) ||
+           (is_inline && f->owner && f->owner->k == D_ABSTRACT && f->owner->flags & DF_EXTERN &&
+            !meta_find(f->meta, ":runtime"));
+}
+
+static bool is_left(const Uses *u, const Field *f) {
+    return (u->none || !f->elide || !is_reduced(u, f->owner)) && !leaves_nothing(f);
+}
+
+static void drop_unused(const Uses *u, Decl *d) {
+    if (d->k == D_ENUM)
+        return;
+    int n = 0;
+    for (int i = 0; i < d->fields.n; i++) {
+        if (is_left(u, d->fields.v[i]))
+            d->fields.v[n++] = d->fields.v[i];
+    }
+    d->fields.n = n;
+    n = 0;
+    for (int i = 0; i < d->statics.n; i++) {
+        if (is_left(u, d->statics.v[i]))
+            d->statics.v[n++] = d->statics.v[i];
+    }
+    d->statics.n = n;
+    if (d->ctor && !is_left(u, d->ctor))
+        d->ctor = NULL;
+}
+
+/* Puts metadata of the compiler in front of what was written. */
+static Meta *note_meta(Compiler *c, Meta **list, const char *name, Pos p) {
+    Meta *note = ANEW(CA(c), Meta);
+    note->name = ATOM(c, name);
+    note->pos = p;
+    note->next = *list;
+    *list = note;
+    return note;
+}
+
+/* The name given with @:native. What it replaces is noted as @:realPath. NULL without one. */
+static Atom *take_native_name(Compiler *c, Meta **list, Atom *real) {
+    const Meta *native = meta_find(*list, ":native");
+    if (!native || native->params.n != 1 || native->params.v[0]->k != E_STRING)
+        return NULL;
+    Expr *path = mk_expr(c->k, E_STRING, native->pos);
+    path->name = real;
+    Meta *note = note_meta(c, list, ":realPath", native->pos);
+    VPUSH(CA(c), &note->params, path);
+    return native->params.v[0]->name;
+}
+
+/* The name of an abstract itself stays, the class with its functions gets the one that is given. */
+static void rename_impl(Compiler *c, Decl *d) {
+    const char *path = impl_class_path(c, d);
+    d->impl_path = take_native_name(c, ensure_impl_meta(c, d), ATOM(c, path));
+}
+
+static void take_native_names(Compiler *c, Decl *d) {
+    for (int k = 0; k < d->fields.n + d->statics.n; k++) {
+        Field *f = k < d->fields.n ? d->fields.v[k] : d->statics.v[k - d->fields.n];
+        Atom *name = take_native_name(c, &f->meta, f->name);
+        if (name)
+            f->name = name;
+    }
+    if (d->k == D_ABSTRACT) {
+        rename_impl(c, d);
+        return;
+    }
+    Atom *path = take_native_name(c, &d->meta, d->path);
+    if (path) {
+        d->path = path;
+        split_path(c, path, &d->pack, &d->name);
+    }
+}
+
+/* The values of the variables of an object, as assignments that open its constructor. */
+static void move_values_to_ctor(Compiler *c, Decl *d) {
+    if (d->k != D_CLASS || !d->ctor || d->ctor->owner != d || !d->ctor->expr ||
+        d->ctor->expr->k != X_FUNC)
+        return;
+    TFunc *fn = d->ctor->expr->fn;
+    int n = 0;
+    const bool is_block = fn->body->k == X_BLOCK;
+    const int nbody = is_block ? fn->body->nargs : 1;
+    TExpr **all = arena_alloc(CA(c), sizeof *all * (size_t)(d->fields.n + nbody + 1));
+    for (int i = d->fields.n - 1; i >= 0; i--) {
+        Field *f = d->fields.v[i];
+        if (f->kind == F_METHOD || !f->expr)
+            continue;
+        TExpr *place = tx(c, X_FIELD, f->type, f->pos);
+        place->a = tx(c, X_THIS, d->self, f->pos);
+        place->fld = f;
+        all[n++] = tx_binop(c, OP_ASSIGN, place, f->expr, f->type, f->pos);
+        f->expr = NULL;
+    }
+    if (!n)
+        return;
+    for (int i = 0; i < nbody; i++)
+        all[n++] = is_block ? fn->body->args[i] : fn->body;
+    fn->body = tx_block(c, all, n, fn->body->t, fn->body->pos);
+}
+
+/* The class with the functions of an abstract is marked on its own. */
+static void note_impl_use(const Uses *u, Decl *d) {
+    Meta **list = ensure_impl_meta(u->c, d);
+    if (d->impl_used)
+        note_meta(u->c, list, ":used", d->pos);
+    if (d->direct)
+        note_meta(u->c, list, ":directlyUsed", d->pos);
+}
+
+static void note_uses(const Uses *u, Decl *d) {
+    Compiler *c = u->c;
+    const bool is_impl = d->k == D_ABSTRACT;
+    if (is_impl)
+        note_impl_use(u, d);
+    if (!d->elide)
+        note_meta(c, &d->meta, ":used", d->pos);
+    if (d->direct && !is_impl)
+        note_meta(c, &d->meta, ":directlyUsed", d->pos);
+    if (d->k != D_ENUM && !(d->flags & DF_EXTERN) && is_reduced(u, d) && !u->none)
+        note_meta(c, is_impl ? ensure_impl_meta(c, d) : &d->meta, ":keep", d->pos);
+}
+
+/* What onAfterGenerate finds. */
+static void finish_for_output(Compiler *c) {
+    for (int i = 0; i < c->decls.n; i++) {
+        if (!(c->decls.v[i]->flags & DF_EXTERN))
+            add_implied_ctor(c, c->decls.v[i]);
+    }
+    const Atom *dce = define_get(c->defs, ATOM(c, "dce"));
+    Uses u = {.c = c, .all = dce && !strcmp(dce->s, "full"), .none = dce && !strcmp(dce->s, "no")};
+    find_uses(&u);
+
+    int n = 0;
+    for (int i = 0; i < c->decls.n; i++) {
+        Decl *d = c->decls.v[i];
+        if (d->k == D_PARAM || d->k == D_TYPEDEF) {
+            c->decls.v[n++] = d;
+            continue;
+        }
+        const bool stays = (d->k != D_CLASS && d->k != D_INTERFACE && d->k != D_ENUM) ||
+                           !d->elide || d->flags & DF_EXTERN || u.none || !is_reduced(&u, d);
+        /* also of a type that goes, as macros may have it from onAfterTyping; the marks come after
+         * it, because they change the answer of is_reduced() */
+        drop_unused(&u, d);
+        d->impl_gone = !d->impl_used && !u.none && is_reduced(&u, d);
+        note_uses(&u, d);
+        if (!stays)
+            continue;
+        c->decls.v[n++] = d;
+        if (!(d->flags & DF_EXTERN))
+            move_values_to_ctor(c, d);
+        if (!(d->flags & DF_STD))
+            take_native_names(c, d);
+    }
+    c->decls.n = n;
+}
+
+/* ======== split.c ======== */
+/* Objects that stay in one function, as Haxe hands them to a generator: when nothing but the fields
+ * of a new object is ever used, there is a local variable for each field and no object. This is so
+ * for classes with an inline constructor, structures and arrays with constant indexes. */
+
+/* A field of the object and the variable that takes its place. */
+typedef struct Part {
+    Atom *name;
+    Type *type;
+    Var *v;
+} Part;
+
+/* A call of an inline method on the object, and what stands for it. */
+typedef struct Expanded {
+    TExpr *call, *body;
+} Expanded;
+
+typedef struct Split {
+    Compiler *c;
+    TExpr *made;        /* X_NEW, X_OBJECT or X_ARRAYDECL */
+    TExpr *root;        /* the function around it */
+    VEC(Var *) holders; /* the variable, and others that are only another name for it */
+    VEC(Part *) parts;
+    VEC(Expanded) calls;
+    int depth;
+} Split;
+
+enum { MAX_EXPANSIONS = 20 };
+
+static TExpr *without_casts(TExpr *e) {
+    while (e && ((e->k == X_CAST && !e->flag) || e->k == X_PAREN))
+        e = e->a;
+    return e;
+}
+
+static bool is_holder(const Split *s, const TExpr *e) {
+    if (!e || e->k != X_LOCAL)
+        return false;
+    for (int i = 0; i < s->holders.n; i++) {
+        if (s->holders.v[i] == e->v)
+            return true;
+    }
+    return false;
+}
+
+static Part *find_part(const Split *s, const Atom *name) {
+    for (int i = 0; i < s->parts.n; i++) {
+        if (s->parts.v[i]->name == name)
+            return s->parts.v[i];
+    }
+    return NULL;
+}
+
+static void add_part_split(Split *s, Atom *name, Type *type) {
+    Part *part = ANEW(CA(s->c), Part);
+    part->name = name;
+    part->type = type;
+    VPUSH(CA(s->c), &s->parts, part);
+}
+
+/* The class and its parents all need an inline constructor of their own. */
+static bool has_inline_ctors(Compiler *c, const Decl *d) {
+    for (; d; d = d->super ? d->super->i.d : NULL) {
+        const Field *f = d->ctor;
+        if (d->k != D_CLASS || d->flags & (DF_EXTERN | DF_GENERIC) || !f || f->owner != d ||
+            f->meth != M_INLINE || f->flags & FF_OVERLOAD || !f->expr || f->expr->k != X_FUNC)
+            return false;
+    }
+    return c != NULL;
+}
+
+/* A call that is left for split.c, as the object it belongs to may be taken apart. */
+static bool waits_for_split(Compiler *c, const TExpr *call) {
+    if (call->k != X_CALL || call->a->k != X_FIELD || !call->a->fld || call->a->flag == FA_STATIC)
+        return false;
+    const TExpr *object = without_casts(call->a->a);
+    if (!object || object->k != X_LOCAL || object->v->is_arg)
+        return false;
+    const Type *t = ty_follow(c, object->v->type);
+    return t->k == TY_INST && has_inline_ctors(c, t->i.d);
+}
+
+/* Is e a new object that may be split? Fills in its fields. */
+static bool find_parts(Split *s, TExpr *e) {
+    Compiler *c = s->c;
+    s->made = e;
+    if (!e)
+        return false;
+    if (e->k == X_OBJECT) {
+        for (int i = 0; i < e->nargs; i++)
+            add_part_split(s, e->names[i], e->args[i]->t);
+        return e->nargs > 0;
+    }
+    if (e->k == X_ARRAYDECL) {
+        for (int i = 0; i < e->nargs; i++)
+            add_part_split(s, ATOM(c, hx_sprintf(c->k, "%d", i)), e->args[i]->t);
+        return e->nargs > 0;
+    }
+    if (e->k != X_NEW || !has_inline_ctors(c, e->owner))
+        return false;
+    Type *t = ty_follow(c, e->t);
+    if (t->k != TY_INST || t->i.d != e->owner)
+        return false;
+    for (Decl *d = e->owner; d; d = d->super ? d->super->i.d : NULL) {
+        for (int i = 0; i < d->fields.n; i++) {
+            Field *f = d->fields.v[i];
+            if (f->kind != F_METHOD && !find_part(s, f->name))
+                add_part_split(s, f->name, field_type_in(c, f, t));
+        }
+    }
+    return true;
+}
+
+static Atom *field_name(const TExpr *e) {
+    return e->fld ? e->fld->name : e->s;
+}
+
+static bool only_parts_used(Split *s, TExpr *e);
+
+/* A call o.f(...) of an inline method of the class, also when o is seen as a structure. */
+static bool expand_method(Split *s, TExpr *call) {
+    Compiler *c = s->c;
+    const TExpr *callee = call->a;
+    for (int i = 0; i < s->calls.n; i++) {
+        if (s->calls.v[i].call == call)
+            return true;
+    }
+    if (s->made->k != X_NEW || s->depth >= MAX_EXPANSIONS)
+        return false;
+    Type *owner;
+    Field *f = class_field(c, ty_follow(c, s->made->t), field_name(callee), &owner);
+    if (!f || f->kind != F_METHOD || f->meth != M_INLINE)
+        return false;
+    TExpr *self = tx(c, X_LOCAL, s->made->t, callee->pos);
+    self->v = s->holders.v[0];
+    TExpr *member = ANEW(CA(c), TExpr);
+    *member = *callee;
+    member->a = self;
+    member->fld = f;
+    member->owner = f->owner;
+    member->flag = FA_INST;
+    TExpr *direct = ANEW(CA(c), TExpr);
+    *direct = *call;
+    direct->a = member;
+    const bool before = c->splitting;
+    c->splitting = true;
+    TExpr *body = inlined_call(c, direct);
+    c->splitting = before;
+    if (!body)
+        return false;
+    s->depth++;
+    body = shorten_tree(c, body);
+    const bool ok = only_parts_used(s, body);
+    s->depth--;
+    const Expanded done = {call, body};
+    VPUSH(CA(c), &s->calls, done);
+    return ok;
+}
+
+/* False when e uses the object in another way than through its fields. */
+static bool only_parts_used(Split *s, TExpr *e) {
+    if (!e)
+        return true;
+    if (is_holder(s, e))
+        return false;
+    if (e->k == X_FUNC)
+        return only_parts_used(s, e->fn->body);
+    if (e->k == X_CALL && e->a->k == X_FIELD && is_holder(s, without_casts(e->a->a)) &&
+        !find_part(s, field_name(e->a))) {
+        for (int i = 0; i < e->nargs; i++) {
+            if (!only_parts_used(s, e->args[i]))
+                return false;
+        }
+        return expand_method(s, e);
+    }
+    if (e->k == X_FIELD && is_holder(s, without_casts(e->a)))
+        return find_part(s, field_name(e)) ||
+               (s->made->k == X_ARRAYDECL && !strcmp(field_name(e)->s, "length"));
+    if (e->k == X_ARRAY && is_holder(s, without_casts(e->a)))
+        return s->made->k == X_ARRAYDECL && e->b->k == X_INT && e->b->i >= 0 &&
+               e->b->i < s->made->nargs;
+    if (e->k == X_VAR && is_holder(s, without_casts(e->a)))
+        return is_holder(s, &(TExpr){.k = X_LOCAL, .v = e->v});
+    for (int i = 0, n = child_count(e); i < n; i++) {
+        if (!only_parts_used(s, iter_children(e, i)))
+            return false;
+    }
+    return true;
+}
+
+/* How often v gets a value after its declaration. */
+static int count_writes(const Var *v, TExpr *e) {
+    if (!e)
+        return 0;
+    if (e->k == X_FUNC)
+        return count_writes(v, e->fn->body);
+    int n = 0;
+    if ((e->k == X_BINOP && (e->op == OP_ASSIGN || e->op & OP_ASSIGN_OP)) ||
+        (e->k == X_UNOP && (e->op == OP_INCR || e->op == OP_DECR)))
+        n = e->a->k == X_LOCAL && e->a->v == v;
+    for (int i = 0, count = child_count(e); i < count; i++)
+        n += count_writes(v, iter_children(e, i));
+    return n;
+}
+
+/* var b = a; is only another name when neither changes. */
+static void find_aliases(Split *s, TExpr *e) {
+    if (!e)
+        return;
+    if (e->k == X_FUNC) {
+        find_aliases(s, e->fn->body);
+        return;
+    }
+    if (e->k == X_VAR && is_holder(s, without_casts(e->a)) && !count_writes(e->v, s->root))
+        VPUSH(CA(s->c), &s->holders, e->v);
+    for (int i = 0, n = child_count(e); i < n; i++)
+        find_aliases(s, iter_children(e, i));
+}
+
+static TExpr *part_local(Split *s, Part *part, Type *t, Pos p) {
+    TExpr *e = tx(s->c, X_LOCAL, t, p);
+    e->v = part->v;
+    return e;
+}
+
+static TExpr *nothing(Compiler *c, Pos p) {
+    return tx(c, X_NOP, c->t_void, p);
+}
+
+/* Puts the variables where the fields were. */
+static void use_parts(Split *s, TExpr *e) {
+    if (!e)
+        return;
+    if (e->k == X_FUNC) {
+        use_parts(s, e->fn->body);
+        return;
+    }
+    if (e->k == X_CALL) {
+        for (int i = 0; i < s->calls.n; i++) {
+            if (s->calls.v[i].call == e) {
+                s->calls.v[i].call = NULL; /* the body can be a call as well */
+                *e = *s->calls.v[i].body;
+                use_parts(s, e);
+                return;
+            }
+        }
+    }
+    if (e->k == X_VAR && e->a && is_holder(s, &(TExpr){.k = X_LOCAL, .v = e->v})) {
+        *e = *nothing(s->c, e->pos);
+        return;
+    }
+    if (e->k == X_FIELD && is_holder(s, without_casts(e->a))) {
+        Part *part = find_part(s, field_name(e));
+        if (part)
+            *e = *part_local(s, part, e->t, e->pos);
+        else
+            *e = *tx_int(s->c, s->made->nargs, e->pos);
+        return;
+    }
+    if (e->k == X_ARRAY && is_holder(s, without_casts(e->a))) {
+        *e = *part_local(s, s->parts.v[e->b->i], e->t, e->pos);
+        return;
+    }
+    for (int i = 0, n = child_count(e); i < n; i++)
+        use_parts(s, iter_children(e, i));
+}
+
+typedef VEC(TExpr *) Parts_split;
+
+/* The parts of a block one by one. */
+static void add_flat(Compiler *c, Parts_split *out, TExpr *e) {
+    if (e->k == X_BLOCK) {
+        for (int i = 0; i < e->nargs; i++)
+            add_flat(c, out, e->args[i]);
+    } else if (e->k != X_NOP) {
+        VPUSH(CA(c), out, e);
+    }
+}
+
+/* What gives the fields their first values, as uses of the first holder. NULL when the constructor
+ * is not to be expanded. */
+static TExpr *filled_parts(Split *s) {
+    Compiler *c = s->c;
+    TExpr *made = s->made;
+    TExpr *self = tx(c, X_LOCAL, made->t, made->pos);
+    self->v = s->holders.v[0];
+    if (made->k == X_NEW)
+        return inlined_ctor(c, made, self);
+    TExpr **out = arena_alloc(CA(c), sizeof *out * (size_t)(made->nargs + 1));
+    for (int i = 0; i < made->nargs; i++) {
+        TExpr *place = tx(c, X_FIELD, made->args[i]->t, made->args[i]->pos);
+        place->a = self;
+        place->s = s->parts.v[i]->name;
+        out[i] = tx_binop(c, OP_ASSIGN, place, made->args[i], place->t, place->pos);
+    }
+    return tx_block(c, out, made->nargs, c->t_void, made->pos);
+}
+
+/* Is there a value for each field that is read? */
+static bool is_part_in(Split *s, const Part *part, TExpr *e, bool written) {
+    if (!e)
+        return false;
+    if (e->k == X_FUNC)
+        return is_part_in(s, part, e->fn->body, written);
+    if (written && e->k == X_BINOP && e->op == OP_ASSIGN)
+        e = e->a;
+    else if (written && e->k != X_BLOCK)
+        return false;
+    if (e->k == X_FIELD && is_holder(s, without_casts(e->a)) && field_name(e) == part->name)
+        return true;
+    for (int i = 0, n = child_count(e); i < n; i++) {
+        if (is_part_in(s, part, iter_children(e, i), written))
+            return true;
+    }
+    return false;
+}
+
+static bool drop_unused_parts(Split *s, TExpr *filled) {
+    int n = 0;
+    for (int i = 0; i < s->parts.n; i++) {
+        Part *part = s->parts.v[i];
+        if (is_part_in(s, part, filled, true)) {
+            s->parts.v[n++] = part;
+            continue;
+        }
+        bool used = is_part_in(s, part, filled, false) || is_part_in(s, part, s->root, false);
+        for (int k = 0; k < s->calls.n; k++)
+            used = used || is_part_in(s, part, s->calls.v[k].body, false);
+        if (used)
+            return false;
+    }
+    s->parts.n = n;
+    return true;
+}
+
+/* The declarations, the last name first. */
+static void declare_parts(Split *s, Parts_split *out, Atom *base, Pos p) {
+    Compiler *c = s->c;
+    const char *prefix = base->s[0] == '`' ? "_g" : base->s;
+    VEC(Part *) sorted = {0};
+    for (int i = 0; i < s->parts.n; i++) {
+        Part *part = s->parts.v[i];
+        VPUSH(CA(c), &sorted, part);
+        int k = sorted.n - 1;
+        for (; k > 0 && strcmp(sorted.v[k - 1]->name->s, part->name->s) < 0; k--)
+            sorted.v[k] = sorted.v[k - 1];
+        sorted.v[k] = part;
+    }
+    for (int i = 0; i < sorted.n; i++) {
+        Part *part = sorted.v[i];
+        part->v =
+            new_var(c, ATOM(c, hx_sprintf(c->k, "%s_%s", prefix, part->name->s)), part->type, p);
+        part->v->mutated = part->v->is_part = true;
+        TExpr *decl = tx(c, X_VAR, c->t_void, p);
+        decl->v = part->v;
+        VPUSH(CA(c), out, decl);
+    }
+}
+
+/* The last value of a block, whose other parts go to out. */
+static TExpr *last_value(Compiler *c, TExpr *e, Parts_split *out) {
+    e = without_casts(e);
+    while (e && e->k == X_BLOCK && e->nargs) {
+        for (int i = 0; i < e->nargs - 1; i++)
+            VPUSH(CA(c), out, e->args[i]);
+        e = without_casts(e->args[e->nargs - 1]);
+    }
+    return e;
+}
+
+typedef struct Place_split {
+    TExpr *block;
+    int at;
+} Place_split;
+
+/* The only assignment to v, when it stands behind the declaration and always runs. */
+static bool find_assignment(const Var *v, TExpr *block, int from, Place_split *found) {
+    for (int i = from; i < block->nargs; i++) {
+        TExpr *e = block->args[i];
+        if (e->k == X_BINOP && e->op == OP_ASSIGN && e->a->k == X_LOCAL && e->a->v == v) {
+            *found = (Place_split){block, i};
+            return true;
+        }
+        if (e->k == X_BLOCK && find_assignment(v, e, 0, found))
+            return true;
+    }
+    return false;
+}
+
+static void insert_at_split(Compiler *c, TExpr *block, int at, const Parts_split *parts) {
+    TExpr **all = arena_alloc(CA(c), sizeof *all * (size_t)(block->nargs + parts->n + 1));
+    memcpy(all, block->args, sizeof *all * (size_t)at);
+    memcpy(all + at, parts->v, sizeof *all * (size_t)parts->n);
+    memcpy(all + at + parts->n, block->args + at, sizeof *all * (size_t)(block->nargs - at));
+    block->args = all;
+    block->nargs += parts->n;
+}
+
+static void replace_at(Compiler *c, TExpr *block, int at, const Parts_split *with) {
+    TExpr **all = arena_alloc(CA(c), sizeof *all * (size_t)(block->nargs + with->n + 1));
+    int n = 0;
+    for (int i = 0; i < at; i++)
+        all[n++] = block->args[i];
+    for (int i = 0; i < with->n; i++)
+        all[n++] = with->v[i];
+    for (int i = at + 1; i < block->nargs; i++)
+        all[n++] = block->args[i];
+    block->args = all;
+    block->nargs = n;
+}
+
+/* Splits the object that the declaration block->args[at] or the only assignment to it makes. The
+ * new declarations go to block->args[front]. */
+static bool split_at(Compiler *c, TExpr *root, TExpr *block, int at, int front) {
+    TExpr *decl = block->args[at];
+    if (decl->k != X_VAR || decl->v->stat || decl->v->is_fun || decl->v->is_inline)
+        return false;
+    Place_split place = {0};
+    TExpr *assignment = !decl->a && find_assignment(decl->v, block, at + 1, &place)
+                            ? place.block->args[place.at]
+                            : NULL;
+    TExpr *init = decl->a ? decl->a : assignment ? assignment->b : NULL;
+    Parts_split before = {0};
+    Split s = {.c = c, .root = root};
+    if (!init || !find_parts(&s, last_value(c, init, &before)))
+        return false;
+    if (count_writes(decl->v, root) != (assignment != NULL))
+        return false;
+    VPUSH(CA(c), &s.holders, decl->v);
+    for (int n = 0; n != s.holders.n;) { /* another name can have one itself */
+        n = s.holders.n;
+        s.holders.n = 1;
+        find_aliases(&s, root);
+    }
+
+    TExpr *filled = filled_parts(&s);
+    if (!filled)
+        return false;
+    filled = shorten_tree(c, filled);
+    /* the declaration itself is no use of the object, nor is the assignment */
+    TExpr *kept_decl = decl->a, kept;
+    decl->a = NULL;
+    if (assignment) {
+        kept = *assignment;
+        *assignment = *nothing(c, kept.pos);
+    }
+    const bool ok =
+        only_parts_used(&s, root) && only_parts_used(&s, filled) && drop_unused_parts(&s, filled);
+    if (!ok) {
+        decl->a = kept_decl;
+        if (assignment)
+            *assignment = kept;
+        return false;
+    }
+    Parts_split out = {0}, values = {0};
+    declare_parts(&s, &out, s.holders.v[s.holders.n - 1]->name, decl->pos);
+    use_parts(&s, root);
+    use_parts(&s, filled);
+    for (int i = 0; i < before.n; i++)
+        add_flat(c, &values, before.v[i]);
+    add_flat(c, &values, filled);
+    if (assignment) {
+        replace_at(c, place.block, place.at, &values);
+        values.n = 0;
+    }
+    replace_at(c, block, at, &values);
+    insert_at_split(c, block, front, &out);
+    return true;
+}
+
+/* A field read directly from a new object: the object gets a variable, and goes with it. */
+static void split_value(Compiler *c, TExpr *e) {
+    if (e->k != X_FIELD && e->k != X_ARRAY)
+        return;
+    TExpr *made = without_casts(e->a);
+    if (!made || (made->k != X_NEW && made->k != X_OBJECT && made->k != X_ARRAYDECL))
+        return;
+    const char *name = made->k == X_NEW      ? hx_sprintf(c->k, "inl%s", made->owner->name->s)
+                       : made->k == X_OBJECT ? "inlobj"
+                                             : "inlarr";
+    Var *v = new_var(c, ATOM(c, name), made->t, made->pos);
+    TExpr **parts = arena_alloc(CA(c), sizeof *parts * 2);
+    parts[0] = tx(c, X_VAR, c->t_void, made->pos);
+    parts[0]->v = v;
+    parts[0]->a = made;
+    parts[1] = ANEW(CA(c), TExpr);
+    *parts[1] = *e;
+    parts[1]->a = tx(c, X_LOCAL, made->t, made->pos);
+    parts[1]->a->v = v;
+    TExpr *block = tx_block(c, parts, 2, e->t, e->pos);
+    if (split_at(c, block, block, 0, 0))
+        *e = *block;
+}
+
+/* var a = {var b; ...; b}: with the parts of the inner block in front, b may be split. */
+static bool split_inner(Compiler *c, TExpr *root, TExpr *block, int at) {
+    TExpr *decl = block->args[at];
+    Parts_split parts = {0};
+    if (decl->k != X_VAR || !decl->a || decl->a->k != X_BLOCK)
+        return false;
+    TExpr *value = last_value(c, decl->a, &parts);
+    int inner = -1;
+    for (int i = 0; i < parts.n; i++) {
+        if (value->k == X_LOCAL && parts.v[i]->k == X_VAR && parts.v[i]->v == value->v)
+            inner = i;
+    }
+    if (inner < 0)
+        return false;
+    const TExpr before = *block, whole = *decl;
+    decl->a = value;
+    VPUSH(CA(c), &parts, decl);
+    replace_at(c, block, at, &parts);
+    if (split_at(c, root, block, at + inner, at))
+        return true;
+    *block = before;
+    *decl = whole;
+    return false;
+}
+
+static void split_in(Compiler *c, TExpr *root, TExpr *e) {
+    if (!e)
+        return;
+    if (e->k == X_FUNC) {
+        split_in(c, root, e->fn->body);
+        return;
+    }
+    split_value(c, e);
+    if (e->k == X_BLOCK) {
+        for (int i = 0; i < e->nargs;) {
+            if (!split_at(c, root, e, i, i) && !split_inner(c, root, e, i))
+                i++;
+        }
+    }
+    for (int i = 0, n = child_count(e); i < n; i++)
+        split_in(c, root, iter_children(e, i));
+}
+
+static void split_objects(Compiler *c, TExpr *fn) {
+    if (fn->k == X_FUNC)
+        split_in(c, fn, fn);
+}
 
 /* ======== verify.c ======== */
 /* Bytecode verifier. Every operand of every instruction is checked before a program may run, so
@@ -57153,7 +59770,7 @@ FN(a_splice) {
     return true;
 }
 
-static void insert_at(VM *vm, Arr *r, int at, Value v) {
+static void insert_at_natives(VM *vm, Arr *r, int at, Value v) {
     arr_reserve(vm, r, r->n + 1);
     memmove(r->v + at + 1, r->v + at, sizeof(Value) * (size_t)(r->n - at));
     r->v[at] = v;
@@ -57163,7 +59780,7 @@ static void insert_at(VM *vm, Arr *r, int at, Value v) {
 FN(a_unshift) {
     UNUSED;
     NEED_ARR(0);
-    insert_at(vm, ARR(0), 0, a[1]);
+    insert_at_natives(vm, ARR(0), 0, a[1]);
     return true;
 }
 
@@ -57175,7 +59792,7 @@ FN(a_insert) {
     int at = as_int_natives(a[1]);
     int64_t end = INT32_MAX;
     clamp_range(ARR(0), &at, &end);
-    insert_at(vm, ARR(0), at, a[2]);
+    insert_at_natives(vm, ARR(0), at, a[2]);
     return true;
 }
 
@@ -58560,24 +61177,25 @@ static const unsigned char file_1[] = {
 123,104,97,115,78,101,120,116,58,32,40,41,32,45,62,32,97,116,32,60,32,100,97,116,
 97,46,108,101,110,103,116,104,44,32,110,101,120,116,58,32,40,41,32,45,62,32,97,116,
 32,60,32,100,97,116,97,46,108,101,110,103,116,104,32,63,32,100,97,116,97,91,97,116,
-43,43,93,32,58,32,110,117,108,108,125,59,10,9,125,10,9,102,117,110,99,116,105,111,
-110,32,107,101,121,86,97,108,117,101,73,116,101,114,97,116,111,114,40,41,58,104,97,120,
+43,43,93,32,58,32,110,117,108,108,125,59,10,9,125,10,9,64,58,114,117,110,116,105,
+109,101,32,105,110,108,105,110,101,32,102,117,110,99,116,105,111,110,32,107,101,121,86,97,
+108,117,101,73,116,101,114,97,116,111,114,40,41,58,104,97,120,101,46,105,116,101,114,97,
+116,111,114,115,46,65,114,114,97,121,75,101,121,86,97,108,117,101,73,116,101,114,97,116,
+111,114,60,84,62,32,123,10,9,9,114,101,116,117,114,110,32,110,101,119,32,104,97,120,
 101,46,105,116,101,114,97,116,111,114,115,46,65,114,114,97,121,75,101,121,86,97,108,117,
-101,73,116,101,114,97,116,111,114,60,84,62,32,123,10,9,9,114,101,116,117,114,110,32,
-110,101,119,32,104,97,120,101,46,105,116,101,114,97,116,111,114,115,46,65,114,114,97,121,
-75,101,121,86,97,108,117,101,73,116,101,114,97,116,111,114,40,116,104,105,115,41,59,10,
-9,125,10,9,64,58,114,117,110,116,105,109,101,32,105,110,108,105,110,101,32,102,117,110,
-99,116,105,111,110,32,109,97,112,60,83,62,40,102,58,84,45,62,83,41,58,65,114,114,
-97,121,60,83,62,32,123,10,9,9,118,97,114,32,111,117,116,58,65,114,114,97,121,60,
-83,62,32,61,32,91,93,59,10,9,9,102,111,114,32,40,120,32,105,110,32,116,104,105,
-115,41,32,111,117,116,46,112,117,115,104,40,102,40,120,41,41,59,10,9,9,114,101,116,
-117,114,110,32,111,117,116,59,10,9,125,10,9,102,117,110,99,116,105,111,110,32,102,105,
-108,116,101,114,40,102,58,84,45,62,66,111,111,108,41,58,65,114,114,97,121,60,84,62,
-32,123,10,9,9,118,97,114,32,111,117,116,58,65,114,114,97,121,60,84,62,32,61,32,
-91,93,59,10,9,9,102,111,114,32,40,120,32,105,110,32,116,104,105,115,41,32,105,102,
-32,40,102,40,120,41,41,32,111,117,116,46,112,117,115,104,40,120,41,59,10,9,9,114,
-101,116,117,114,110,32,111,117,116,59,10,9,125,10,9,102,117,110,99,116,105,111,110,32,
-114,101,115,105,122,101,40,108,101,110,58,73,110,116,41,58,86,111,105,100,59,10,125,10,0};
+101,73,116,101,114,97,116,111,114,40,116,104,105,115,41,59,10,9,125,10,9,64,58,114,
+117,110,116,105,109,101,32,105,110,108,105,110,101,32,102,117,110,99,116,105,111,110,32,109,
+97,112,60,83,62,40,102,58,84,45,62,83,41,58,65,114,114,97,121,60,83,62,32,123,
+10,9,9,118,97,114,32,111,117,116,58,65,114,114,97,121,60,83,62,32,61,32,91,93,
+59,10,9,9,102,111,114,32,40,120,32,105,110,32,116,104,105,115,41,32,111,117,116,46,
+112,117,115,104,40,102,40,120,41,41,59,10,9,9,114,101,116,117,114,110,32,111,117,116,
+59,10,9,125,10,9,102,117,110,99,116,105,111,110,32,102,105,108,116,101,114,40,102,58,
+84,45,62,66,111,111,108,41,58,65,114,114,97,121,60,84,62,32,123,10,9,9,118,97,
+114,32,111,117,116,58,65,114,114,97,121,60,84,62,32,61,32,91,93,59,10,9,9,102,
+111,114,32,40,120,32,105,110,32,116,104,105,115,41,32,105,102,32,40,102,40,120,41,41,
+32,111,117,116,46,112,117,115,104,40,120,41,59,10,9,9,114,101,116,117,114,110,32,111,
+117,116,59,10,9,125,10,9,102,117,110,99,116,105,111,110,32,114,101,115,105,122,101,40,
+108,101,110,58,73,110,116,41,58,86,111,105,100,59,10,125,10,0};
 static const unsigned char file_2[] = {
 64,58,99,111,114,101,84,121,112,101,32,64,58,114,117,110,116,105,109,101,86,97,108,117,
 101,32,97,98,115,116,114,97,99,116,32,67,108,97,115,115,60,84,62,32,123,125,10,0};
@@ -68268,378 +70886,387 @@ static const unsigned char file_142[] = {
 105,99,32,102,117,110,99,116,105,111,110,32,97,114,103,117,109,101,110,116,115,40,41,58,
 65,114,114,97,121,60,83,116,114,105,110,103,62,59,10,9,115,116,97,116,105,99,32,102,
 117,110,99,116,105,111,110,32,101,110,116,114,121,80,111,105,110,116,40,41,58,78,117,108,
-108,60,83,116,114,105,110,103,62,59,10,9,112,117,98,108,105,99,32,115,116,97,116,105,
-99,32,102,117,110,99,116,105,111,110,32,103,101,116,67,111,110,102,105,103,117,114,97,116,
-105,111,110,40,41,58,78,117,108,108,60,67,111,109,112,105,108,101,114,67,111,110,102,105,
-103,117,114,97,116,105,111,110,62,32,123,10,9,9,118,97,114,32,110,97,109,101,32,61,
-32,101,110,116,114,121,80,111,105,110,116,40,41,44,32,97,114,103,115,32,61,32,97,114,
-103,117,109,101,110,116,115,40,41,59,10,9,9,118,97,114,32,109,97,105,110,32,61,32,
-110,97,109,101,32,61,61,32,110,117,108,108,32,63,32,110,117,108,108,32,58,32,110,97,
-109,101,46,115,112,108,105,116,40,34,46,34,41,44,32,97,110,121,32,61,32,123,112,97,
-99,107,58,32,91,34,83,116,100,84,121,112,101,115,34,93,44,32,110,97,109,101,58,32,
-34,68,121,110,97,109,105,99,34,125,59,10,9,9,114,101,116,117,114,110,32,123,10,9,
-9,9,118,101,114,115,105,111,110,58,32,83,116,100,46,105,110,116,40,83,116,100,46,112,
-97,114,115,101,70,108,111,97,116,40,67,111,110,116,101,120,116,46,100,101,102,105,110,101,
-100,86,97,108,117,101,40,34,104,97,120,101,95,118,101,114,34,41,41,32,42,32,49,48,
-48,48,32,43,32,48,46,53,41,44,10,9,9,9,97,114,103,115,58,32,97,114,103,115,
-44,10,9,9,9,100,101,98,117,103,58,32,67,111,110,116,101,120,116,46,100,101,102,105,
-110,101,100,40,34,100,101,98,117,103,34,41,44,10,9,9,9,118,101,114,98,111,115,101,
-58,32,102,97,108,115,101,44,10,9,9,9,102,111,112,116,105,109,105,122,101,58,32,97,
-114,103,115,46,105,110,100,101,120,79,102,40,34,45,45,110,111,45,111,112,116,34,41,32,
-61,61,32,45,49,44,10,9,9,9,112,108,97,116,102,111,114,109,58,32,69,118,97,108,
-44,10,9,9,9,112,108,97,116,102,111,114,109,67,111,110,102,105,103,58,32,123,10,9,
-9,9,9,115,116,97,116,105,99,84,121,112,101,83,121,115,116,101,109,58,32,102,97,108,
-115,101,44,32,115,121,115,58,32,116,114,117,101,44,32,99,97,112,116,117,114,101,80,111,
-108,105,99,121,58,32,87,114,97,112,82,101,102,44,32,112,97,100,78,117,108,108,115,58,
-32,116,114,117,101,44,32,97,100,100,70,105,110,97,108,82,101,116,117,114,110,58,32,102,
-97,108,115,101,44,32,111,118,101,114,108,111,97,100,70,117,110,99,116,105,111,110,115,58,
-32,102,97,108,115,101,44,10,9,9,9,9,99,97,110,83,107,105,112,78,111,110,78,117,
-108,108,97,98,108,101,65,114,103,117,109,101,110,116,58,32,116,114,117,101,44,32,114,101,
-115,101,114,118,101,100,84,121,112,101,80,97,116,104,115,58,32,91,93,44,32,115,117,112,
-112,111,114,116,115,70,117,110,99,116,105,111,110,69,113,117,97,108,105,116,121,58,32,116,
-114,117,101,44,32,117,115,101,115,85,116,102,49,54,58,32,102,97,108,115,101,44,32,116,
-104,105,115,66,101,102,111,114,101,83,117,112,101,114,58,32,116,114,117,101,44,10,9,9,
-9,9,115,117,112,112,111,114,116,115,84,104,114,101,97,100,115,58,32,116,114,117,101,44,
-32,115,117,112,112,111,114,116,115,85,110,105,99,111,100,101,58,32,116,114,117,101,44,32,
-115,117,112,112,111,114,116,115,82,101,115,116,65,114,103,115,58,32,102,97,108,115,101,44,
-10,9,9,9,9,101,120,99,101,112,116,105,111,110,115,58,32,123,110,97,116,105,118,101,
-84,104,114,111,119,115,58,32,91,93,44,32,110,97,116,105,118,101,67,97,116,99,104,101,
-115,58,32,91,93,44,32,97,118,111,105,100,87,114,97,112,112,105,110,103,58,32,116,114,
-117,101,44,32,119,105,108,100,99,97,114,100,67,97,116,99,104,58,32,97,110,121,44,32,
-98,97,115,101,84,104,114,111,119,58,32,97,110,121,125,44,10,9,9,9,9,115,99,111,
-112,105,110,103,58,32,123,115,99,111,112,101,58,32,66,108,111,99,107,83,99,111,112,101,
-44,32,102,108,97,103,115,58,32,91,93,125,44,32,115,117,112,112,111,114,116,115,65,116,
-111,109,105,99,115,58,32,102,97,108,115,101,10,9,9,9,125,44,10,9,9,9,115,116,
-100,80,97,116,104,58,32,91,93,44,10,9,9,9,109,97,105,110,67,108,97,115,115,58,
-32,109,97,105,110,32,61,61,32,110,117,108,108,32,63,32,110,117,108,108,32,58,32,123,
-110,97,109,101,58,32,109,97,105,110,46,112,111,112,40,41,44,32,112,97,99,107,58,32,
-109,97,105,110,125,44,10,9,9,9,112,97,99,107,97,103,101,82,117,108,101,115,58,32,
-91,102,111,114,32,40,112,32,105,110,32,91,34,99,112,112,34,44,32,34,99,115,34,44,
-32,34,102,108,97,115,104,34,44,32,34,104,108,34,44,32,34,106,97,118,97,34,44,32,
-34,106,115,34,44,32,34,106,118,109,34,44,32,34,108,117,97,34,44,32,34,110,101,107,
-111,34,44,32,34,112,104,112,34,44,32,34,112,121,116,104,111,110,34,93,41,32,112,32,
-61,62,32,70,111,114,98,105,100,100,101,110,93,10,9,9,125,59,10,9,125,10,10,9,
-47,42,32,67,104,97,110,103,101,115,32,116,111,32,100,101,99,108,97,114,97,116,105,111,
-110,115,32,116,104,97,116,32,97,114,101,32,110,111,116,32,108,111,97,100,101,100,32,121,
-101,116,46,32,42,47,10,9,115,116,97,116,105,99,32,102,105,110,97,108,32,112,97,116,
-104,32,61,32,126,47,94,91,65,45,90,97,45,122,48,45,57,95,46,93,43,36,47,59,
-10,9,115,116,97,116,105,99,32,102,105,110,97,108,32,105,100,101,110,116,32,61,32,126,
-47,94,91,65,45,90,97,45,122,95,93,91,65,45,90,97,45,122,48,45,57,95,93,42,
-36,47,59,10,9,115,116,97,116,105,99,32,102,117,110,99,116,105,111,110,32,112,97,116,
-99,104,70,105,101,108,100,40,99,108,97,115,115,78,97,109,101,58,83,116,114,105,110,103,
-44,32,102,105,101,108,100,58,83,116,114,105,110,103,44,32,105,115,83,116,97,116,105,99,
-58,66,111,111,108,44,32,116,121,112,101,58,78,117,108,108,60,83,116,114,105,110,103,62,
-41,58,86,111,105,100,59,10,9,115,116,97,116,105,99,32,102,117,110,99,116,105,111,110,
-32,112,97,116,99,104,40,99,108,97,115,115,78,97,109,101,58,83,116,114,105,110,103,44,
-32,102,105,101,108,100,58,83,116,114,105,110,103,44,32,105,115,83,116,97,116,105,99,58,
-66,111,111,108,44,32,116,121,112,101,58,78,117,108,108,60,83,116,114,105,110,103,62,41,
-58,86,111,105,100,32,123,10,9,9,105,102,32,40,33,112,97,116,104,46,109,97,116,99,
-104,40,99,108,97,115,115,78,97,109,101,41,32,124,124,32,99,108,97,115,115,78,97,109,
-101,46,99,104,97,114,67,111,100,101,65,116,40,48,41,32,60,32,34,65,34,46,99,111,
-100,101,41,32,116,104,114,111,119,32,34,73,110,118,97,108,105,100,32,34,32,43,32,99,
-108,97,115,115,78,97,109,101,59,10,9,9,105,102,32,40,33,105,100,101,110,116,46,109,
-97,116,99,104,40,116,121,112,101,32,33,61,32,110,117,108,108,32,38,38,32,102,105,101,
-108,100,46,99,104,97,114,65,116,40,48,41,32,61,61,32,34,36,34,32,63,32,102,105,
-101,108,100,46,115,117,98,115,116,114,40,49,41,32,58,32,102,105,101,108,100,41,41,32,
-116,104,114,111,119,32,34,73,110,118,97,108,105,100,32,34,32,43,32,102,105,101,108,100,
-59,10,9,9,112,97,116,99,104,70,105,101,108,100,40,99,108,97,115,115,78,97,109,101,
-44,32,102,105,101,108,100,44,32,105,115,83,116,97,116,105,99,44,32,116,121,112,101,41,
-59,10,9,125,10,9,64,58,100,101,112,114,101,99,97,116,101,100,40,34,87,105,108,108,
-32,98,101,32,114,101,109,111,118,101,100,32,105,110,32,72,97,120,101,32,53,46,48,34,
-41,10,9,112,117,98,108,105,99,32,115,116,97,116,105,99,32,102,117,110,99,116,105,111,
-110,32,114,101,109,111,118,101,70,105,101,108,100,40,99,108,97,115,115,78,97,109,101,58,
-83,116,114,105,110,103,44,32,102,105,101,108,100,58,83,116,114,105,110,103,44,32,63,105,
-115,83,116,97,116,105,99,58,66,111,111,108,41,58,86,111,105,100,32,112,97,116,99,104,
-40,99,108,97,115,115,78,97,109,101,44,32,102,105,101,108,100,44,32,105,115,83,116,97,
-116,105,99,32,61,61,32,116,114,117,101,44,32,110,117,108,108,41,59,10,9,64,58,100,
-101,112,114,101,99,97,116,101,100,40,34,87,105,108,108,32,98,101,32,114,101,109,111,118,
-101,100,32,105,110,32,72,97,120,101,32,53,46,48,34,41,10,9,112,117,98,108,105,99,
-32,115,116,97,116,105,99,32,102,117,110,99,116,105,111,110,32,115,101,116,70,105,101,108,
-100,84,121,112,101,40,99,108,97,115,115,78,97,109,101,58,83,116,114,105,110,103,44,32,
-102,105,101,108,100,58,83,116,114,105,110,103,44,32,116,121,112,101,58,83,116,114,105,110,
-103,44,32,63,105,115,83,116,97,116,105,99,58,66,111,111,108,41,58,86,111,105,100,32,
-112,97,116,99,104,40,99,108,97,115,115,78,97,109,101,44,32,102,105,101,108,100,44,32,
-105,115,83,116,97,116,105,99,32,61,61,32,116,114,117,101,44,32,116,121,112,101,41,59,
-10,10,9,47,42,32,65,32,102,105,108,101,32,111,102,32,115,117,99,104,32,99,104,97,
-110,103,101,115,44,32,111,110,101,32,111,110,32,97,32,108,105,110,101,46,32,42,47,10,
-9,64,58,100,101,112,114,101,99,97,116,101,100,40,34,87,105,108,108,32,98,101,32,114,
-101,109,111,118,101,100,32,105,110,32,72,97,120,101,32,53,46,48,34,41,10,9,112,117,
-98,108,105,99,32,115,116,97,116,105,99,32,102,117,110,99,116,105,111,110,32,112,97,116,
-99,104,84,121,112,101,115,40,102,105,108,101,58,83,116,114,105,110,103,41,58,86,111,105,
-100,32,123,10,9,9,102,117,110,99,116,105,111,110,32,116,97,114,103,101,116,40,116,101,
-120,116,58,83,116,114,105,110,103,44,32,97,99,116,58,40,111,119,110,101,114,58,83,116,
-114,105,110,103,44,32,102,105,101,108,100,58,83,116,114,105,110,103,44,32,105,115,83,116,
-97,116,105,99,58,66,111,111,108,41,32,45,62,32,86,111,105,100,41,32,123,10,9,9,
-9,118,97,114,32,105,115,83,116,97,116,105,99,32,61,32,83,116,114,105,110,103,84,111,
-111,108,115,46,115,116,97,114,116,115,87,105,116,104,40,116,101,120,116,44,32,34,115,116,
-97,116,105,99,32,34,41,59,10,9,9,9,105,102,32,40,105,115,83,116,97,116,105,99,
-41,32,116,101,120,116,32,61,32,116,101,120,116,46,115,117,98,115,116,114,40,55,41,59,
-10,9,9,9,118,97,114,32,100,111,116,32,61,32,116,101,120,116,46,108,97,115,116,73,
-110,100,101,120,79,102,40,34,46,34,41,59,10,9,9,9,97,99,116,40,100,111,116,32,
-60,32,48,32,63,32,34,34,32,58,32,116,101,120,116,46,115,117,98,115,116,114,40,48,
-44,32,100,111,116,41,44,32,116,101,120,116,46,115,117,98,115,116,114,40,100,111,116,32,
-43,32,49,41,44,32,105,115,83,116,97,116,105,99,41,59,10,9,9,125,10,9,9,102,
-111,114,32,40,114,97,119,32,105,110,32,115,121,115,46,105,111,46,70,105,108,101,46,103,
+108,60,83,116,114,105,110,103,62,59,10,9,115,116,97,116,105,99,32,102,117,110,99,116,
+105,111,110,32,108,105,98,114,97,114,121,80,97,116,104,40,41,58,78,117,108,108,60,83,
+116,114,105,110,103,62,59,10,9,112,117,98,108,105,99,32,115,116,97,116,105,99,32,102,
+117,110,99,116,105,111,110,32,103,101,116,67,111,110,102,105,103,117,114,97,116,105,111,110,
+40,41,58,78,117,108,108,60,67,111,109,112,105,108,101,114,67,111,110,102,105,103,117,114,
+97,116,105,111,110,62,32,123,10,9,9,118,97,114,32,110,97,109,101,32,61,32,101,110,
+116,114,121,80,111,105,110,116,40,41,44,32,97,114,103,115,32,61,32,97,114,103,117,109,
+101,110,116,115,40,41,44,32,108,105,98,114,97,114,121,32,61,32,108,105,98,114,97,114,
+121,80,97,116,104,40,41,44,32,99,114,111,115,115,32,61,32,67,111,110,116,101,120,116,
+46,100,101,102,105,110,101,100,40,34,99,114,111,115,115,34,41,59,10,9,9,118,97,114,
+32,111,116,104,101,114,115,32,61,32,91,34,99,112,112,34,44,32,34,99,115,34,44,32,
+34,102,108,97,115,104,34,44,32,34,104,108,34,44,32,34,106,97,118,97,34,44,32,34,
+106,115,34,44,32,34,106,118,109,34,44,32,34,108,117,97,34,44,32,34,110,101,107,111,
+34,44,32,34,112,104,112,34,44,32,34,112,121,116,104,111,110,34,93,59,10,9,9,105,
+102,32,40,99,114,111,115,115,41,10,9,9,9,111,116,104,101,114,115,46,112,117,115,104,
+40,34,101,118,97,108,34,41,59,10,9,9,118,97,114,32,109,97,105,110,32,61,32,110,
+97,109,101,32,61,61,32,110,117,108,108,32,63,32,110,117,108,108,32,58,32,110,97,109,
+101,46,115,112,108,105,116,40,34,46,34,41,44,32,97,110,121,32,61,32,123,112,97,99,
+107,58,32,91,34,83,116,100,84,121,112,101,115,34,93,44,32,110,97,109,101,58,32,34,
+68,121,110,97,109,105,99,34,125,59,10,9,9,114,101,116,117,114,110,32,123,10,9,9,
+9,118,101,114,115,105,111,110,58,32,83,116,100,46,105,110,116,40,83,116,100,46,112,97,
+114,115,101,70,108,111,97,116,40,67,111,110,116,101,120,116,46,100,101,102,105,110,101,100,
+86,97,108,117,101,40,34,104,97,120,101,95,118,101,114,34,41,41,32,42,32,49,48,48,
+48,32,43,32,48,46,53,41,44,10,9,9,9,97,114,103,115,58,32,97,114,103,115,44,
+10,9,9,9,100,101,98,117,103,58,32,67,111,110,116,101,120,116,46,100,101,102,105,110,
+101,100,40,34,100,101,98,117,103,34,41,44,10,9,9,9,118,101,114,98,111,115,101,58,
+32,102,97,108,115,101,44,10,9,9,9,102,111,112,116,105,109,105,122,101,58,32,97,114,
+103,115,46,105,110,100,101,120,79,102,40,34,45,45,110,111,45,111,112,116,34,41,32,61,
+61,32,45,49,44,10,9,9,9,112,108,97,116,102,111,114,109,58,32,99,114,111,115,115,
+32,63,32,67,114,111,115,115,32,58,32,69,118,97,108,44,10,9,9,9,112,108,97,116,
+102,111,114,109,67,111,110,102,105,103,58,32,123,10,9,9,9,9,115,116,97,116,105,99,
+84,121,112,101,83,121,115,116,101,109,58,32,99,114,111,115,115,44,32,115,121,115,58,32,
+116,114,117,101,44,32,99,97,112,116,117,114,101,80,111,108,105,99,121,58,32,99,114,111,
+115,115,32,63,32,78,111,110,101,32,58,32,87,114,97,112,82,101,102,44,32,112,97,100,
+78,117,108,108,115,58,32,33,99,114,111,115,115,44,32,97,100,100,70,105,110,97,108,82,
+101,116,117,114,110,58,32,102,97,108,115,101,44,32,111,118,101,114,108,111,97,100,70,117,
+110,99,116,105,111,110,115,58,32,102,97,108,115,101,44,10,9,9,9,9,99,97,110,83,
+107,105,112,78,111,110,78,117,108,108,97,98,108,101,65,114,103,117,109,101,110,116,58,32,
+116,114,117,101,44,32,114,101,115,101,114,118,101,100,84,121,112,101,80,97,116,104,115,58,
+32,91,93,44,32,115,117,112,112,111,114,116,115,70,117,110,99,116,105,111,110,69,113,117,
+97,108,105,116,121,58,32,116,114,117,101,44,32,117,115,101,115,85,116,102,49,54,58,32,
+99,114,111,115,115,44,32,116,104,105,115,66,101,102,111,114,101,83,117,112,101,114,58,32,
+116,114,117,101,44,10,9,9,9,9,115,117,112,112,111,114,116,115,84,104,114,101,97,100,
+115,58,32,33,99,114,111,115,115,44,32,115,117,112,112,111,114,116,115,85,110,105,99,111,
+100,101,58,32,116,114,117,101,44,32,115,117,112,112,111,114,116,115,82,101,115,116,65,114,
+103,115,58,32,102,97,108,115,101,44,10,9,9,9,9,101,120,99,101,112,116,105,111,110,
+115,58,32,123,110,97,116,105,118,101,84,104,114,111,119,115,58,32,91,93,44,32,110,97,
+116,105,118,101,67,97,116,99,104,101,115,58,32,91,93,44,32,97,118,111,105,100,87,114,
+97,112,112,105,110,103,58,32,116,114,117,101,44,32,119,105,108,100,99,97,114,100,67,97,
+116,99,104,58,32,97,110,121,44,32,98,97,115,101,84,104,114,111,119,58,32,97,110,121,
+125,44,10,9,9,9,9,115,99,111,112,105,110,103,58,32,123,115,99,111,112,101,58,32,
+66,108,111,99,107,83,99,111,112,101,44,32,102,108,97,103,115,58,32,91,93,125,44,32,
+115,117,112,112,111,114,116,115,65,116,111,109,105,99,115,58,32,102,97,108,115,101,10,9,
+9,9,125,44,10,9,9,9,115,116,100,80,97,116,104,58,32,108,105,98,114,97,114,121,
+32,61,61,32,110,117,108,108,32,63,32,91,93,32,58,32,91,108,105,98,114,97,114,121,
+93,44,10,9,9,9,109,97,105,110,67,108,97,115,115,58,32,109,97,105,110,32,61,61,
+32,110,117,108,108,32,63,32,110,117,108,108,32,58,32,123,110,97,109,101,58,32,109,97,
+105,110,46,112,111,112,40,41,44,32,112,97,99,107,58,32,109,97,105,110,125,44,10,9,
+9,9,112,97,99,107,97,103,101,82,117,108,101,115,58,32,91,102,111,114,32,40,112,32,
+105,110,32,111,116,104,101,114,115,41,32,112,32,61,62,32,70,111,114,98,105,100,100,101,
+110,93,10,9,9,125,59,10,9,125,10,10,9,47,42,32,67,104,97,110,103,101,115,32,
+116,111,32,100,101,99,108,97,114,97,116,105,111,110,115,32,116,104,97,116,32,97,114,101,
+32,110,111,116,32,108,111,97,100,101,100,32,121,101,116,46,32,42,47,10,9,115,116,97,
+116,105,99,32,102,105,110,97,108,32,112,97,116,104,32,61,32,126,47,94,91,65,45,90,
+97,45,122,48,45,57,95,46,93,43,36,47,59,10,9,115,116,97,116,105,99,32,102,105,
+110,97,108,32,105,100,101,110,116,32,61,32,126,47,94,91,65,45,90,97,45,122,95,93,
+91,65,45,90,97,45,122,48,45,57,95,93,42,36,47,59,10,9,115,116,97,116,105,99,
+32,102,117,110,99,116,105,111,110,32,112,97,116,99,104,70,105,101,108,100,40,99,108,97,
+115,115,78,97,109,101,58,83,116,114,105,110,103,44,32,102,105,101,108,100,58,83,116,114,
+105,110,103,44,32,105,115,83,116,97,116,105,99,58,66,111,111,108,44,32,116,121,112,101,
+58,78,117,108,108,60,83,116,114,105,110,103,62,41,58,86,111,105,100,59,10,9,115,116,
+97,116,105,99,32,102,117,110,99,116,105,111,110,32,112,97,116,99,104,40,99,108,97,115,
+115,78,97,109,101,58,83,116,114,105,110,103,44,32,102,105,101,108,100,58,83,116,114,105,
+110,103,44,32,105,115,83,116,97,116,105,99,58,66,111,111,108,44,32,116,121,112,101,58,
+78,117,108,108,60,83,116,114,105,110,103,62,41,58,86,111,105,100,32,123,10,9,9,105,
+102,32,40,33,112,97,116,104,46,109,97,116,99,104,40,99,108,97,115,115,78,97,109,101,
+41,32,124,124,32,99,108,97,115,115,78,97,109,101,46,99,104,97,114,67,111,100,101,65,
+116,40,48,41,32,60,32,34,65,34,46,99,111,100,101,41,32,116,104,114,111,119,32,34,
+73,110,118,97,108,105,100,32,34,32,43,32,99,108,97,115,115,78,97,109,101,59,10,9,
+9,105,102,32,40,33,105,100,101,110,116,46,109,97,116,99,104,40,116,121,112,101,32,33,
+61,32,110,117,108,108,32,38,38,32,102,105,101,108,100,46,99,104,97,114,65,116,40,48,
+41,32,61,61,32,34,36,34,32,63,32,102,105,101,108,100,46,115,117,98,115,116,114,40,
+49,41,32,58,32,102,105,101,108,100,41,41,32,116,104,114,111,119,32,34,73,110,118,97,
+108,105,100,32,34,32,43,32,102,105,101,108,100,59,10,9,9,112,97,116,99,104,70,105,
+101,108,100,40,99,108,97,115,115,78,97,109,101,44,32,102,105,101,108,100,44,32,105,115,
+83,116,97,116,105,99,44,32,116,121,112,101,41,59,10,9,125,10,9,64,58,100,101,112,
+114,101,99,97,116,101,100,40,34,87,105,108,108,32,98,101,32,114,101,109,111,118,101,100,
+32,105,110,32,72,97,120,101,32,53,46,48,34,41,10,9,112,117,98,108,105,99,32,115,
+116,97,116,105,99,32,102,117,110,99,116,105,111,110,32,114,101,109,111,118,101,70,105,101,
+108,100,40,99,108,97,115,115,78,97,109,101,58,83,116,114,105,110,103,44,32,102,105,101,
+108,100,58,83,116,114,105,110,103,44,32,63,105,115,83,116,97,116,105,99,58,66,111,111,
+108,41,58,86,111,105,100,32,112,97,116,99,104,40,99,108,97,115,115,78,97,109,101,44,
+32,102,105,101,108,100,44,32,105,115,83,116,97,116,105,99,32,61,61,32,116,114,117,101,
+44,32,110,117,108,108,41,59,10,9,64,58,100,101,112,114,101,99,97,116,101,100,40,34,
+87,105,108,108,32,98,101,32,114,101,109,111,118,101,100,32,105,110,32,72,97,120,101,32,
+53,46,48,34,41,10,9,112,117,98,108,105,99,32,115,116,97,116,105,99,32,102,117,110,
+99,116,105,111,110,32,115,101,116,70,105,101,108,100,84,121,112,101,40,99,108,97,115,115,
+78,97,109,101,58,83,116,114,105,110,103,44,32,102,105,101,108,100,58,83,116,114,105,110,
+103,44,32,116,121,112,101,58,83,116,114,105,110,103,44,32,63,105,115,83,116,97,116,105,
+99,58,66,111,111,108,41,58,86,111,105,100,32,112,97,116,99,104,40,99,108,97,115,115,
+78,97,109,101,44,32,102,105,101,108,100,44,32,105,115,83,116,97,116,105,99,32,61,61,
+32,116,114,117,101,44,32,116,121,112,101,41,59,10,10,9,47,42,32,65,32,102,105,108,
+101,32,111,102,32,115,117,99,104,32,99,104,97,110,103,101,115,44,32,111,110,101,32,111,
+110,32,97,32,108,105,110,101,46,32,42,47,10,9,64,58,100,101,112,114,101,99,97,116,
+101,100,40,34,87,105,108,108,32,98,101,32,114,101,109,111,118,101,100,32,105,110,32,72,
+97,120,101,32,53,46,48,34,41,10,9,112,117,98,108,105,99,32,115,116,97,116,105,99,
+32,102,117,110,99,116,105,111,110,32,112,97,116,99,104,84,121,112,101,115,40,102,105,108,
+101,58,83,116,114,105,110,103,41,58,86,111,105,100,32,123,10,9,9,102,117,110,99,116,
+105,111,110,32,116,97,114,103,101,116,40,116,101,120,116,58,83,116,114,105,110,103,44,32,
+97,99,116,58,40,111,119,110,101,114,58,83,116,114,105,110,103,44,32,102,105,101,108,100,
+58,83,116,114,105,110,103,44,32,105,115,83,116,97,116,105,99,58,66,111,111,108,41,32,
+45,62,32,86,111,105,100,41,32,123,10,9,9,9,118,97,114,32,105,115,83,116,97,116,
+105,99,32,61,32,83,116,114,105,110,103,84,111,111,108,115,46,115,116,97,114,116,115,87,
+105,116,104,40,116,101,120,116,44,32,34,115,116,97,116,105,99,32,34,41,59,10,9,9,
+9,105,102,32,40,105,115,83,116,97,116,105,99,41,32,116,101,120,116,32,61,32,116,101,
+120,116,46,115,117,98,115,116,114,40,55,41,59,10,9,9,9,118,97,114,32,100,111,116,
+32,61,32,116,101,120,116,46,108,97,115,116,73,110,100,101,120,79,102,40,34,46,34,41,
+59,10,9,9,9,97,99,116,40,100,111,116,32,60,32,48,32,63,32,34,34,32,58,32,
+116,101,120,116,46,115,117,98,115,116,114,40,48,44,32,100,111,116,41,44,32,116,101,120,
+116,46,115,117,98,115,116,114,40,100,111,116,32,43,32,49,41,44,32,105,115,83,116,97,
+116,105,99,41,59,10,9,9,125,10,9,9,102,111,114,32,40,114,97,119,32,105,110,32,
+115,121,115,46,105,111,46,70,105,108,101,46,103,101,116,67,111,110,116,101,110,116,40,67,
+111,110,116,101,120,116,46,114,101,115,111,108,118,101,80,97,116,104,40,102,105,108,101,41,
+41,46,115,112,108,105,116,40,34,92,110,34,41,41,32,123,10,9,9,9,118,97,114,32,
+108,105,110,101,32,61,32,83,116,114,105,110,103,84,111,111,108,115,46,116,114,105,109,40,
+114,97,119,41,59,10,9,9,9,105,102,32,40,108,105,110,101,32,61,61,32,34,34,32,
+124,124,32,83,116,114,105,110,103,84,111,111,108,115,46,115,116,97,114,116,115,87,105,116,
+104,40,108,105,110,101,44,32,34,47,47,34,41,41,32,99,111,110,116,105,110,117,101,59,
+10,9,9,9,105,102,32,40,83,116,114,105,110,103,84,111,111,108,115,46,101,110,100,115,
+87,105,116,104,40,108,105,110,101,44,32,34,59,34,41,41,32,108,105,110,101,32,61,32,
+108,105,110,101,46,115,117,98,115,116,114,40,48,44,32,108,105,110,101,46,108,101,110,103,
+116,104,32,45,32,49,41,59,10,9,9,9,118,97,114,32,99,111,108,111,110,32,61,32,
+108,105,110,101,46,105,110,100,101,120,79,102,40,34,32,58,32,34,41,59,10,9,9,9,
+105,102,32,40,108,105,110,101,46,99,104,97,114,65,116,40,48,41,32,61,61,32,34,45,
+34,41,32,116,97,114,103,101,116,40,108,105,110,101,46,115,117,98,115,116,114,40,49,41,
+44,32,40,111,44,32,102,44,32,115,41,32,45,62,32,114,101,109,111,118,101,70,105,101,
+108,100,40,111,44,32,102,44,32,115,41,41,59,10,9,9,9,101,108,115,101,32,105,102,
+32,40,108,105,110,101,46,99,104,97,114,65,116,40,48,41,32,61,61,32,34,64,34,41,
+32,123,10,9,9,9,9,118,97,114,32,119,111,114,100,115,32,61,32,108,105,110,101,46,
+115,112,108,105,116,40,34,32,34,41,44,32,119,104,97,116,32,61,32,119,111,114,100,115,
+46,112,111,112,40,41,59,10,9,9,9,9,118,97,114,32,105,115,83,116,97,116,105,99,
+32,61,32,119,111,114,100,115,91,119,111,114,100,115,46,108,101,110,103,116,104,32,45,32,
+49,93,32,61,61,32,34,115,116,97,116,105,99,34,59,10,9,9,9,9,105,102,32,40,
+105,115,83,116,97,116,105,99,41,32,119,111,114,100,115,46,112,111,112,40,41,59,10,9,
+9,9,9,118,97,114,32,112,97,114,116,115,32,61,32,119,104,97,116,46,115,112,108,105,
+116,40,34,46,34,41,44,32,111,119,110,101,114,32,61,32,112,97,114,116,115,46,108,101,
+110,103,116,104,32,62,32,49,32,63,32,112,97,114,116,115,91,112,97,114,116,115,46,108,
+101,110,103,116,104,32,45,32,50,93,32,58,32,34,97,34,59,10,9,9,9,9,118,97,
+114,32,102,105,101,108,100,32,61,32,111,119,110,101,114,46,99,104,97,114,65,116,40,48,
+41,32,62,61,32,34,97,34,32,63,32,110,117,108,108,32,58,32,112,97,114,116,115,46,
+112,111,112,40,41,59,10,9,9,9,9,97,100,100,77,101,116,97,100,97,116,97,40,119,
+111,114,100,115,46,106,111,105,110,40,34,32,34,41,44,32,112,97,114,116,115,46,106,111,
+105,110,40,34,46,34,41,44,32,102,105,101,108,100,44,32,105,115,83,116,97,116,105,99,
+41,59,10,9,9,9,125,32,101,108,115,101,32,105,102,32,40,83,116,114,105,110,103,84,
+111,111,108,115,46,115,116,97,114,116,115,87,105,116,104,40,108,105,110,101,44,32,34,101,
+110,117,109,32,34,41,41,32,100,101,102,105,110,101,40,34,101,110,117,109,65,98,115,116,
+114,97,99,116,58,34,32,43,32,108,105,110,101,46,115,117,98,115,116,114,40,53,41,41,
+59,10,9,9,9,101,108,115,101,32,105,102,32,40,99,111,108,111,110,32,62,61,32,48,
+41,32,116,97,114,103,101,116,40,108,105,110,101,46,115,117,98,115,116,114,40,48,44,32,
+99,111,108,111,110,41,44,32,40,111,44,32,102,44,32,115,41,32,45,62,32,115,101,116,
+70,105,101,108,100,84,121,112,101,40,111,44,32,102,44,32,108,105,110,101,46,115,117,98,
+115,116,114,40,99,111,108,111,110,32,43,32,51,41,44,32,115,41,41,59,10,9,9,9,
+101,108,115,101,32,116,104,114,111,119,32,34,73,110,118,97,108,105,100,32,116,121,112,101,
+32,112,97,116,99,104,32,34,32,43,32,108,105,110,101,59,10,9,9,125,10,9,125,10,
+10,9,47,42,32,84,121,112,101,115,32,116,104,97,116,32,97,114,101,32,108,101,102,116,
+32,111,117,116,32,111,102,32,116,104,101,32,112,114,111,103,114,97,109,46,32,42,47,10,
+9,115,116,97,116,105,99,32,102,117,110,99,116,105,111,110,32,108,101,97,118,101,79,117,
+116,40,119,104,105,99,104,58,40,110,97,109,101,58,83,116,114,105,110,103,44,32,112,97,
+99,107,58,83,116,114,105,110,103,41,32,45,62,32,66,111,111,108,41,58,86,111,105,100,
+10,9,9,67,111,110,116,101,120,116,46,111,110,71,101,110,101,114,97,116,101,40,116,121,
+112,101,115,32,45,62,32,102,111,114,32,40,116,32,105,110,32,116,121,112,101,115,41,32,
+123,10,9,9,9,118,97,114,32,110,97,109,101,32,61,32,34,34,44,32,98,58,104,97,
+120,101,46,109,97,99,114,111,46,84,121,112,101,46,66,97,115,101,84,121,112,101,32,61,
+32,115,119,105,116,99,104,32,116,32,123,10,9,9,9,9,99,97,115,101,32,84,73,110,
+115,116,40,99,44,32,95,41,58,32,110,97,109,101,32,61,32,99,46,116,111,83,116,114,
+105,110,103,40,41,59,32,99,46,103,101,116,40,41,59,10,9,9,9,9,99,97,115,101,
+32,84,69,110,117,109,40,101,44,32,95,41,58,32,110,97,109,101,32,61,32,101,46,116,
+111,83,116,114,105,110,103,40,41,59,32,101,46,103,101,116,40,41,59,10,9,9,9,9,
+99,97,115,101,32,95,58,32,110,117,108,108,59,10,9,9,9,125,10,9,9,9,105,102,
+32,40,98,32,33,61,32,110,117,108,108,32,38,38,32,33,98,46,105,115,69,120,116,101,
+114,110,32,38,38,32,119,104,105,99,104,40,110,97,109,101,44,32,98,46,112,97,99,107,
+46,106,111,105,110,40,34,46,34,41,41,41,32,123,10,9,9,9,9,105,102,32,40,33,
+98,46,109,101,116,97,46,104,97,115,40,34,58,110,97,116,105,118,101,71,101,110,34,41,
+41,32,98,46,109,101,116,97,46,97,100,100,40,34,58,104,120,71,101,110,34,44,32,91,
+93,44,32,98,46,112,111,115,41,59,10,9,9,9,9,98,46,101,120,99,108,117,100,101,
+40,41,59,10,9,9,9,125,10,9,9,125,44,32,102,97,108,115,101,41,59,10,9,112,
+117,98,108,105,99,32,115,116,97,116,105,99,32,102,117,110,99,116,105,111,110,32,101,120,
+99,108,117,100,101,40,112,97,99,107,58,83,116,114,105,110,103,44,32,63,114,101,99,58,
+66,111,111,108,32,61,32,116,114,117,101,41,58,86,111,105,100,10,9,9,108,101,97,118,
+101,79,117,116,40,40,110,97,109,101,44,32,112,41,32,45,62,32,112,32,61,61,32,112,
+97,99,107,32,124,124,32,110,97,109,101,32,61,61,32,112,97,99,107,32,124,124,32,114,
+101,99,32,38,38,32,83,116,114,105,110,103,84,111,111,108,115,46,115,116,97,114,116,115,
+87,105,116,104,40,112,44,32,112,97,99,107,32,43,32,34,46,34,41,41,59,10,9,112,
+117,98,108,105,99,32,115,116,97,116,105,99,32,102,117,110,99,116,105,111,110,32,101,120,
+99,108,117,100,101,70,105,108,101,40,102,105,108,101,78,97,109,101,58,83,116,114,105,110,
+103,41,58,86,111,105,100,32,123,10,9,9,118,97,114,32,110,97,109,101,115,32,61,32,
+91,102,111,114,32,40,108,32,105,110,32,115,121,115,46,105,111,46,70,105,108,101,46,103,
 101,116,67,111,110,116,101,110,116,40,67,111,110,116,101,120,116,46,114,101,115,111,108,118,
-101,80,97,116,104,40,102,105,108,101,41,41,46,115,112,108,105,116,40,34,92,110,34,41,
-41,32,123,10,9,9,9,118,97,114,32,108,105,110,101,32,61,32,83,116,114,105,110,103,
-84,111,111,108,115,46,116,114,105,109,40,114,97,119,41,59,10,9,9,9,105,102,32,40,
-108,105,110,101,32,61,61,32,34,34,32,124,124,32,83,116,114,105,110,103,84,111,111,108,
-115,46,115,116,97,114,116,115,87,105,116,104,40,108,105,110,101,44,32,34,47,47,34,41,
-41,32,99,111,110,116,105,110,117,101,59,10,9,9,9,105,102,32,40,83,116,114,105,110,
-103,84,111,111,108,115,46,101,110,100,115,87,105,116,104,40,108,105,110,101,44,32,34,59,
-34,41,41,32,108,105,110,101,32,61,32,108,105,110,101,46,115,117,98,115,116,114,40,48,
-44,32,108,105,110,101,46,108,101,110,103,116,104,32,45,32,49,41,59,10,9,9,9,118,
-97,114,32,99,111,108,111,110,32,61,32,108,105,110,101,46,105,110,100,101,120,79,102,40,
-34,32,58,32,34,41,59,10,9,9,9,105,102,32,40,108,105,110,101,46,99,104,97,114,
-65,116,40,48,41,32,61,61,32,34,45,34,41,32,116,97,114,103,101,116,40,108,105,110,
-101,46,115,117,98,115,116,114,40,49,41,44,32,40,111,44,32,102,44,32,115,41,32,45,
-62,32,114,101,109,111,118,101,70,105,101,108,100,40,111,44,32,102,44,32,115,41,41,59,
-10,9,9,9,101,108,115,101,32,105,102,32,40,108,105,110,101,46,99,104,97,114,65,116,
-40,48,41,32,61,61,32,34,64,34,41,32,123,10,9,9,9,9,118,97,114,32,119,111,
-114,100,115,32,61,32,108,105,110,101,46,115,112,108,105,116,40,34,32,34,41,44,32,119,
-104,97,116,32,61,32,119,111,114,100,115,46,112,111,112,40,41,59,10,9,9,9,9,118,
-97,114,32,105,115,83,116,97,116,105,99,32,61,32,119,111,114,100,115,91,119,111,114,100,
-115,46,108,101,110,103,116,104,32,45,32,49,93,32,61,61,32,34,115,116,97,116,105,99,
-34,59,10,9,9,9,9,105,102,32,40,105,115,83,116,97,116,105,99,41,32,119,111,114,
-100,115,46,112,111,112,40,41,59,10,9,9,9,9,118,97,114,32,112,97,114,116,115,32,
-61,32,119,104,97,116,46,115,112,108,105,116,40,34,46,34,41,44,32,111,119,110,101,114,
-32,61,32,112,97,114,116,115,46,108,101,110,103,116,104,32,62,32,49,32,63,32,112,97,
-114,116,115,91,112,97,114,116,115,46,108,101,110,103,116,104,32,45,32,50,93,32,58,32,
-34,97,34,59,10,9,9,9,9,118,97,114,32,102,105,101,108,100,32,61,32,111,119,110,
-101,114,46,99,104,97,114,65,116,40,48,41,32,62,61,32,34,97,34,32,63,32,110,117,
-108,108,32,58,32,112,97,114,116,115,46,112,111,112,40,41,59,10,9,9,9,9,97,100,
-100,77,101,116,97,100,97,116,97,40,119,111,114,100,115,46,106,111,105,110,40,34,32,34,
-41,44,32,112,97,114,116,115,46,106,111,105,110,40,34,46,34,41,44,32,102,105,101,108,
-100,44,32,105,115,83,116,97,116,105,99,41,59,10,9,9,9,125,32,101,108,115,101,32,
-105,102,32,40,83,116,114,105,110,103,84,111,111,108,115,46,115,116,97,114,116,115,87,105,
-116,104,40,108,105,110,101,44,32,34,101,110,117,109,32,34,41,41,32,100,101,102,105,110,
-101,40,34,101,110,117,109,65,98,115,116,114,97,99,116,58,34,32,43,32,108,105,110,101,
-46,115,117,98,115,116,114,40,53,41,41,59,10,9,9,9,101,108,115,101,32,105,102,32,
-40,99,111,108,111,110,32,62,61,32,48,41,32,116,97,114,103,101,116,40,108,105,110,101,
-46,115,117,98,115,116,114,40,48,44,32,99,111,108,111,110,41,44,32,40,111,44,32,102,
-44,32,115,41,32,45,62,32,115,101,116,70,105,101,108,100,84,121,112,101,40,111,44,32,
-102,44,32,108,105,110,101,46,115,117,98,115,116,114,40,99,111,108,111,110,32,43,32,51,
-41,44,32,115,41,41,59,10,9,9,9,101,108,115,101,32,116,104,114,111,119,32,34,73,
-110,118,97,108,105,100,32,116,121,112,101,32,112,97,116,99,104,32,34,32,43,32,108,105,
-110,101,59,10,9,9,125,10,9,125,10,10,9,47,42,32,84,121,112,101,115,32,116,104,
-97,116,32,97,114,101,32,108,101,102,116,32,111,117,116,32,111,102,32,116,104,101,32,112,
-114,111,103,114,97,109,46,32,42,47,10,9,115,116,97,116,105,99,32,102,117,110,99,116,
-105,111,110,32,108,101,97,118,101,79,117,116,40,119,104,105,99,104,58,40,110,97,109,101,
-58,83,116,114,105,110,103,44,32,112,97,99,107,58,83,116,114,105,110,103,41,32,45,62,
-32,66,111,111,108,41,58,86,111,105,100,10,9,9,67,111,110,116,101,120,116,46,111,110,
-71,101,110,101,114,97,116,101,40,116,121,112,101,115,32,45,62,32,102,111,114,32,40,116,
-32,105,110,32,116,121,112,101,115,41,32,123,10,9,9,9,118,97,114,32,110,97,109,101,
-32,61,32,34,34,44,32,98,58,104,97,120,101,46,109,97,99,114,111,46,84,121,112,101,
-46,66,97,115,101,84,121,112,101,32,61,32,115,119,105,116,99,104,32,116,32,123,10,9,
-9,9,9,99,97,115,101,32,84,73,110,115,116,40,99,44,32,95,41,58,32,110,97,109,
-101,32,61,32,99,46,116,111,83,116,114,105,110,103,40,41,59,32,99,46,103,101,116,40,
-41,59,10,9,9,9,9,99,97,115,101,32,84,69,110,117,109,40,101,44,32,95,41,58,
-32,110,97,109,101,32,61,32,101,46,116,111,83,116,114,105,110,103,40,41,59,32,101,46,
-103,101,116,40,41,59,10,9,9,9,9,99,97,115,101,32,95,58,32,110,117,108,108,59,
-10,9,9,9,125,10,9,9,9,105,102,32,40,98,32,33,61,32,110,117,108,108,32,38,
-38,32,33,98,46,105,115,69,120,116,101,114,110,32,38,38,32,119,104,105,99,104,40,110,
-97,109,101,44,32,98,46,112,97,99,107,46,106,111,105,110,40,34,46,34,41,41,41,32,
-123,10,9,9,9,9,105,102,32,40,33,98,46,109,101,116,97,46,104,97,115,40,34,58,
-110,97,116,105,118,101,71,101,110,34,41,41,32,98,46,109,101,116,97,46,97,100,100,40,
-34,58,104,120,71,101,110,34,44,32,91,93,44,32,98,46,112,111,115,41,59,10,9,9,
-9,9,98,46,101,120,99,108,117,100,101,40,41,59,10,9,9,9,125,10,9,9,125,44,
-32,102,97,108,115,101,41,59,10,9,112,117,98,108,105,99,32,115,116,97,116,105,99,32,
-102,117,110,99,116,105,111,110,32,101,120,99,108,117,100,101,40,112,97,99,107,58,83,116,
-114,105,110,103,44,32,63,114,101,99,58,66,111,111,108,32,61,32,116,114,117,101,41,58,
-86,111,105,100,10,9,9,108,101,97,118,101,79,117,116,40,40,110,97,109,101,44,32,112,
-41,32,45,62,32,112,32,61,61,32,112,97,99,107,32,124,124,32,110,97,109,101,32,61,
-61,32,112,97,99,107,32,124,124,32,114,101,99,32,38,38,32,83,116,114,105,110,103,84,
-111,111,108,115,46,115,116,97,114,116,115,87,105,116,104,40,112,44,32,112,97,99,107,32,
-43,32,34,46,34,41,41,59,10,9,112,117,98,108,105,99,32,115,116,97,116,105,99,32,
-102,117,110,99,116,105,111,110,32,101,120,99,108,117,100,101,70,105,108,101,40,102,105,108,
-101,78,97,109,101,58,83,116,114,105,110,103,41,58,86,111,105,100,32,123,10,9,9,118,
-97,114,32,110,97,109,101,115,32,61,32,91,102,111,114,32,40,108,32,105,110,32,115,121,
-115,46,105,111,46,70,105,108,101,46,103,101,116,67,111,110,116,101,110,116,40,67,111,110,
-116,101,120,116,46,114,101,115,111,108,118,101,80,97,116,104,40,102,105,108,101,78,97,109,
-101,41,41,46,115,112,108,105,116,40,34,92,110,34,41,41,32,83,116,114,105,110,103,84,
-111,111,108,115,46,116,114,105,109,40,108,41,93,59,10,9,9,108,101,97,118,101,79,117,
-116,40,40,110,97,109,101,44,32,95,41,32,45,62,32,110,97,109,101,115,46,99,111,110,
-116,97,105,110,115,40,110,97,109,101,41,41,59,10,9,125,10,9,112,117,98,108,105,99,
-32,115,116,97,116,105,99,32,102,117,110,99,116,105,111,110,32,105,110,99,108,117,100,101,
-40,112,97,99,107,58,83,116,114,105,110,103,44,32,63,114,101,99,58,66,111,111,108,32,
-61,32,116,114,117,101,44,32,63,105,103,110,111,114,101,58,65,114,114,97,121,60,83,116,
-114,105,110,103,62,44,32,63,99,108,97,115,115,80,97,116,104,115,58,65,114,114,97,121,
-60,83,116,114,105,110,103,62,44,32,115,116,114,105,99,116,58,66,111,111,108,32,61,32,
-102,97,108,115,101,41,58,86,111,105,100,32,123,10,9,9,67,111,110,116,101,120,116,46,
-97,115,115,101,114,116,73,110,105,116,77,97,99,114,111,40,41,59,10,9,9,67,111,110,
-116,101,120,116,46,111,110,65,102,116,101,114,73,110,105,116,77,97,99,114,111,115,40,40,
-41,32,45,62,32,123,10,9,9,9,105,102,32,40,99,108,97,115,115,80,97,116,104,115,
-32,61,61,32,110,117,108,108,32,38,38,32,67,111,110,116,101,120,116,46,100,101,102,105,
-110,101,100,86,97,108,117,101,40,34,100,105,115,112,108,97,121,34,41,32,33,61,32,110,
-117,108,108,32,38,38,32,67,111,110,116,101,120,116,46,100,101,102,105,110,101,100,86,97,
-108,117,101,40,34,100,105,115,112,108,97,121,34,41,32,33,61,32,34,117,115,97,103,101,
-34,41,32,114,101,116,117,114,110,59,10,9,9,9,105,102,32,40,105,110,99,108,117,100,
-101,70,114,111,109,40,112,97,99,107,44,32,114,101,99,44,32,105,103,110,111,114,101,44,
-32,99,108,97,115,115,80,97,116,104,115,41,41,32,114,101,116,117,114,110,59,10,9,9,
-9,105,102,32,40,99,108,97,115,115,80,97,116,104,115,32,61,61,32,110,117,108,108,32,
-38,38,32,33,108,105,115,116,115,70,111,108,100,101,114,115,40,41,41,10,9,9,9,9,
-67,111,110,116,101,120,116,46,101,114,114,111,114,40,39,85,78,83,85,80,80,79,82,84,
-69,68,58,32,67,111,109,112,105,108,101,114,46,105,110,99,108,117,100,101,32,99,97,110,
-110,111,116,32,108,105,115,116,32,116,104,101,32,112,97,99,107,97,103,101,32,34,36,112,
-97,99,107,34,58,32,116,104,101,32,104,111,115,116,32,104,97,110,100,115,32,111,117,116,
-32,116,104,101,32,115,111,117,114,99,101,115,32,111,102,32,116,104,105,115,32,112,114,111,
-103,114,97,109,32,111,110,101,32,98,121,32,111,110,101,39,44,32,67,111,110,116,101,120,
-116,46,99,117,114,114,101,110,116,80,111,115,40,41,41,59,10,9,9,9,105,102,32,40,
-115,116,114,105,99,116,41,32,67,111,110,116,101,120,116,46,101,114,114,111,114,40,39,80,
-97,99,107,97,103,101,32,34,36,112,97,99,107,34,32,119,97,115,32,110,111,116,32,102,
-111,117,110,100,32,105,110,32,97,110,121,32,111,102,32,99,108,97,115,115,32,112,97,116,
-104,115,39,44,32,67,111,110,116,101,120,116,46,99,117,114,114,101,110,116,80,111,115,40,
-41,41,59,10,9,9,125,41,59,10,9,125,10,9,47,42,32,84,104,101,32,109,111,100,
-117,108,101,115,32,111,102,32,116,104,101,32,98,117,105,108,116,45,105,110,32,108,105,98,
-114,97,114,121,32,105,110,32,116,104,105,115,32,112,97,99,107,97,103,101,44,32,116,104,
-101,110,32,105,116,115,32,112,97,99,107,97,103,101,115,32,119,105,116,104,32,97,32,100,
-111,116,32,97,116,32,116,104,101,32,101,110,100,46,32,42,47,10,9,115,116,97,116,105,
-99,32,102,117,110,99,116,105,111,110,32,98,117,105,108,116,73,110,40,112,97,99,107,58,
-83,116,114,105,110,103,41,58,65,114,114,97,121,60,83,116,114,105,110,103,62,59,10,9,
-47,42,32,87,104,101,116,104,101,114,32,116,104,101,32,112,114,111,103,114,97,109,32,105,
-115,32,114,101,97,100,32,102,114,111,109,32,102,111,108,100,101,114,115,46,32,42,47,10,
-9,115,116,97,116,105,99,32,102,117,110,99,116,105,111,110,32,108,105,115,116,115,70,111,
-108,100,101,114,115,40,41,58,66,111,111,108,59,10,9,115,116,97,116,105,99,32,102,117,
-110,99,116,105,111,110,32,105,110,99,108,117,100,101,70,114,111,109,40,112,97,99,107,58,
-83,116,114,105,110,103,44,32,114,101,99,58,66,111,111,108,44,32,105,103,110,111,114,101,
-58,78,117,108,108,60,65,114,114,97,121,60,83,116,114,105,110,103,62,62,44,32,99,108,
-97,115,115,80,97,116,104,115,58,78,117,108,108,60,65,114,114,97,121,60,83,116,114,105,
-110,103,62,62,41,58,66,111,111,108,32,123,10,9,9,118,97,114,32,112,114,101,102,105,
-120,32,61,32,112,97,99,107,32,61,61,32,34,34,32,63,32,34,34,32,58,32,112,97,
-99,107,32,43,32,34,46,34,44,32,102,111,117,110,100,32,61,32,102,97,108,115,101,59,
-10,9,9,102,117,110,99,116,105,111,110,32,115,107,105,112,40,110,97,109,101,58,83,116,
-114,105,110,103,41,58,66,111,111,108,32,123,10,9,9,9,105,102,32,40,105,103,110,111,
-114,101,32,33,61,32,110,117,108,108,41,32,102,111,114,32,40,114,117,108,101,32,105,110,
-32,105,103,110,111,114,101,41,10,9,9,9,9,105,102,32,40,83,116,114,105,110,103,84,
-111,111,108,115,46,101,110,100,115,87,105,116,104,40,114,117,108,101,44,32,34,42,34,41,
-32,63,32,83,116,114,105,110,103,84,111,111,108,115,46,115,116,97,114,116,115,87,105,116,
-104,40,110,97,109,101,44,32,114,117,108,101,46,115,117,98,115,116,114,40,48,44,32,114,
-117,108,101,46,108,101,110,103,116,104,32,45,32,49,41,41,32,58,32,114,117,108,101,32,
-61,61,32,110,97,109,101,41,32,114,101,116,117,114,110,32,116,114,117,101,59,10,9,9,
-9,114,101,116,117,114,110,32,102,97,108,115,101,59,10,9,9,125,10,9,9,102,111,114,
-32,40,114,111,111,116,32,105,110,32,40,99,108,97,115,115,80,97,116,104,115,32,33,61,
-32,110,117,108,108,32,63,32,99,108,97,115,115,80,97,116,104,115,32,58,32,108,105,115,
-116,115,70,111,108,100,101,114,115,40,41,32,63,32,67,111,110,116,101,120,116,46,103,101,
-116,67,108,97,115,115,80,97,116,104,40,41,32,58,32,91,93,41,41,32,123,10,9,9,
-9,105,102,32,40,99,108,97,115,115,80,97,116,104,115,32,61,61,32,110,117,108,108,41,
-32,123,10,9,9,9,9,114,111,111,116,32,61,32,83,116,114,105,110,103,84,111,111,108,
-115,46,114,101,112,108,97,99,101,40,114,111,111,116,44,32,34,92,92,34,44,32,34,47,
-34,41,59,10,9,9,9,9,105,102,32,40,83,116,114,105,110,103,84,111,111,108,115,46,
-101,110,100,115,87,105,116,104,40,114,111,111,116,44,32,34,47,34,41,41,32,114,111,111,
-116,32,61,32,114,111,111,116,46,115,117,98,115,116,114,40,48,44,32,45,49,41,59,10,
-9,9,9,9,105,102,32,40,114,111,111,116,32,61,61,32,34,34,41,32,114,111,111,116,
-32,61,32,34,46,34,59,10,9,9,9,125,10,9,9,9,118,97,114,32,102,111,108,100,
-101,114,32,61,32,112,97,99,107,32,61,61,32,34,34,32,63,32,114,111,111,116,32,58,
-32,114,111,111,116,32,43,32,34,47,34,32,43,32,112,97,99,107,46,115,112,108,105,116,
-40,34,46,34,41,46,106,111,105,110,40,34,47,34,41,59,10,9,9,9,105,102,32,40,
-33,115,121,115,46,70,105,108,101,83,121,115,116,101,109,46,101,120,105,115,116,115,40,102,
-111,108,100,101,114,41,32,124,124,32,33,115,121,115,46,70,105,108,101,83,121,115,116,101,
-109,46,105,115,68,105,114,101,99,116,111,114,121,40,102,111,108,100,101,114,41,41,32,99,
-111,110,116,105,110,117,101,59,10,9,9,9,102,111,117,110,100,32,61,32,116,114,117,101,
-59,10,9,9,9,102,111,114,32,40,102,105,108,101,32,105,110,32,115,121,115,46,70,105,
-108,101,83,121,115,116,101,109,46,114,101,97,100,68,105,114,101,99,116,111,114,121,40,102,
-111,108,100,101,114,41,41,32,123,10,9,9,9,9,118,97,114,32,110,97,109,101,32,61,
-32,102,105,108,101,46,115,117,98,115,116,114,40,48,44,32,102,105,108,101,46,108,101,110,
-103,116,104,32,45,32,51,41,59,10,9,9,9,9,105,102,32,40,83,116,114,105,110,103,
-84,111,111,108,115,46,101,110,100,115,87,105,116,104,40,102,105,108,101,44,32,34,46,104,
-120,34,41,32,38,38,32,110,97,109,101,46,105,110,100,101,120,79,102,40,34,46,34,41,
-32,60,32,48,41,32,123,10,9,9,9,9,9,105,102,32,40,102,105,108,101,32,33,61,
-32,34,105,109,112,111,114,116,46,104,120,34,32,38,38,32,33,115,107,105,112,40,112,114,
-101,102,105,120,32,43,32,110,97,109,101,41,41,32,67,111,110,116,101,120,116,46,103,101,
-116,77,111,100,117,108,101,40,112,114,101,102,105,120,32,43,32,110,97,109,101,41,59,10,
-9,9,9,9,125,32,101,108,115,101,32,105,102,32,40,114,101,99,32,38,38,32,115,121,
-115,46,70,105,108,101,83,121,115,116,101,109,46,105,115,68,105,114,101,99,116,111,114,121,
-40,102,111,108,100,101,114,32,43,32,34,47,34,32,43,32,102,105,108,101,41,32,38,38,
-32,33,115,107,105,112,40,112,114,101,102,105,120,32,43,32,102,105,108,101,41,41,10,9,
-9,9,9,9,105,110,99,108,117,100,101,70,114,111,109,40,112,114,101,102,105,120,32,43,
-32,102,105,108,101,44,32,116,114,117,101,44,32,105,103,110,111,114,101,44,32,99,108,97,
-115,115,80,97,116,104,115,41,59,10,9,9,9,125,10,9,9,125,10,9,9,105,102,32,
-40,99,108,97,115,115,80,97,116,104,115,32,61,61,32,110,117,108,108,41,32,102,111,114,
-32,40,110,97,109,101,32,105,110,32,98,117,105,108,116,73,110,40,112,97,99,107,41,41,
-32,123,10,9,9,9,102,111,117,110,100,32,61,32,116,114,117,101,59,10,9,9,9,118,
-97,114,32,105,110,110,101,114,32,61,32,83,116,114,105,110,103,84,111,111,108,115,46,101,
-110,100,115,87,105,116,104,40,110,97,109,101,44,32,34,46,34,41,59,10,9,9,9,105,
-102,32,40,105,110,110,101,114,41,32,110,97,109,101,32,61,32,110,97,109,101,46,115,117,
-98,115,116,114,40,48,44,32,110,97,109,101,46,108,101,110,103,116,104,32,45,32,49,41,
-59,10,9,9,9,105,102,32,40,115,107,105,112,40,112,114,101,102,105,120,32,43,32,110,
-97,109,101,41,41,32,99,111,110,116,105,110,117,101,59,10,9,9,9,105,102,32,40,33,
-105,110,110,101,114,41,32,67,111,110,116,101,120,116,46,103,101,116,77,111,100,117,108,101,
-40,112,114,101,102,105,120,32,43,32,110,97,109,101,41,59,10,9,9,9,101,108,115,101,
-32,105,102,32,40,114,101,99,41,32,105,110,99,108,117,100,101,70,114,111,109,40,112,114,
-101,102,105,120,32,43,32,110,97,109,101,44,32,116,114,117,101,44,32,105,103,110,111,114,
-101,44,32,110,117,108,108,41,59,10,9,9,125,10,9,9,114,101,116,117,114,110,32,102,
-111,117,110,100,59,10,9,125,10,9,47,42,32,79,110,108,121,32,116,104,101,32,74,97,
-118,97,83,99,114,105,112,116,32,97,110,100,32,76,117,97,32,111,117,116,112,117,116,32,
-104,97,118,101,32,97,32,112,108,97,99,101,32,102,111,114,32,102,111,114,101,105,103,110,
-32,116,101,120,116,46,32,42,47,10,9,112,117,98,108,105,99,32,115,116,97,116,105,99,
-32,102,117,110,99,116,105,111,110,32,105,110,99,108,117,100,101,70,105,108,101,40,102,105,
-108,101,58,83,116,114,105,110,103,44,32,112,111,115,105,116,105,111,110,58,73,110,99,108,
-117,100,101,80,111,115,105,116,105,111,110,32,61,32,84,111,112,41,58,69,120,112,114,10,
-9,9,114,101,116,117,114,110,32,115,119,105,116,99,104,32,40,112,111,115,105,116,105,111,
-110,32,58,32,83,116,114,105,110,103,41,46,116,111,76,111,119,101,114,67,97,115,101,40,
-41,32,123,10,9,9,9,99,97,115,101,32,34,116,111,112,34,32,124,32,34,99,108,111,
-115,117,114,101,34,58,32,109,97,99,114,111,32,123,125,59,10,9,9,9,99,97,115,101,
-32,34,105,110,108,105,110,101,34,58,32,116,104,114,111,119,32,34,85,78,83,85,80,80,
-79,82,84,69,68,58,32,67,111,109,112,105,108,101,114,46,105,110,99,108,117,100,101,70,
-105,108,101,32,105,110,32,105,110,108,105,110,101,32,109,111,100,101,32,105,115,32,102,111,
-114,32,74,97,118,97,83,99,114,105,112,116,32,97,110,100,32,76,117,97,34,59,10,9,
-9,9,99,97,115,101,32,95,58,32,67,111,110,116,101,120,116,46,101,114,114,111,114,40,
-34,117,110,107,110,111,119,110,32,105,110,99,108,117,100,101,70,105,108,101,32,112,111,115,
-105,116,105,111,110,58,32,34,32,43,32,112,111,115,105,116,105,111,110,44,32,67,111,110,
-116,101,120,116,46,99,117,114,114,101,110,116,80,111,115,40,41,41,59,10,9,9,125,10,
-9,112,117,98,108,105,99,32,115,116,97,116,105,99,32,102,117,110,99,116,105,111,110,32,
-97,108,108,111,119,80,97,99,107,97,103,101,40,118,58,83,116,114,105,110,103,41,58,86,
-111,105,100,32,123,125,10,9,112,117,98,108,105,99,32,115,116,97,116,105,99,32,102,117,
-110,99,116,105,111,110,32,102,108,117,115,104,68,105,115,107,67,97,99,104,101,40,41,58,
-86,111,105,100,59,10,9,35,101,110,100,10,125,10,10,101,110,117,109,32,97,98,115,116,
-114,97,99,116,32,78,117,108,108,83,97,102,101,116,121,77,111,100,101,40,83,116,114,105,
-110,103,41,32,116,111,32,83,116,114,105,110,103,32,123,10,9,118,97,114,32,79,102,102,
-59,10,9,118,97,114,32,76,111,111,115,101,59,10,9,118,97,114,32,83,116,114,105,99,
-116,59,10,9,118,97,114,32,83,116,114,105,99,116,84,104,114,101,97,100,101,100,59,10,
-125,10,10,101,110,117,109,32,97,98,115,116,114,97,99,116,32,73,110,99,108,117,100,101,
-80,111,115,105,116,105,111,110,40,83,116,114,105,110,103,41,32,102,114,111,109,32,83,116,
-114,105,110,103,32,116,111,32,83,116,114,105,110,103,32,123,10,9,118,97,114,32,84,111,
-112,32,61,32,34,116,111,112,34,59,10,9,118,97,114,32,67,108,111,115,117,114,101,32,
-61,32,34,99,108,111,115,117,114,101,34,59,10,9,118,97,114,32,73,110,108,105,110,101,
-32,61,32,34,105,110,108,105,110,101,34,59,10,125,10,10,116,121,112,101,100,101,102,32,
-77,101,116,97,100,97,116,97,68,101,115,99,114,105,112,116,105,111,110,32,61,32,123,10,
-9,102,105,110,97,108,32,109,101,116,97,100,97,116,97,58,83,116,114,105,110,103,59,10,
-9,102,105,110,97,108,32,100,111,99,58,83,116,114,105,110,103,59,10,9,64,58,111,112,
-116,105,111,110,97,108,32,102,105,110,97,108,32,108,105,110,107,115,58,65,114,114,97,121,
-60,83,116,114,105,110,103,62,59,10,9,64,58,111,112,116,105,111,110,97,108,32,102,105,
-110,97,108,32,112,97,114,97,109,115,58,65,114,114,97,121,60,83,116,114,105,110,103,62,
-59,10,9,64,58,111,112,116,105,111,110,97,108,32,102,105,110,97,108,32,112,108,97,116,
-102,111,114,109,115,58,65,114,114,97,121,60,80,108,97,116,102,111,114,109,62,59,10,9,
-64,58,111,112,116,105,111,110,97,108,32,102,105,110,97,108,32,116,97,114,103,101,116,115,
-58,65,114,114,97,121,60,77,101,116,97,100,97,116,97,84,97,114,103,101,116,62,59,10,
-125,10,10,116,121,112,101,100,101,102,32,68,101,102,105,110,101,68,101,115,99,114,105,112,
-116,105,111,110,32,61,32,123,10,9,102,105,110,97,108,32,100,101,102,105,110,101,58,83,
-116,114,105,110,103,59,10,9,102,105,110,97,108,32,100,111,99,58,83,116,114,105,110,103,
-59,10,9,64,58,111,112,116,105,111,110,97,108,32,102,105,110,97,108,32,108,105,110,107,
-115,58,65,114,114,97,121,60,83,116,114,105,110,103,62,59,10,9,64,58,111,112,116,105,
-111,110,97,108,32,102,105,110,97,108,32,112,97,114,97,109,115,58,65,114,114,97,121,60,
-83,116,114,105,110,103,62,59,10,9,64,58,111,112,116,105,111,110,97,108,32,102,105,110,
-97,108,32,112,108,97,116,102,111,114,109,115,58,65,114,114,97,121,60,80,108,97,116,102,
-111,114,109,62,59,10,125,10,10,47,42,32,72,111,119,32,116,104,101,32,114,117,110,110,
-105,110,103,32,98,117,105,108,100,32,119,97,115,32,115,116,97,114,116,101,100,46,32,42,
-47,10,116,121,112,101,100,101,102,32,67,111,109,112,105,108,101,114,67,111,110,102,105,103,
-117,114,97,116,105,111,110,32,61,32,123,10,9,102,105,110,97,108,32,118,101,114,115,105,
-111,110,58,73,110,116,59,10,9,102,105,110,97,108,32,97,114,103,115,58,65,114,114,97,
-121,60,83,116,114,105,110,103,62,59,10,9,102,105,110,97,108,32,100,101,98,117,103,58,
-66,111,111,108,59,10,9,102,105,110,97,108,32,118,101,114,98,111,115,101,58,66,111,111,
-108,59,10,9,102,105,110,97,108,32,102,111,112,116,105,109,105,122,101,58,66,111,111,108,
-59,10,9,102,105,110,97,108,32,112,108,97,116,102,111,114,109,58,80,108,97,116,102,111,
-114,109,59,10,9,102,105,110,97,108,32,112,108,97,116,102,111,114,109,67,111,110,102,105,
-103,58,80,108,97,116,102,111,114,109,67,111,110,102,105,103,59,10,9,102,105,110,97,108,
-32,115,116,100,80,97,116,104,58,65,114,114,97,121,60,83,116,114,105,110,103,62,59,10,
-9,102,105,110,97,108,32,109,97,105,110,67,108,97,115,115,58,84,121,112,101,80,97,116,
-104,59,10,9,102,105,110,97,108,32,112,97,99,107,97,103,101,82,117,108,101,115,58,77,
-97,112,60,83,116,114,105,110,103,44,32,80,97,99,107,97,103,101,82,117,108,101,62,59,
-10,125,10,10,101,110,117,109,32,80,97,99,107,97,103,101,82,117,108,101,32,123,10,9,
-70,111,114,98,105,100,100,101,110,59,10,9,68,105,114,101,99,116,111,114,121,40,112,97,
-116,104,58,83,116,114,105,110,103,41,59,10,9,82,101,109,97,112,40,112,97,116,104,58,
-83,116,114,105,110,103,41,59,10,125,10,0};
+101,80,97,116,104,40,102,105,108,101,78,97,109,101,41,41,46,115,112,108,105,116,40,34,
+92,110,34,41,41,32,83,116,114,105,110,103,84,111,111,108,115,46,116,114,105,109,40,108,
+41,93,59,10,9,9,108,101,97,118,101,79,117,116,40,40,110,97,109,101,44,32,95,41,
+32,45,62,32,110,97,109,101,115,46,99,111,110,116,97,105,110,115,40,110,97,109,101,41,
+41,59,10,9,125,10,9,112,117,98,108,105,99,32,115,116,97,116,105,99,32,102,117,110,
+99,116,105,111,110,32,105,110,99,108,117,100,101,40,112,97,99,107,58,83,116,114,105,110,
+103,44,32,63,114,101,99,58,66,111,111,108,32,61,32,116,114,117,101,44,32,63,105,103,
+110,111,114,101,58,65,114,114,97,121,60,83,116,114,105,110,103,62,44,32,63,99,108,97,
+115,115,80,97,116,104,115,58,65,114,114,97,121,60,83,116,114,105,110,103,62,44,32,115,
+116,114,105,99,116,58,66,111,111,108,32,61,32,102,97,108,115,101,41,58,86,111,105,100,
+32,123,10,9,9,67,111,110,116,101,120,116,46,97,115,115,101,114,116,73,110,105,116,77,
+97,99,114,111,40,41,59,10,9,9,67,111,110,116,101,120,116,46,111,110,65,102,116,101,
+114,73,110,105,116,77,97,99,114,111,115,40,40,41,32,45,62,32,123,10,9,9,9,105,
+102,32,40,99,108,97,115,115,80,97,116,104,115,32,61,61,32,110,117,108,108,32,38,38,
+32,67,111,110,116,101,120,116,46,100,101,102,105,110,101,100,86,97,108,117,101,40,34,100,
+105,115,112,108,97,121,34,41,32,33,61,32,110,117,108,108,32,38,38,32,67,111,110,116,
+101,120,116,46,100,101,102,105,110,101,100,86,97,108,117,101,40,34,100,105,115,112,108,97,
+121,34,41,32,33,61,32,34,117,115,97,103,101,34,41,32,114,101,116,117,114,110,59,10,
+9,9,9,105,102,32,40,105,110,99,108,117,100,101,70,114,111,109,40,112,97,99,107,44,
+32,114,101,99,44,32,105,103,110,111,114,101,44,32,99,108,97,115,115,80,97,116,104,115,
+41,41,32,114,101,116,117,114,110,59,10,9,9,9,105,102,32,40,99,108,97,115,115,80,
+97,116,104,115,32,61,61,32,110,117,108,108,32,38,38,32,33,108,105,115,116,115,70,111,
+108,100,101,114,115,40,41,41,10,9,9,9,9,67,111,110,116,101,120,116,46,101,114,114,
+111,114,40,39,85,78,83,85,80,80,79,82,84,69,68,58,32,67,111,109,112,105,108,101,
+114,46,105,110,99,108,117,100,101,32,99,97,110,110,111,116,32,108,105,115,116,32,116,104,
+101,32,112,97,99,107,97,103,101,32,34,36,112,97,99,107,34,58,32,116,104,101,32,104,
+111,115,116,32,104,97,110,100,115,32,111,117,116,32,116,104,101,32,115,111,117,114,99,101,
+115,32,111,102,32,116,104,105,115,32,112,114,111,103,114,97,109,32,111,110,101,32,98,121,
+32,111,110,101,39,44,32,67,111,110,116,101,120,116,46,99,117,114,114,101,110,116,80,111,
+115,40,41,41,59,10,9,9,9,105,102,32,40,115,116,114,105,99,116,41,32,67,111,110,
+116,101,120,116,46,101,114,114,111,114,40,39,80,97,99,107,97,103,101,32,34,36,112,97,
+99,107,34,32,119,97,115,32,110,111,116,32,102,111,117,110,100,32,105,110,32,97,110,121,
+32,111,102,32,99,108,97,115,115,32,112,97,116,104,115,39,44,32,67,111,110,116,101,120,
+116,46,99,117,114,114,101,110,116,80,111,115,40,41,41,59,10,9,9,125,41,59,10,9,
+125,10,9,47,42,32,84,104,101,32,109,111,100,117,108,101,115,32,111,102,32,116,104,101,
+32,98,117,105,108,116,45,105,110,32,108,105,98,114,97,114,121,32,105,110,32,116,104,105,
+115,32,112,97,99,107,97,103,101,44,32,116,104,101,110,32,105,116,115,32,112,97,99,107,
+97,103,101,115,32,119,105,116,104,32,97,32,100,111,116,32,97,116,32,116,104,101,32,101,
+110,100,46,32,42,47,10,9,115,116,97,116,105,99,32,102,117,110,99,116,105,111,110,32,
+98,117,105,108,116,73,110,40,112,97,99,107,58,83,116,114,105,110,103,41,58,65,114,114,
+97,121,60,83,116,114,105,110,103,62,59,10,9,47,42,32,87,104,101,116,104,101,114,32,
+116,104,101,32,112,114,111,103,114,97,109,32,105,115,32,114,101,97,100,32,102,114,111,109,
+32,102,111,108,100,101,114,115,46,32,42,47,10,9,115,116,97,116,105,99,32,102,117,110,
+99,116,105,111,110,32,108,105,115,116,115,70,111,108,100,101,114,115,40,41,58,66,111,111,
+108,59,10,9,115,116,97,116,105,99,32,102,117,110,99,116,105,111,110,32,105,110,99,108,
+117,100,101,70,114,111,109,40,112,97,99,107,58,83,116,114,105,110,103,44,32,114,101,99,
+58,66,111,111,108,44,32,105,103,110,111,114,101,58,78,117,108,108,60,65,114,114,97,121,
+60,83,116,114,105,110,103,62,62,44,32,99,108,97,115,115,80,97,116,104,115,58,78,117,
+108,108,60,65,114,114,97,121,60,83,116,114,105,110,103,62,62,41,58,66,111,111,108,32,
+123,10,9,9,118,97,114,32,112,114,101,102,105,120,32,61,32,112,97,99,107,32,61,61,
+32,34,34,32,63,32,34,34,32,58,32,112,97,99,107,32,43,32,34,46,34,44,32,102,
+111,117,110,100,32,61,32,102,97,108,115,101,59,10,9,9,102,117,110,99,116,105,111,110,
+32,115,107,105,112,40,110,97,109,101,58,83,116,114,105,110,103,41,58,66,111,111,108,32,
+123,10,9,9,9,105,102,32,40,105,103,110,111,114,101,32,33,61,32,110,117,108,108,41,
+32,102,111,114,32,40,114,117,108,101,32,105,110,32,105,103,110,111,114,101,41,10,9,9,
+9,9,105,102,32,40,83,116,114,105,110,103,84,111,111,108,115,46,101,110,100,115,87,105,
+116,104,40,114,117,108,101,44,32,34,42,34,41,32,63,32,83,116,114,105,110,103,84,111,
+111,108,115,46,115,116,97,114,116,115,87,105,116,104,40,110,97,109,101,44,32,114,117,108,
+101,46,115,117,98,115,116,114,40,48,44,32,114,117,108,101,46,108,101,110,103,116,104,32,
+45,32,49,41,41,32,58,32,114,117,108,101,32,61,61,32,110,97,109,101,41,32,114,101,
+116,117,114,110,32,116,114,117,101,59,10,9,9,9,114,101,116,117,114,110,32,102,97,108,
+115,101,59,10,9,9,125,10,9,9,102,111,114,32,40,114,111,111,116,32,105,110,32,40,
+99,108,97,115,115,80,97,116,104,115,32,33,61,32,110,117,108,108,32,63,32,99,108,97,
+115,115,80,97,116,104,115,32,58,32,108,105,115,116,115,70,111,108,100,101,114,115,40,41,
+32,63,32,67,111,110,116,101,120,116,46,103,101,116,67,108,97,115,115,80,97,116,104,40,
+41,32,58,32,91,93,41,41,32,123,10,9,9,9,105,102,32,40,99,108,97,115,115,80,
+97,116,104,115,32,61,61,32,110,117,108,108,41,32,123,10,9,9,9,9,114,111,111,116,
+32,61,32,83,116,114,105,110,103,84,111,111,108,115,46,114,101,112,108,97,99,101,40,114,
+111,111,116,44,32,34,92,92,34,44,32,34,47,34,41,59,10,9,9,9,9,105,102,32,
+40,83,116,114,105,110,103,84,111,111,108,115,46,101,110,100,115,87,105,116,104,40,114,111,
+111,116,44,32,34,47,34,41,41,32,114,111,111,116,32,61,32,114,111,111,116,46,115,117,
+98,115,116,114,40,48,44,32,45,49,41,59,10,9,9,9,9,105,102,32,40,114,111,111,
+116,32,61,61,32,34,34,41,32,114,111,111,116,32,61,32,34,46,34,59,10,9,9,9,
+125,10,9,9,9,118,97,114,32,102,111,108,100,101,114,32,61,32,112,97,99,107,32,61,
+61,32,34,34,32,63,32,114,111,111,116,32,58,32,114,111,111,116,32,43,32,34,47,34,
+32,43,32,112,97,99,107,46,115,112,108,105,116,40,34,46,34,41,46,106,111,105,110,40,
+34,47,34,41,59,10,9,9,9,105,102,32,40,33,115,121,115,46,70,105,108,101,83,121,
+115,116,101,109,46,101,120,105,115,116,115,40,102,111,108,100,101,114,41,32,124,124,32,33,
+115,121,115,46,70,105,108,101,83,121,115,116,101,109,46,105,115,68,105,114,101,99,116,111,
+114,121,40,102,111,108,100,101,114,41,41,32,99,111,110,116,105,110,117,101,59,10,9,9,
+9,102,111,117,110,100,32,61,32,116,114,117,101,59,10,9,9,9,102,111,114,32,40,102,
+105,108,101,32,105,110,32,115,121,115,46,70,105,108,101,83,121,115,116,101,109,46,114,101,
+97,100,68,105,114,101,99,116,111,114,121,40,102,111,108,100,101,114,41,41,32,123,10,9,
+9,9,9,118,97,114,32,110,97,109,101,32,61,32,102,105,108,101,46,115,117,98,115,116,
+114,40,48,44,32,102,105,108,101,46,108,101,110,103,116,104,32,45,32,51,41,59,10,9,
+9,9,9,105,102,32,40,83,116,114,105,110,103,84,111,111,108,115,46,101,110,100,115,87,
+105,116,104,40,102,105,108,101,44,32,34,46,104,120,34,41,32,38,38,32,110,97,109,101,
+46,105,110,100,101,120,79,102,40,34,46,34,41,32,60,32,48,41,32,123,10,9,9,9,
+9,9,105,102,32,40,102,105,108,101,32,33,61,32,34,105,109,112,111,114,116,46,104,120,
+34,32,38,38,32,33,115,107,105,112,40,112,114,101,102,105,120,32,43,32,110,97,109,101,
+41,41,32,67,111,110,116,101,120,116,46,103,101,116,77,111,100,117,108,101,40,112,114,101,
+102,105,120,32,43,32,110,97,109,101,41,59,10,9,9,9,9,125,32,101,108,115,101,32,
+105,102,32,40,114,101,99,32,38,38,32,115,121,115,46,70,105,108,101,83,121,115,116,101,
+109,46,105,115,68,105,114,101,99,116,111,114,121,40,102,111,108,100,101,114,32,43,32,34,
+47,34,32,43,32,102,105,108,101,41,32,38,38,32,33,115,107,105,112,40,112,114,101,102,
+105,120,32,43,32,102,105,108,101,41,41,10,9,9,9,9,9,105,110,99,108,117,100,101,
+70,114,111,109,40,112,114,101,102,105,120,32,43,32,102,105,108,101,44,32,116,114,117,101,
+44,32,105,103,110,111,114,101,44,32,99,108,97,115,115,80,97,116,104,115,41,59,10,9,
+9,9,125,10,9,9,125,10,9,9,105,102,32,40,99,108,97,115,115,80,97,116,104,115,
+32,61,61,32,110,117,108,108,41,32,102,111,114,32,40,110,97,109,101,32,105,110,32,98,
+117,105,108,116,73,110,40,112,97,99,107,41,41,32,123,10,9,9,9,102,111,117,110,100,
+32,61,32,116,114,117,101,59,10,9,9,9,118,97,114,32,105,110,110,101,114,32,61,32,
+83,116,114,105,110,103,84,111,111,108,115,46,101,110,100,115,87,105,116,104,40,110,97,109,
+101,44,32,34,46,34,41,59,10,9,9,9,105,102,32,40,105,110,110,101,114,41,32,110,
+97,109,101,32,61,32,110,97,109,101,46,115,117,98,115,116,114,40,48,44,32,110,97,109,
+101,46,108,101,110,103,116,104,32,45,32,49,41,59,10,9,9,9,105,102,32,40,115,107,
+105,112,40,112,114,101,102,105,120,32,43,32,110,97,109,101,41,41,32,99,111,110,116,105,
+110,117,101,59,10,9,9,9,105,102,32,40,33,105,110,110,101,114,41,32,67,111,110,116,
+101,120,116,46,103,101,116,77,111,100,117,108,101,40,112,114,101,102,105,120,32,43,32,110,
+97,109,101,41,59,10,9,9,9,101,108,115,101,32,105,102,32,40,114,101,99,41,32,105,
+110,99,108,117,100,101,70,114,111,109,40,112,114,101,102,105,120,32,43,32,110,97,109,101,
+44,32,116,114,117,101,44,32,105,103,110,111,114,101,44,32,110,117,108,108,41,59,10,9,
+9,125,10,9,9,114,101,116,117,114,110,32,102,111,117,110,100,59,10,9,125,10,9,47,
+42,32,79,110,108,121,32,116,104,101,32,74,97,118,97,83,99,114,105,112,116,32,97,110,
+100,32,76,117,97,32,111,117,116,112,117,116,32,104,97,118,101,32,97,32,112,108,97,99,
+101,32,102,111,114,32,102,111,114,101,105,103,110,32,116,101,120,116,46,32,42,47,10,9,
+112,117,98,108,105,99,32,115,116,97,116,105,99,32,102,117,110,99,116,105,111,110,32,105,
+110,99,108,117,100,101,70,105,108,101,40,102,105,108,101,58,83,116,114,105,110,103,44,32,
+112,111,115,105,116,105,111,110,58,73,110,99,108,117,100,101,80,111,115,105,116,105,111,110,
+32,61,32,84,111,112,41,58,69,120,112,114,10,9,9,114,101,116,117,114,110,32,115,119,
+105,116,99,104,32,40,112,111,115,105,116,105,111,110,32,58,32,83,116,114,105,110,103,41,
+46,116,111,76,111,119,101,114,67,97,115,101,40,41,32,123,10,9,9,9,99,97,115,101,
+32,34,116,111,112,34,32,124,32,34,99,108,111,115,117,114,101,34,58,32,109,97,99,114,
+111,32,123,125,59,10,9,9,9,99,97,115,101,32,34,105,110,108,105,110,101,34,58,32,
+116,104,114,111,119,32,34,85,78,83,85,80,80,79,82,84,69,68,58,32,67,111,109,112,
+105,108,101,114,46,105,110,99,108,117,100,101,70,105,108,101,32,105,110,32,105,110,108,105,
+110,101,32,109,111,100,101,32,105,115,32,102,111,114,32,74,97,118,97,83,99,114,105,112,
+116,32,97,110,100,32,76,117,97,34,59,10,9,9,9,99,97,115,101,32,95,58,32,67,
+111,110,116,101,120,116,46,101,114,114,111,114,40,34,117,110,107,110,111,119,110,32,105,110,
+99,108,117,100,101,70,105,108,101,32,112,111,115,105,116,105,111,110,58,32,34,32,43,32,
+112,111,115,105,116,105,111,110,44,32,67,111,110,116,101,120,116,46,99,117,114,114,101,110,
+116,80,111,115,40,41,41,59,10,9,9,125,10,9,112,117,98,108,105,99,32,115,116,97,
+116,105,99,32,102,117,110,99,116,105,111,110,32,97,108,108,111,119,80,97,99,107,97,103,
+101,40,118,58,83,116,114,105,110,103,41,58,86,111,105,100,32,123,125,10,9,112,117,98,
+108,105,99,32,115,116,97,116,105,99,32,102,117,110,99,116,105,111,110,32,102,108,117,115,
+104,68,105,115,107,67,97,99,104,101,40,41,58,86,111,105,100,59,10,9,35,101,110,100,
+10,125,10,10,101,110,117,109,32,97,98,115,116,114,97,99,116,32,78,117,108,108,83,97,
+102,101,116,121,77,111,100,101,40,83,116,114,105,110,103,41,32,116,111,32,83,116,114,105,
+110,103,32,123,10,9,118,97,114,32,79,102,102,59,10,9,118,97,114,32,76,111,111,115,
+101,59,10,9,118,97,114,32,83,116,114,105,99,116,59,10,9,118,97,114,32,83,116,114,
+105,99,116,84,104,114,101,97,100,101,100,59,10,125,10,10,101,110,117,109,32,97,98,115,
+116,114,97,99,116,32,73,110,99,108,117,100,101,80,111,115,105,116,105,111,110,40,83,116,
+114,105,110,103,41,32,102,114,111,109,32,83,116,114,105,110,103,32,116,111,32,83,116,114,
+105,110,103,32,123,10,9,118,97,114,32,84,111,112,32,61,32,34,116,111,112,34,59,10,
+9,118,97,114,32,67,108,111,115,117,114,101,32,61,32,34,99,108,111,115,117,114,101,34,
+59,10,9,118,97,114,32,73,110,108,105,110,101,32,61,32,34,105,110,108,105,110,101,34,
+59,10,125,10,10,116,121,112,101,100,101,102,32,77,101,116,97,100,97,116,97,68,101,115,
+99,114,105,112,116,105,111,110,32,61,32,123,10,9,102,105,110,97,108,32,109,101,116,97,
+100,97,116,97,58,83,116,114,105,110,103,59,10,9,102,105,110,97,108,32,100,111,99,58,
+83,116,114,105,110,103,59,10,9,64,58,111,112,116,105,111,110,97,108,32,102,105,110,97,
+108,32,108,105,110,107,115,58,65,114,114,97,121,60,83,116,114,105,110,103,62,59,10,9,
+64,58,111,112,116,105,111,110,97,108,32,102,105,110,97,108,32,112,97,114,97,109,115,58,
+65,114,114,97,121,60,83,116,114,105,110,103,62,59,10,9,64,58,111,112,116,105,111,110,
+97,108,32,102,105,110,97,108,32,112,108,97,116,102,111,114,109,115,58,65,114,114,97,121,
+60,80,108,97,116,102,111,114,109,62,59,10,9,64,58,111,112,116,105,111,110,97,108,32,
+102,105,110,97,108,32,116,97,114,103,101,116,115,58,65,114,114,97,121,60,77,101,116,97,
+100,97,116,97,84,97,114,103,101,116,62,59,10,125,10,10,116,121,112,101,100,101,102,32,
+68,101,102,105,110,101,68,101,115,99,114,105,112,116,105,111,110,32,61,32,123,10,9,102,
+105,110,97,108,32,100,101,102,105,110,101,58,83,116,114,105,110,103,59,10,9,102,105,110,
+97,108,32,100,111,99,58,83,116,114,105,110,103,59,10,9,64,58,111,112,116,105,111,110,
+97,108,32,102,105,110,97,108,32,108,105,110,107,115,58,65,114,114,97,121,60,83,116,114,
+105,110,103,62,59,10,9,64,58,111,112,116,105,111,110,97,108,32,102,105,110,97,108,32,
+112,97,114,97,109,115,58,65,114,114,97,121,60,83,116,114,105,110,103,62,59,10,9,64,
+58,111,112,116,105,111,110,97,108,32,102,105,110,97,108,32,112,108,97,116,102,111,114,109,
+115,58,65,114,114,97,121,60,80,108,97,116,102,111,114,109,62,59,10,125,10,10,47,42,
+32,72,111,119,32,116,104,101,32,114,117,110,110,105,110,103,32,98,117,105,108,100,32,119,
+97,115,32,115,116,97,114,116,101,100,46,32,42,47,10,116,121,112,101,100,101,102,32,67,
+111,109,112,105,108,101,114,67,111,110,102,105,103,117,114,97,116,105,111,110,32,61,32,123,
+10,9,102,105,110,97,108,32,118,101,114,115,105,111,110,58,73,110,116,59,10,9,102,105,
+110,97,108,32,97,114,103,115,58,65,114,114,97,121,60,83,116,114,105,110,103,62,59,10,
+9,102,105,110,97,108,32,100,101,98,117,103,58,66,111,111,108,59,10,9,102,105,110,97,
+108,32,118,101,114,98,111,115,101,58,66,111,111,108,59,10,9,102,105,110,97,108,32,102,
+111,112,116,105,109,105,122,101,58,66,111,111,108,59,10,9,102,105,110,97,108,32,112,108,
+97,116,102,111,114,109,58,80,108,97,116,102,111,114,109,59,10,9,102,105,110,97,108,32,
+112,108,97,116,102,111,114,109,67,111,110,102,105,103,58,80,108,97,116,102,111,114,109,67,
+111,110,102,105,103,59,10,9,102,105,110,97,108,32,115,116,100,80,97,116,104,58,65,114,
+114,97,121,60,83,116,114,105,110,103,62,59,10,9,102,105,110,97,108,32,109,97,105,110,
+67,108,97,115,115,58,84,121,112,101,80,97,116,104,59,10,9,102,105,110,97,108,32,112,
+97,99,107,97,103,101,82,117,108,101,115,58,77,97,112,60,83,116,114,105,110,103,44,32,
+80,97,99,107,97,103,101,82,117,108,101,62,59,10,125,10,10,101,110,117,109,32,80,97,
+99,107,97,103,101,82,117,108,101,32,123,10,9,70,111,114,98,105,100,100,101,110,59,10,
+9,68,105,114,101,99,116,111,114,121,40,112,97,116,104,58,83,116,114,105,110,103,41,59,
+10,9,82,101,109,97,112,40,112,97,116,104,58,83,116,114,105,110,103,41,59,10,125,10,0};
 static const unsigned char file_143[] = {
 112,97,99,107,97,103,101,32,104,97,120,101,46,109,97,99,114,111,59,10,10,105,109,112,
 111,114,116,32,104,97,120,101,46,109,97,99,114,111,46,69,120,112,114,59,10,10,99,108,
@@ -71162,368 +73789,372 @@ static const unsigned char file_158[] = {
 44,32,103,111,40,97,41,41,41,44,32,105,110,115,105,100,101,40,91,118,93,44,32,98,
 41,41,41,59,10,9,9,9,99,97,115,101,32,84,70,105,101,108,100,40,95,44,32,70,
 69,110,117,109,40,95,44,32,95,41,32,124,32,70,68,121,110,97,109,105,99,40,95,41,
-41,58,32,110,117,108,108,59,10,9,9,9,99,97,115,101,32,84,70,105,101,108,100,40,
-97,44,32,102,97,41,58,32,109,101,116,97,40,34,58,112,114,105,118,97,116,101,65,99,
-99,101,115,115,34,44,32,109,101,116,97,40,34,58,98,121,112,97,115,115,65,99,99,101,
-115,115,111,114,34,44,32,109,107,40,69,70,105,101,108,100,40,103,111,40,97,41,44,32,
-102,105,101,108,100,78,97,109,101,40,102,97,41,44,32,78,111,114,109,97,108,41,41,41,
-41,59,10,9,9,9,99,97,115,101,32,84,67,97,108,108,40,123,101,120,112,114,58,32,
-84,70,105,101,108,100,40,95,44,32,70,83,116,97,116,105,99,40,95,44,32,99,102,41,
-41,125,44,32,108,41,32,105,102,32,40,64,58,112,114,105,118,97,116,101,65,99,99,101,
-115,115,32,67,111,110,116,101,120,116,46,116,97,107,101,115,84,104,105,115,40,99,102,41,
-41,58,10,9,9,9,9,118,97,114,32,97,114,103,115,32,61,32,108,46,109,97,112,40,
-103,111,41,44,32,115,101,108,102,32,61,32,97,114,103,115,46,115,104,105,102,116,40,41,
-59,10,9,9,9,9,115,119,105,116,99,104,32,99,102,46,103,101,116,40,41,46,110,97,
-109,101,32,123,10,9,9,9,9,9,99,97,115,101,32,34,95,110,101,119,34,58,32,115,
-119,105,116,99,104,32,104,105,110,116,40,101,46,116,41,32,123,10,9,9,9,9,9,9,
-9,99,97,115,101,32,84,80,97,116,104,40,112,41,58,32,109,107,40,69,78,101,119,40,
-112,44,32,108,46,109,97,112,40,103,111,41,41,41,59,10,9,9,9,9,9,9,9,99,
-97,115,101,32,95,58,32,110,117,108,108,59,10,9,9,9,9,9,9,125,10,9,9,9,
-9,9,99,97,115,101,32,110,97,109,101,58,32,109,107,40,69,67,97,108,108,40,109,101,
-116,97,40,34,58,112,114,105,118,97,116,101,65,99,99,101,115,115,34,44,32,109,107,40,
-69,70,105,101,108,100,40,115,101,108,102,44,32,110,97,109,101,44,32,78,111,114,109,97,
-108,41,41,41,44,32,97,114,103,115,41,41,59,10,9,9,9,9,125,10,9,9,9,99,
-97,115,101,32,84,73,102,40,97,44,32,98,44,32,110,117,108,108,41,32,105,102,32,40,
-84,121,112,101,84,111,111,108,115,46,116,111,83,116,114,105,110,103,40,101,46,116,41,32,
-33,61,32,34,86,111,105,100,34,41,58,32,47,42,32,116,104,101,32,108,97,115,116,32,
-99,97,115,101,32,111,102,32,97,32,99,111,109,112,108,101,116,101,32,115,119,105,116,99,
-104,32,42,47,10,9,9,9,9,109,107,40,69,73,102,40,103,111,40,97,41,44,32,103,
-111,40,98,41,44,32,109,97,99,114,111,32,64,58,112,111,115,40,112,111,115,41,32,99,
-97,115,116,32,110,117,108,108,41,41,59,10,9,9,9,99,97,115,101,32,84,67,97,115,
-116,40,97,44,32,110,117,108,108,41,58,32,116,121,112,101,100,40,109,107,40,69,67,97,
-115,116,40,103,111,40,97,41,44,32,110,117,108,108,41,41,41,59,10,9,9,9,99,97,
-115,101,32,84,69,110,117,109,73,110,100,101,120,40,97,41,58,32,109,97,99,114,111,32,
-64,58,112,111,115,40,112,111,115,41,32,84,121,112,101,46,101,110,117,109,73,110,100,101,
-120,40,36,123,103,111,40,97,41,125,41,59,10,9,9,9,99,97,115,101,32,84,69,110,
-117,109,80,97,114,97,109,101,116,101,114,40,97,44,32,95,44,32,105,41,58,32,116,121,
-112,101,100,40,109,97,99,114,111,32,64,58,112,111,115,40,112,111,115,41,32,99,97,115,
-116,32,84,121,112,101,46,101,110,117,109,80,97,114,97,109,101,116,101,114,115,40,36,123,
-103,111,40,97,41,125,41,91,36,118,123,105,125,93,41,59,10,9,9,9,99,97,115,101,
-32,95,58,32,110,117,108,108,59,10,9,9,125,10,9,125,10,9,115,116,97,116,105,99,
-32,102,117,110,99,116,105,111,110,32,102,105,101,108,100,78,97,109,101,40,102,97,58,70,
-105,101,108,100,65,99,99,101,115,115,41,58,83,116,114,105,110,103,10,9,9,114,101,116,
-117,114,110,32,115,119,105,116,99,104,32,102,97,32,123,10,9,9,9,99,97,115,101,32,
-70,73,110,115,116,97,110,99,101,40,95,44,32,95,44,32,99,102,41,32,124,32,70,83,
-116,97,116,105,99,40,95,44,32,99,102,41,32,124,32,70,65,110,111,110,40,99,102,41,
-32,124,32,70,67,108,111,115,117,114,101,40,95,44,32,99,102,41,58,32,99,102,46,103,
-101,116,40,41,46,110,97,109,101,59,10,9,9,9,99,97,115,101,32,70,68,121,110,97,
+41,58,32,110,117,108,108,59,10,9,9,9,99,97,115,101,32,84,84,121,112,101,69,120,
+112,114,40,84,67,108,97,115,115,68,101,99,108,40,95,46,103,101,116,40,41,46,107,105,
+110,100,32,61,62,32,75,65,98,115,116,114,97,99,116,73,109,112,108,40,116,41,41,41,
+58,32,112,97,116,104,69,120,112,114,40,99,97,115,116,32,116,46,103,101,116,40,41,44,
+32,112,111,115,41,59,10,9,9,9,99,97,115,101,32,84,70,105,101,108,100,40,97,44,
+32,102,97,41,58,32,109,101,116,97,40,34,58,112,114,105,118,97,116,101,65,99,99,101,
+115,115,34,44,32,109,101,116,97,40,34,58,98,121,112,97,115,115,65,99,99,101,115,115,
+111,114,34,44,32,109,107,40,69,70,105,101,108,100,40,103,111,40,97,41,44,32,102,105,
+101,108,100,78,97,109,101,40,102,97,41,44,32,78,111,114,109,97,108,41,41,41,41,59,
+10,9,9,9,99,97,115,101,32,84,67,97,108,108,40,123,101,120,112,114,58,32,84,70,
+105,101,108,100,40,95,44,32,70,83,116,97,116,105,99,40,95,44,32,99,102,41,41,125,
+44,32,108,41,32,105,102,32,40,64,58,112,114,105,118,97,116,101,65,99,99,101,115,115,
+32,67,111,110,116,101,120,116,46,116,97,107,101,115,84,104,105,115,40,99,102,41,41,58,
+10,9,9,9,9,118,97,114,32,97,114,103,115,32,61,32,108,46,109,97,112,40,103,111,
+41,44,32,115,101,108,102,32,61,32,97,114,103,115,46,115,104,105,102,116,40,41,59,10,
+9,9,9,9,115,119,105,116,99,104,32,99,102,46,103,101,116,40,41,46,110,97,109,101,
+32,123,10,9,9,9,9,9,99,97,115,101,32,34,95,110,101,119,34,58,32,115,119,105,
+116,99,104,32,104,105,110,116,40,101,46,116,41,32,123,10,9,9,9,9,9,9,9,99,
+97,115,101,32,84,80,97,116,104,40,112,41,58,32,109,107,40,69,78,101,119,40,112,44,
+32,108,46,109,97,112,40,103,111,41,41,41,59,10,9,9,9,9,9,9,9,99,97,115,
+101,32,95,58,32,110,117,108,108,59,10,9,9,9,9,9,9,125,10,9,9,9,9,9,
+99,97,115,101,32,110,97,109,101,58,32,109,107,40,69,67,97,108,108,40,109,101,116,97,
+40,34,58,112,114,105,118,97,116,101,65,99,99,101,115,115,34,44,32,109,107,40,69,70,
+105,101,108,100,40,115,101,108,102,44,32,110,97,109,101,44,32,78,111,114,109,97,108,41,
+41,41,44,32,97,114,103,115,41,41,59,10,9,9,9,9,125,10,9,9,9,99,97,115,
+101,32,84,73,102,40,97,44,32,98,44,32,110,117,108,108,41,32,105,102,32,40,84,121,
+112,101,84,111,111,108,115,46,116,111,83,116,114,105,110,103,40,101,46,116,41,32,33,61,
+32,34,86,111,105,100,34,41,58,32,47,42,32,116,104,101,32,108,97,115,116,32,99,97,
+115,101,32,111,102,32,97,32,99,111,109,112,108,101,116,101,32,115,119,105,116,99,104,32,
+42,47,10,9,9,9,9,109,107,40,69,73,102,40,103,111,40,97,41,44,32,103,111,40,
+98,41,44,32,109,97,99,114,111,32,64,58,112,111,115,40,112,111,115,41,32,99,97,115,
+116,32,110,117,108,108,41,41,59,10,9,9,9,99,97,115,101,32,84,67,97,115,116,40,
+97,44,32,110,117,108,108,41,58,32,116,121,112,101,100,40,109,107,40,69,67,97,115,116,
+40,103,111,40,97,41,44,32,110,117,108,108,41,41,41,59,10,9,9,9,99,97,115,101,
+32,84,69,110,117,109,73,110,100,101,120,40,97,41,58,32,109,97,99,114,111,32,64,58,
+112,111,115,40,112,111,115,41,32,84,121,112,101,46,101,110,117,109,73,110,100,101,120,40,
+36,123,103,111,40,97,41,125,41,59,10,9,9,9,99,97,115,101,32,84,69,110,117,109,
+80,97,114,97,109,101,116,101,114,40,97,44,32,95,44,32,105,41,58,32,116,121,112,101,
+100,40,109,97,99,114,111,32,64,58,112,111,115,40,112,111,115,41,32,99,97,115,116,32,
+84,121,112,101,46,101,110,117,109,80,97,114,97,109,101,116,101,114,115,40,36,123,103,111,
+40,97,41,125,41,91,36,118,123,105,125,93,41,59,10,9,9,9,99,97,115,101,32,95,
+58,32,110,117,108,108,59,10,9,9,125,10,9,125,10,9,115,116,97,116,105,99,32,102,
+117,110,99,116,105,111,110,32,102,105,101,108,100,78,97,109,101,40,102,97,58,70,105,101,
+108,100,65,99,99,101,115,115,41,58,83,116,114,105,110,103,10,9,9,114,101,116,117,114,
+110,32,115,119,105,116,99,104,32,102,97,32,123,10,9,9,9,99,97,115,101,32,70,73,
+110,115,116,97,110,99,101,40,95,44,32,95,44,32,99,102,41,32,124,32,70,83,116,97,
+116,105,99,40,95,44,32,99,102,41,32,124,32,70,65,110,111,110,40,99,102,41,32,124,
+32,70,67,108,111,115,117,114,101,40,95,44,32,99,102,41,58,32,99,102,46,103,101,116,
+40,41,46,110,97,109,101,59,10,9,9,9,99,97,115,101,32,70,68,121,110,97,109,105,
+99,40,115,41,58,32,115,59,10,9,9,9,99,97,115,101,32,70,69,110,117,109,40,95,
+44,32,101,102,41,58,32,101,102,46,110,97,109,101,59,10,9,9,125,10,9,35,101,110,
+100,10,125,10,10,35,105,102,32,109,97,99,114,111,10,47,42,32,84,101,120,116,32,111,
+102,32,97,32,116,121,112,101,100,32,116,114,101,101,58,32,99,108,111,115,101,32,116,111,
+32,115,111,117,114,99,101,44,32,111,114,32,111,110,101,32,110,111,100,101,32,97,32,108,
+105,110,101,46,32,42,47,10,112,114,105,118,97,116,101,32,99,108,97,115,115,32,84,121,
+112,101,100,84,101,120,116,32,123,10,9,115,116,97,116,105,99,32,118,97,114,32,112,114,
+105,110,116,101,114,32,61,32,110,101,119,32,80,114,105,110,116,101,114,40,41,59,10,10,
+9,115,116,97,116,105,99,32,102,117,110,99,116,105,111,110,32,111,112,40,111,58,66,105,
+110,111,112,41,32,114,101,116,117,114,110,32,112,114,105,110,116,101,114,46,112,114,105,110,
+116,66,105,110,111,112,40,111,41,59,10,9,115,116,97,116,105,99,32,102,117,110,99,116,
+105,111,110,32,116,121,112,101,40,116,58,84,121,112,101,41,32,114,101,116,117,114,110,32,
+84,121,112,101,84,111,111,108,115,46,116,111,83,116,114,105,110,103,40,116,41,59,10,9,
+115,116,97,116,105,99,32,102,117,110,99,116,105,111,110,32,112,97,116,104,40,112,58,65,
+114,114,97,121,60,83,116,114,105,110,103,62,44,32,110,97,109,101,58,83,116,114,105,110,
+103,41,32,114,101,116,117,114,110,32,112,46,99,111,110,99,97,116,40,91,110,97,109,101,
+93,41,46,106,111,105,110,40,34,46,34,41,59,10,9,115,116,97,116,105,99,32,102,117,
+110,99,116,105,111,110,32,109,111,100,117,108,101,40,109,58,77,111,100,117,108,101,84,121,
+112,101,41,10,9,9,114,101,116,117,114,110,32,115,119,105,116,99,104,32,109,32,123,10,
+9,9,9,99,97,115,101,32,84,67,108,97,115,115,68,101,99,108,40,95,46,103,101,116,
+40,41,32,61,62,32,99,41,58,32,112,97,116,104,40,99,46,112,97,99,107,44,32,99,
+46,110,97,109,101,41,59,10,9,9,9,99,97,115,101,32,84,69,110,117,109,68,101,99,
+108,40,95,46,103,101,116,40,41,32,61,62,32,99,41,58,32,112,97,116,104,40,99,46,
+112,97,99,107,44,32,99,46,110,97,109,101,41,59,10,9,9,9,99,97,115,101,32,84,
+84,121,112,101,68,101,99,108,40,95,46,103,101,116,40,41,32,61,62,32,99,41,58,32,
+112,97,116,104,40,99,46,112,97,99,107,44,32,99,46,110,97,109,101,41,59,10,9,9,
+9,99,97,115,101,32,84,65,98,115,116,114,97,99,116,40,95,46,103,101,116,40,41,32,
+61,62,32,99,41,58,32,112,97,116,104,40,99,46,112,97,99,107,44,32,99,46,110,97,
+109,101,41,59,10,9,9,125,10,9,115,116,97,116,105,99,32,102,117,110,99,116,105,111,
+110,32,99,111,110,115,116,97,110,116,40,99,58,84,67,111,110,115,116,97,110,116,41,10,
+9,9,114,101,116,117,114,110,32,115,119,105,116,99,104,32,99,32,123,10,9,9,9,99,
+97,115,101,32,84,73,110,116,40,105,41,58,32,83,116,100,46,115,116,114,105,110,103,40,
+105,41,59,10,9,9,9,99,97,115,101,32,84,70,108,111,97,116,40,115,41,58,32,115,
+59,10,9,9,9,99,97,115,101,32,84,83,116,114,105,110,103,40,115,41,58,32,112,114,
+105,110,116,101,114,46,112,114,105,110,116,83,116,114,105,110,103,40,115,41,59,10,9,9,
+9,99,97,115,101,32,84,66,111,111,108,40,98,41,58,32,98,32,63,32,34,116,114,117,
+101,34,32,58,32,34,102,97,108,115,101,34,59,10,9,9,9,99,97,115,101,32,84,78,
+117,108,108,58,32,34,110,117,108,108,34,59,10,9,9,9,99,97,115,101,32,84,84,104,
+105,115,58,32,34,116,104,105,115,34,59,10,9,9,9,99,97,115,101,32,84,83,117,112,
+101,114,58,32,34,115,117,112,101,114,34,59,10,9,9,125,10,9,115,116,97,116,105,99,
+32,102,117,110,99,116,105,111,110,32,102,105,101,108,100,78,97,109,101,40,102,58,70,105,
+101,108,100,65,99,99,101,115,115,41,10,9,9,114,101,116,117,114,110,32,115,119,105,116,
+99,104,32,102,32,123,10,9,9,9,99,97,115,101,32,70,73,110,115,116,97,110,99,101,
+40,95,44,32,95,44,32,95,46,103,101,116,40,41,32,61,62,32,99,41,32,124,32,70,
+83,116,97,116,105,99,40,95,44,32,95,46,103,101,116,40,41,32,61,62,32,99,41,32,
+124,32,70,65,110,111,110,40,95,46,103,101,116,40,41,32,61,62,32,99,41,32,124,32,
+70,67,108,111,115,117,114,101,40,95,44,32,95,46,103,101,116,40,41,32,61,62,32,99,
+41,58,32,99,46,110,97,109,101,59,10,9,9,9,99,97,115,101,32,70,68,121,110,97,
 109,105,99,40,115,41,58,32,115,59,10,9,9,9,99,97,115,101,32,70,69,110,117,109,
-40,95,44,32,101,102,41,58,32,101,102,46,110,97,109,101,59,10,9,9,125,10,9,35,
-101,110,100,10,125,10,10,35,105,102,32,109,97,99,114,111,10,47,42,32,84,101,120,116,
-32,111,102,32,97,32,116,121,112,101,100,32,116,114,101,101,58,32,99,108,111,115,101,32,
-116,111,32,115,111,117,114,99,101,44,32,111,114,32,111,110,101,32,110,111,100,101,32,97,
-32,108,105,110,101,46,32,42,47,10,112,114,105,118,97,116,101,32,99,108,97,115,115,32,
-84,121,112,101,100,84,101,120,116,32,123,10,9,115,116,97,116,105,99,32,118,97,114,32,
-112,114,105,110,116,101,114,32,61,32,110,101,119,32,80,114,105,110,116,101,114,40,41,59,
-10,10,9,115,116,97,116,105,99,32,102,117,110,99,116,105,111,110,32,111,112,40,111,58,
-66,105,110,111,112,41,32,114,101,116,117,114,110,32,112,114,105,110,116,101,114,46,112,114,
-105,110,116,66,105,110,111,112,40,111,41,59,10,9,115,116,97,116,105,99,32,102,117,110,
-99,116,105,111,110,32,116,121,112,101,40,116,58,84,121,112,101,41,32,114,101,116,117,114,
-110,32,84,121,112,101,84,111,111,108,115,46,116,111,83,116,114,105,110,103,40,116,41,59,
-10,9,115,116,97,116,105,99,32,102,117,110,99,116,105,111,110,32,112,97,116,104,40,112,
-58,65,114,114,97,121,60,83,116,114,105,110,103,62,44,32,110,97,109,101,58,83,116,114,
-105,110,103,41,32,114,101,116,117,114,110,32,112,46,99,111,110,99,97,116,40,91,110,97,
-109,101,93,41,46,106,111,105,110,40,34,46,34,41,59,10,9,115,116,97,116,105,99,32,
-102,117,110,99,116,105,111,110,32,109,111,100,117,108,101,40,109,58,77,111,100,117,108,101,
-84,121,112,101,41,10,9,9,114,101,116,117,114,110,32,115,119,105,116,99,104,32,109,32,
-123,10,9,9,9,99,97,115,101,32,84,67,108,97,115,115,68,101,99,108,40,95,46,103,
-101,116,40,41,32,61,62,32,99,41,58,32,112,97,116,104,40,99,46,112,97,99,107,44,
-32,99,46,110,97,109,101,41,59,10,9,9,9,99,97,115,101,32,84,69,110,117,109,68,
-101,99,108,40,95,46,103,101,116,40,41,32,61,62,32,99,41,58,32,112,97,116,104,40,
-99,46,112,97,99,107,44,32,99,46,110,97,109,101,41,59,10,9,9,9,99,97,115,101,
-32,84,84,121,112,101,68,101,99,108,40,95,46,103,101,116,40,41,32,61,62,32,99,41,
-58,32,112,97,116,104,40,99,46,112,97,99,107,44,32,99,46,110,97,109,101,41,59,10,
-9,9,9,99,97,115,101,32,84,65,98,115,116,114,97,99,116,40,95,46,103,101,116,40,
-41,32,61,62,32,99,41,58,32,112,97,116,104,40,99,46,112,97,99,107,44,32,99,46,
-110,97,109,101,41,59,10,9,9,125,10,9,115,116,97,116,105,99,32,102,117,110,99,116,
-105,111,110,32,99,111,110,115,116,97,110,116,40,99,58,84,67,111,110,115,116,97,110,116,
-41,10,9,9,114,101,116,117,114,110,32,115,119,105,116,99,104,32,99,32,123,10,9,9,
-9,99,97,115,101,32,84,73,110,116,40,105,41,58,32,83,116,100,46,115,116,114,105,110,
-103,40,105,41,59,10,9,9,9,99,97,115,101,32,84,70,108,111,97,116,40,115,41,58,
-32,115,59,10,9,9,9,99,97,115,101,32,84,83,116,114,105,110,103,40,115,41,58,32,
-112,114,105,110,116,101,114,46,112,114,105,110,116,83,116,114,105,110,103,40,115,41,59,10,
-9,9,9,99,97,115,101,32,84,66,111,111,108,40,98,41,58,32,98,32,63,32,34,116,
-114,117,101,34,32,58,32,34,102,97,108,115,101,34,59,10,9,9,9,99,97,115,101,32,
-84,78,117,108,108,58,32,34,110,117,108,108,34,59,10,9,9,9,99,97,115,101,32,84,
-84,104,105,115,58,32,34,116,104,105,115,34,59,10,9,9,9,99,97,115,101,32,84,83,
-117,112,101,114,58,32,34,115,117,112,101,114,34,59,10,9,9,125,10,9,115,116,97,116,
-105,99,32,102,117,110,99,116,105,111,110,32,102,105,101,108,100,78,97,109,101,40,102,58,
-70,105,101,108,100,65,99,99,101,115,115,41,10,9,9,114,101,116,117,114,110,32,115,119,
-105,116,99,104,32,102,32,123,10,9,9,9,99,97,115,101,32,70,73,110,115,116,97,110,
-99,101,40,95,44,32,95,44,32,95,46,103,101,116,40,41,32,61,62,32,99,41,32,124,
-32,70,83,116,97,116,105,99,40,95,44,32,95,46,103,101,116,40,41,32,61,62,32,99,
-41,32,124,32,70,65,110,111,110,40,95,46,103,101,116,40,41,32,61,62,32,99,41,32,
-124,32,70,67,108,111,115,117,114,101,40,95,44,32,95,46,103,101,116,40,41,32,61,62,
-32,99,41,58,32,99,46,110,97,109,101,59,10,9,9,9,99,97,115,101,32,70,68,121,
-110,97,109,105,99,40,115,41,58,32,115,59,10,9,9,9,99,97,115,101,32,70,69,110,
-117,109,40,95,44,32,99,41,58,32,99,46,110,97,109,101,59,10,9,9,125,10,9,115,
-116,97,116,105,99,32,102,117,110,99,116,105,111,110,32,109,101,116,97,40,109,58,77,101,
-116,97,100,97,116,97,69,110,116,114,121,41,10,9,9,114,101,116,117,114,110,32,109,46,
-110,97,109,101,32,43,32,40,109,46,112,97,114,97,109,115,32,61,61,32,110,117,108,108,
-32,124,124,32,109,46,112,97,114,97,109,115,46,108,101,110,103,116,104,32,61,61,32,48,
-32,63,32,34,34,32,58,32,34,40,34,32,43,32,112,114,105,110,116,101,114,46,112,114,
-105,110,116,69,120,112,114,115,40,109,46,112,97,114,97,109,115,44,32,34,44,32,34,41,
-32,43,32,34,41,34,41,59,10,10,9,47,42,32,116,111,112,58,32,102,117,110,99,116,
-105,111,110,115,32,119,114,105,116,116,101,110,32,119,105,116,104,111,117,116,32,116,104,101,
-32,107,101,121,119,111,114,100,32,42,47,10,9,112,117,98,108,105,99,32,115,116,97,116,
-105,99,32,102,117,110,99,116,105,111,110,32,115,111,117,114,99,101,40,101,58,84,121,112,
-101,100,69,120,112,114,44,32,116,97,98,115,58,83,116,114,105,110,103,44,32,116,111,112,
-32,61,32,102,97,108,115,101,41,58,83,116,114,105,110,103,32,123,10,9,9,105,110,108,
+40,95,44,32,99,41,58,32,99,46,110,97,109,101,59,10,9,9,125,10,9,115,116,97,
+116,105,99,32,102,117,110,99,116,105,111,110,32,109,101,116,97,40,109,58,77,101,116,97,
+100,97,116,97,69,110,116,114,121,41,10,9,9,114,101,116,117,114,110,32,109,46,110,97,
+109,101,32,43,32,40,109,46,112,97,114,97,109,115,32,61,61,32,110,117,108,108,32,124,
+124,32,109,46,112,97,114,97,109,115,46,108,101,110,103,116,104,32,61,61,32,48,32,63,
+32,34,34,32,58,32,34,40,34,32,43,32,112,114,105,110,116,101,114,46,112,114,105,110,
+116,69,120,112,114,115,40,109,46,112,97,114,97,109,115,44,32,34,44,32,34,41,32,43,
+32,34,41,34,41,59,10,10,9,47,42,32,116,111,112,58,32,102,117,110,99,116,105,111,
+110,115,32,119,114,105,116,116,101,110,32,119,105,116,104,111,117,116,32,116,104,101,32,107,
+101,121,119,111,114,100,32,42,47,10,9,112,117,98,108,105,99,32,115,116,97,116,105,99,
+32,102,117,110,99,116,105,111,110,32,115,111,117,114,99,101,40,101,58,84,121,112,101,100,
+69,120,112,114,44,32,116,97,98,115,58,83,116,114,105,110,103,44,32,116,111,112,32,61,
+32,102,97,108,115,101,41,58,83,116,114,105,110,103,32,123,10,9,9,105,110,108,105,110,
+101,32,102,117,110,99,116,105,111,110,32,103,111,40,120,58,84,121,112,101,100,69,120,112,
+114,41,32,114,101,116,117,114,110,32,115,111,117,114,99,101,40,120,44,32,116,97,98,115,
+41,59,10,9,9,105,110,108,105,110,101,32,102,117,110,99,116,105,111,110,32,108,105,115,
+116,40,108,58,65,114,114,97,121,60,84,121,112,101,100,69,120,112,114,62,41,32,114,101,
+116,117,114,110,32,108,46,109,97,112,40,120,32,45,62,32,115,111,117,114,99,101,40,120,
+44,32,116,97,98,115,41,41,46,106,111,105,110,40,34,44,32,34,41,59,10,9,9,118,
+97,114,32,105,110,110,101,114,32,61,32,116,97,98,115,32,43,32,34,92,116,34,59,10,
+9,9,114,101,116,117,114,110,32,115,119,105,116,99,104,32,101,46,101,120,112,114,32,123,
+10,9,9,9,99,97,115,101,32,84,67,111,110,115,116,40,99,41,58,32,99,111,110,115,
+116,97,110,116,40,99,41,59,10,9,9,9,99,97,115,101,32,84,76,111,99,97,108,40,
+118,41,58,32,118,46,110,97,109,101,59,10,9,9,9,99,97,115,101,32,84,73,100,101,
+110,116,40,115,41,58,32,115,59,10,9,9,9,99,97,115,101,32,84,65,114,114,97,121,
+40,97,44,32,98,41,58,32,103,111,40,97,41,32,43,32,34,91,34,32,43,32,103,111,
+40,98,41,32,43,32,34,93,34,59,10,9,9,9,99,97,115,101,32,84,66,105,110,111,
+112,40,111,44,32,97,44,32,98,41,58,32,103,111,40,97,41,32,43,32,34,32,34,32,
+43,32,111,112,40,111,41,32,43,32,34,32,34,32,43,32,103,111,40,98,41,59,10,9,
+9,9,99,97,115,101,32,84,70,105,101,108,100,40,97,44,32,102,41,58,32,103,111,40,
+97,41,32,43,32,34,46,34,32,43,32,102,105,101,108,100,78,97,109,101,40,102,41,59,
+10,9,9,9,99,97,115,101,32,84,84,121,112,101,69,120,112,114,40,109,41,58,32,109,
+111,100,117,108,101,40,109,41,59,10,9,9,9,99,97,115,101,32,84,80,97,114,101,110,
+116,104,101,115,105,115,40,97,41,58,32,34,40,34,32,43,32,103,111,40,97,41,32,43,
+32,34,41,34,59,10,9,9,9,99,97,115,101,32,84,79,98,106,101,99,116,68,101,99,
+108,40,108,41,58,32,34,123,34,32,43,32,91,102,111,114,32,40,102,32,105,110,32,108,
+41,32,102,46,110,97,109,101,32,43,32,34,32,58,32,34,32,43,32,103,111,40,102,46,
+101,120,112,114,41,93,46,106,111,105,110,40,34,44,32,34,41,32,43,32,34,125,34,59,
+10,9,9,9,99,97,115,101,32,84,65,114,114,97,121,68,101,99,108,40,108,41,58,32,
+34,91,34,32,43,32,108,105,115,116,40,108,41,32,43,32,34,93,34,59,10,9,9,9,
+99,97,115,101,32,84,67,97,108,108,40,97,44,32,108,41,58,32,103,111,40,97,41,32,
+43,32,34,40,34,32,43,32,108,105,115,116,40,108,41,32,43,32,34,41,34,59,10,9,
+9,9,99,97,115,101,32,84,78,101,119,40,95,46,103,101,116,40,41,32,61,62,32,99,
+44,32,95,44,32,108,41,58,32,34,110,101,119,32,34,32,43,32,112,97,116,104,40,99,
+46,112,97,99,107,44,32,99,46,110,97,109,101,41,32,43,32,34,40,34,32,43,32,108,
+105,115,116,40,108,41,32,43,32,34,41,34,59,10,9,9,9,99,97,115,101,32,84,85,
+110,111,112,40,111,44,32,102,97,108,115,101,44,32,97,41,58,32,112,114,105,110,116,101,
+114,46,112,114,105,110,116,85,110,111,112,40,111,41,32,43,32,34,32,34,32,43,32,103,
+111,40,97,41,59,10,9,9,9,99,97,115,101,32,84,85,110,111,112,40,111,44,32,116,
+114,117,101,44,32,97,41,58,32,103,111,40,97,41,32,43,32,34,32,34,32,43,32,112,
+114,105,110,116,101,114,46,112,114,105,110,116,85,110,111,112,40,111,41,59,10,9,9,9,
+99,97,115,101,32,84,70,117,110,99,116,105,111,110,40,102,41,58,10,9,9,9,9,40,
+116,111,112,32,63,32,34,34,32,58,32,34,102,117,110,99,116,105,111,110,34,41,32,43,
+32,34,40,34,32,43,32,91,102,111,114,32,40,97,32,105,110,32,102,46,97,114,103,115,
+41,32,97,46,118,46,110,97,109,101,32,43,32,34,58,34,32,43,32,116,121,112,101,40,
+97,46,118,46,116,41,32,43,32,40,97,46,118,97,108,117,101,32,61,61,32,110,117,108,
+108,32,63,32,34,34,32,58,32,34,32,61,32,34,32,43,32,103,111,40,97,46,118,97,
+108,117,101,41,41,93,46,106,111,105,110,40,34,44,32,34,41,32,43,32,34,41,32,34,
+32,43,32,103,111,40,102,46,101,120,112,114,41,59,10,9,9,9,99,97,115,101,32,84,
+86,97,114,40,118,44,32,97,41,58,32,34,118,97,114,32,34,32,43,32,118,46,110,97,
+109,101,32,43,32,40,97,32,61,61,32,110,117,108,108,32,63,32,34,34,32,58,32,34,
+32,61,32,34,32,43,32,103,111,40,97,41,41,59,10,9,9,9,99,97,115,101,32,84,
+66,108,111,99,107,40,91,93,41,58,32,34,123,125,34,59,10,9,9,9,99,97,115,101,
+32,84,66,108,111,99,107,40,108,41,58,32,34,123,92,110,34,32,43,32,91,102,111,114,
+32,40,120,32,105,110,32,108,41,32,105,110,110,101,114,32,43,32,115,111,117,114,99,101,
+40,120,44,32,105,110,110,101,114,44,32,116,111,112,41,32,43,32,34,59,92,110,34,93,
+46,106,111,105,110,40,34,34,41,32,43,32,116,97,98,115,32,43,32,34,125,34,59,10,
+9,9,9,99,97,115,101,32,84,70,111,114,40,118,44,32,97,44,32,98,41,58,32,34,
+102,111,114,32,40,34,32,43,32,118,46,110,97,109,101,32,43,32,34,32,105,110,32,34,
+32,43,32,103,111,40,97,41,32,43,32,34,41,32,34,32,43,32,103,111,40,98,41,59,
+10,9,9,9,99,97,115,101,32,84,73,102,40,97,44,32,98,44,32,99,41,58,32,34,
+105,102,32,40,34,32,43,32,103,111,40,97,41,32,43,32,34,41,32,34,32,43,32,103,
+111,40,98,41,32,43,32,40,99,32,61,61,32,110,117,108,108,32,63,32,34,34,32,58,
+32,34,32,101,108,115,101,32,34,32,43,32,103,111,40,99,41,41,59,10,9,9,9,99,
+97,115,101,32,84,87,104,105,108,101,40,97,44,32,98,44,32,116,114,117,101,41,58,32,
+34,119,104,105,108,101,32,40,34,32,43,32,103,111,40,97,41,32,43,32,34,41,32,34,
+32,43,32,103,111,40,98,41,59,10,9,9,9,99,97,115,101,32,84,87,104,105,108,101,
+40,97,44,32,98,44,32,102,97,108,115,101,41,58,32,34,100,111,32,40,34,32,43,32,
+103,111,40,98,41,32,43,32,34,41,32,119,104,105,108,101,40,34,32,43,32,103,111,40,
+97,41,32,43,32,34,41,34,59,10,9,9,9,99,97,115,101,32,84,83,119,105,116,99,
+104,40,97,44,32,99,97,115,101,115,44,32,100,41,58,10,9,9,9,9,118,97,114,32,
+115,32,61,32,34,115,119,105,116,99,104,32,40,34,32,43,32,103,111,40,97,41,32,43,
+32,34,41,32,123,92,110,34,59,10,9,9,9,9,102,111,114,32,40,99,32,105,110,32,
+99,97,115,101,115,41,32,115,32,43,61,32,105,110,110,101,114,32,43,32,34,99,97,115,
+101,32,34,32,43,32,108,105,115,116,40,99,46,118,97,108,117,101,115,41,32,43,32,34,
+58,32,34,32,43,32,115,111,117,114,99,101,40,99,46,101,120,112,114,44,32,105,110,110,
+101,114,44,32,116,111,112,41,32,43,32,34,59,92,110,34,59,10,9,9,9,9,105,102,
+32,40,100,32,33,61,32,110,117,108,108,41,32,115,32,43,61,32,105,110,110,101,114,32,
+43,32,34,100,101,102,97,117,108,116,58,32,34,32,43,32,115,111,117,114,99,101,40,100,
+44,32,105,110,110,101,114,44,32,116,111,112,41,32,43,32,34,92,110,34,59,10,9,9,
+9,9,115,32,43,32,116,97,98,115,32,43,32,34,125,34,59,10,9,9,9,99,97,115,
+101,32,84,84,114,121,40,97,44,32,108,41,58,32,34,116,114,121,32,34,32,43,32,103,
+111,40,97,41,32,43,32,91,102,111,114,32,40,99,32,105,110,32,108,41,32,34,32,99,
+97,116,99,104,32,40,34,32,43,32,99,46,118,46,110,97,109,101,32,43,32,34,58,34,
+32,43,32,116,121,112,101,40,99,46,118,46,116,41,32,43,32,34,41,32,34,32,43,32,
+103,111,40,99,46,101,120,112,114,41,93,46,106,111,105,110,40,34,44,32,34,41,59,10,
+9,9,9,99,97,115,101,32,84,82,101,116,117,114,110,40,97,41,58,32,97,32,61,61,
+32,110,117,108,108,32,63,32,34,114,101,116,117,114,110,34,32,58,32,34,114,101,116,117,
+114,110,32,34,32,43,32,103,111,40,97,41,59,10,9,9,9,99,97,115,101,32,84,66,
+114,101,97,107,58,32,34,98,114,101,97,107,34,59,10,9,9,9,99,97,115,101,32,84,
+67,111,110,116,105,110,117,101,58,32,34,99,111,110,116,105,110,117,101,34,59,10,9,9,
+9,99,97,115,101,32,84,84,104,114,111,119,40,97,41,58,32,34,116,104,114,111,119,32,
+34,32,43,32,103,111,40,97,41,59,10,9,9,9,99,97,115,101,32,84,67,97,115,116,
+40,97,44,32,110,117,108,108,41,58,32,34,99,97,115,116,32,34,32,43,32,103,111,40,
+97,41,59,10,9,9,9,99,97,115,101,32,84,67,97,115,116,40,97,44,32,109,41,58,
+32,34,99,97,115,116,32,40,34,32,43,32,103,111,40,97,41,32,43,32,34,44,34,32,
+43,32,109,111,100,117,108,101,40,109,41,32,43,32,34,41,34,59,10,9,9,9,99,97,
+115,101,32,84,77,101,116,97,40,109,44,32,97,41,58,32,34,64,34,32,43,32,109,101,
+116,97,40,109,41,32,43,32,34,32,34,32,43,32,103,111,40,97,41,59,10,9,9,9,
+99,97,115,101,32,84,69,110,117,109,80,97,114,97,109,101,116,101,114,40,97,44,32,95,
+44,32,105,41,58,32,103,111,40,97,41,32,43,32,34,91,34,32,43,32,105,32,43,32,
+34,93,34,59,10,9,9,9,99,97,115,101,32,84,69,110,117,109,73,110,100,101,120,40,
+97,41,58,32,34,101,110,117,109,73,110,100,101,120,32,34,32,43,32,103,111,40,97,41,
+59,10,9,9,125,10,9,125,10,10,9,115,116,97,116,105,99,32,102,117,110,99,116,105,
+111,110,32,112,97,114,116,115,40,116,97,98,115,58,83,116,114,105,110,103,44,32,108,58,
+65,114,114,97,121,60,83,116,114,105,110,103,62,41,10,9,9,114,101,116,117,114,110,32,
+108,46,108,101,110,103,116,104,32,61,61,32,48,32,63,32,34,34,32,58,32,108,46,108,
+101,110,103,116,104,32,61,61,32,49,32,38,38,32,108,91,48,93,46,105,110,100,101,120,
+79,102,40,34,92,110,34,41,32,60,32,48,32,63,32,34,32,34,32,43,32,108,91,48,
+93,32,58,32,91,102,111,114,32,40,115,32,105,110,32,108,41,32,34,92,110,34,32,43,
+32,116,97,98,115,32,43,32,34,92,116,34,32,43,32,115,93,46,106,111,105,110,40,34,
+34,41,59,10,9,115,116,97,116,105,99,32,102,117,110,99,116,105,111,110,32,108,111,99,
+97,108,40,118,58,84,86,97,114,44,32,63,116,58,84,121,112,101,41,32,114,101,116,117,
+114,110,32,34,91,76,111,99,97,108,32,34,32,43,32,118,46,110,97,109,101,32,43,32,
+34,40,34,32,43,32,118,46,105,100,32,43,32,34,41,58,34,32,43,32,116,121,112,101,
+40,118,46,116,41,32,43,32,40,116,32,61,61,32,110,117,108,108,32,63,32,34,34,32,
+58,32,34,58,34,32,43,32,116,121,112,101,40,116,41,41,32,43,32,34,93,34,59,10,
+10,9,112,117,98,108,105,99,32,115,116,97,116,105,99,32,102,117,110,99,116,105,111,110,
+32,116,114,101,101,40,101,58,84,121,112,101,100,69,120,112,114,44,32,116,97,98,115,58,
+83,116,114,105,110,103,41,58,83,116,114,105,110,103,32,123,10,9,9,118,97,114,32,105,
+110,110,101,114,32,61,32,116,97,98,115,32,43,32,34,92,116,34,44,32,100,101,101,112,
+32,61,32,105,110,110,101,114,32,43,32,34,92,116,34,59,10,9,9,102,117,110,99,116,
+105,111,110,32,110,111,100,101,40,110,97,109,101,58,83,116,114,105,110,103,44,32,108,58,
+65,114,114,97,121,60,83,116,114,105,110,103,62,41,32,114,101,116,117,114,110,32,34,91,
+34,32,43,32,110,97,109,101,32,43,32,34,58,34,32,43,32,116,121,112,101,40,101,46,
+116,41,32,43,32,34,93,34,32,43,32,112,97,114,116,115,40,116,97,98,115,44,32,108,
+41,59,10,9,9,102,117,110,99,116,105,111,110,32,115,117,98,40,110,97,109,101,58,83,
+116,114,105,110,103,44,32,116,58,84,121,112,101,44,32,108,58,65,114,114,97,121,60,83,
+116,114,105,110,103,62,41,32,114,101,116,117,114,110,32,34,91,34,32,43,32,110,97,109,
+101,32,43,32,34,58,34,32,43,32,116,121,112,101,40,116,41,32,43,32,34,93,34,32,
+43,32,112,97,114,116,115,40,105,110,110,101,114,44,32,108,41,59,10,9,9,105,110,108,
 105,110,101,32,102,117,110,99,116,105,111,110,32,103,111,40,120,58,84,121,112,101,100,69,
-120,112,114,41,32,114,101,116,117,114,110,32,115,111,117,114,99,101,40,120,44,32,116,97,
-98,115,41,59,10,9,9,105,110,108,105,110,101,32,102,117,110,99,116,105,111,110,32,108,
-105,115,116,40,108,58,65,114,114,97,121,60,84,121,112,101,100,69,120,112,114,62,41,32,
-114,101,116,117,114,110,32,108,46,109,97,112,40,120,32,45,62,32,115,111,117,114,99,101,
-40,120,44,32,116,97,98,115,41,41,46,106,111,105,110,40,34,44,32,34,41,59,10,9,
-9,118,97,114,32,105,110,110,101,114,32,61,32,116,97,98,115,32,43,32,34,92,116,34,
-59,10,9,9,114,101,116,117,114,110,32,115,119,105,116,99,104,32,101,46,101,120,112,114,
-32,123,10,9,9,9,99,97,115,101,32,84,67,111,110,115,116,40,99,41,58,32,99,111,
-110,115,116,97,110,116,40,99,41,59,10,9,9,9,99,97,115,101,32,84,76,111,99,97,
-108,40,118,41,58,32,118,46,110,97,109,101,59,10,9,9,9,99,97,115,101,32,84,73,
-100,101,110,116,40,115,41,58,32,115,59,10,9,9,9,99,97,115,101,32,84,65,114,114,
-97,121,40,97,44,32,98,41,58,32,103,111,40,97,41,32,43,32,34,91,34,32,43,32,
-103,111,40,98,41,32,43,32,34,93,34,59,10,9,9,9,99,97,115,101,32,84,66,105,
-110,111,112,40,111,44,32,97,44,32,98,41,58,32,103,111,40,97,41,32,43,32,34,32,
-34,32,43,32,111,112,40,111,41,32,43,32,34,32,34,32,43,32,103,111,40,98,41,59,
-10,9,9,9,99,97,115,101,32,84,70,105,101,108,100,40,97,44,32,102,41,58,32,103,
-111,40,97,41,32,43,32,34,46,34,32,43,32,102,105,101,108,100,78,97,109,101,40,102,
-41,59,10,9,9,9,99,97,115,101,32,84,84,121,112,101,69,120,112,114,40,109,41,58,
-32,109,111,100,117,108,101,40,109,41,59,10,9,9,9,99,97,115,101,32,84,80,97,114,
-101,110,116,104,101,115,105,115,40,97,41,58,32,34,40,34,32,43,32,103,111,40,97,41,
-32,43,32,34,41,34,59,10,9,9,9,99,97,115,101,32,84,79,98,106,101,99,116,68,
-101,99,108,40,108,41,58,32,34,123,34,32,43,32,91,102,111,114,32,40,102,32,105,110,
-32,108,41,32,102,46,110,97,109,101,32,43,32,34,32,58,32,34,32,43,32,103,111,40,
-102,46,101,120,112,114,41,93,46,106,111,105,110,40,34,44,32,34,41,32,43,32,34,125,
-34,59,10,9,9,9,99,97,115,101,32,84,65,114,114,97,121,68,101,99,108,40,108,41,
-58,32,34,91,34,32,43,32,108,105,115,116,40,108,41,32,43,32,34,93,34,59,10,9,
-9,9,99,97,115,101,32,84,67,97,108,108,40,97,44,32,108,41,58,32,103,111,40,97,
-41,32,43,32,34,40,34,32,43,32,108,105,115,116,40,108,41,32,43,32,34,41,34,59,
-10,9,9,9,99,97,115,101,32,84,78,101,119,40,95,46,103,101,116,40,41,32,61,62,
-32,99,44,32,95,44,32,108,41,58,32,34,110,101,119,32,34,32,43,32,112,97,116,104,
-40,99,46,112,97,99,107,44,32,99,46,110,97,109,101,41,32,43,32,34,40,34,32,43,
-32,108,105,115,116,40,108,41,32,43,32,34,41,34,59,10,9,9,9,99,97,115,101,32,
-84,85,110,111,112,40,111,44,32,102,97,108,115,101,44,32,97,41,58,32,112,114,105,110,
-116,101,114,46,112,114,105,110,116,85,110,111,112,40,111,41,32,43,32,34,32,34,32,43,
-32,103,111,40,97,41,59,10,9,9,9,99,97,115,101,32,84,85,110,111,112,40,111,44,
-32,116,114,117,101,44,32,97,41,58,32,103,111,40,97,41,32,43,32,34,32,34,32,43,
-32,112,114,105,110,116,101,114,46,112,114,105,110,116,85,110,111,112,40,111,41,59,10,9,
-9,9,99,97,115,101,32,84,70,117,110,99,116,105,111,110,40,102,41,58,10,9,9,9,
-9,40,116,111,112,32,63,32,34,34,32,58,32,34,102,117,110,99,116,105,111,110,34,41,
-32,43,32,34,40,34,32,43,32,91,102,111,114,32,40,97,32,105,110,32,102,46,97,114,
-103,115,41,32,97,46,118,46,110,97,109,101,32,43,32,34,58,34,32,43,32,116,121,112,
-101,40,97,46,118,46,116,41,32,43,32,40,97,46,118,97,108,117,101,32,61,61,32,110,
-117,108,108,32,63,32,34,34,32,58,32,34,32,61,32,34,32,43,32,103,111,40,97,46,
-118,97,108,117,101,41,41,93,46,106,111,105,110,40,34,44,32,34,41,32,43,32,34,41,
-32,34,32,43,32,103,111,40,102,46,101,120,112,114,41,59,10,9,9,9,99,97,115,101,
-32,84,86,97,114,40,118,44,32,97,41,58,32,34,118,97,114,32,34,32,43,32,118,46,
-110,97,109,101,32,43,32,40,97,32,61,61,32,110,117,108,108,32,63,32,34,34,32,58,
-32,34,32,61,32,34,32,43,32,103,111,40,97,41,41,59,10,9,9,9,99,97,115,101,
-32,84,66,108,111,99,107,40,91,93,41,58,32,34,123,125,34,59,10,9,9,9,99,97,
-115,101,32,84,66,108,111,99,107,40,108,41,58,32,34,123,92,110,34,32,43,32,91,102,
-111,114,32,40,120,32,105,110,32,108,41,32,105,110,110,101,114,32,43,32,115,111,117,114,
-99,101,40,120,44,32,105,110,110,101,114,44,32,116,111,112,41,32,43,32,34,59,92,110,
-34,93,46,106,111,105,110,40,34,34,41,32,43,32,116,97,98,115,32,43,32,34,125,34,
-59,10,9,9,9,99,97,115,101,32,84,70,111,114,40,118,44,32,97,44,32,98,41,58,
-32,34,102,111,114,32,40,34,32,43,32,118,46,110,97,109,101,32,43,32,34,32,105,110,
-32,34,32,43,32,103,111,40,97,41,32,43,32,34,41,32,34,32,43,32,103,111,40,98,
-41,59,10,9,9,9,99,97,115,101,32,84,73,102,40,97,44,32,98,44,32,99,41,58,
-32,34,105,102,32,40,34,32,43,32,103,111,40,97,41,32,43,32,34,41,32,34,32,43,
-32,103,111,40,98,41,32,43,32,40,99,32,61,61,32,110,117,108,108,32,63,32,34,34,
-32,58,32,34,32,101,108,115,101,32,34,32,43,32,103,111,40,99,41,41,59,10,9,9,
-9,99,97,115,101,32,84,87,104,105,108,101,40,97,44,32,98,44,32,116,114,117,101,41,
-58,32,34,119,104,105,108,101,32,40,34,32,43,32,103,111,40,97,41,32,43,32,34,41,
-32,34,32,43,32,103,111,40,98,41,59,10,9,9,9,99,97,115,101,32,84,87,104,105,
-108,101,40,97,44,32,98,44,32,102,97,108,115,101,41,58,32,34,100,111,32,40,34,32,
-43,32,103,111,40,98,41,32,43,32,34,41,32,119,104,105,108,101,40,34,32,43,32,103,
-111,40,97,41,32,43,32,34,41,34,59,10,9,9,9,99,97,115,101,32,84,83,119,105,
-116,99,104,40,97,44,32,99,97,115,101,115,44,32,100,41,58,10,9,9,9,9,118,97,
-114,32,115,32,61,32,34,115,119,105,116,99,104,32,40,34,32,43,32,103,111,40,97,41,
-32,43,32,34,41,32,123,92,110,34,59,10,9,9,9,9,102,111,114,32,40,99,32,105,
-110,32,99,97,115,101,115,41,32,115,32,43,61,32,105,110,110,101,114,32,43,32,34,99,
-97,115,101,32,34,32,43,32,108,105,115,116,40,99,46,118,97,108,117,101,115,41,32,43,
-32,34,58,32,34,32,43,32,115,111,117,114,99,101,40,99,46,101,120,112,114,44,32,105,
-110,110,101,114,44,32,116,111,112,41,32,43,32,34,59,92,110,34,59,10,9,9,9,9,
-105,102,32,40,100,32,33,61,32,110,117,108,108,41,32,115,32,43,61,32,105,110,110,101,
-114,32,43,32,34,100,101,102,97,117,108,116,58,32,34,32,43,32,115,111,117,114,99,101,
-40,100,44,32,105,110,110,101,114,44,32,116,111,112,41,32,43,32,34,92,110,34,59,10,
-9,9,9,9,115,32,43,32,116,97,98,115,32,43,32,34,125,34,59,10,9,9,9,99,
-97,115,101,32,84,84,114,121,40,97,44,32,108,41,58,32,34,116,114,121,32,34,32,43,
-32,103,111,40,97,41,32,43,32,91,102,111,114,32,40,99,32,105,110,32,108,41,32,34,
-32,99,97,116,99,104,32,40,34,32,43,32,99,46,118,46,110,97,109,101,32,43,32,34,
-58,34,32,43,32,116,121,112,101,40,99,46,118,46,116,41,32,43,32,34,41,32,34,32,
-43,32,103,111,40,99,46,101,120,112,114,41,93,46,106,111,105,110,40,34,44,32,34,41,
-59,10,9,9,9,99,97,115,101,32,84,82,101,116,117,114,110,40,97,41,58,32,97,32,
-61,61,32,110,117,108,108,32,63,32,34,114,101,116,117,114,110,34,32,58,32,34,114,101,
-116,117,114,110,32,34,32,43,32,103,111,40,97,41,59,10,9,9,9,99,97,115,101,32,
-84,66,114,101,97,107,58,32,34,98,114,101,97,107,34,59,10,9,9,9,99,97,115,101,
-32,84,67,111,110,116,105,110,117,101,58,32,34,99,111,110,116,105,110,117,101,34,59,10,
-9,9,9,99,97,115,101,32,84,84,104,114,111,119,40,97,41,58,32,34,116,104,114,111,
-119,32,34,32,43,32,103,111,40,97,41,59,10,9,9,9,99,97,115,101,32,84,67,97,
-115,116,40,97,44,32,110,117,108,108,41,58,32,34,99,97,115,116,32,34,32,43,32,103,
-111,40,97,41,59,10,9,9,9,99,97,115,101,32,84,67,97,115,116,40,97,44,32,109,
-41,58,32,34,99,97,115,116,32,40,34,32,43,32,103,111,40,97,41,32,43,32,34,44,
-34,32,43,32,109,111,100,117,108,101,40,109,41,32,43,32,34,41,34,59,10,9,9,9,
-99,97,115,101,32,84,77,101,116,97,40,109,44,32,97,41,58,32,34,64,34,32,43,32,
-109,101,116,97,40,109,41,32,43,32,34,32,34,32,43,32,103,111,40,97,41,59,10,9,
-9,9,99,97,115,101,32,84,69,110,117,109,80,97,114,97,109,101,116,101,114,40,97,44,
-32,95,44,32,105,41,58,32,103,111,40,97,41,32,43,32,34,91,34,32,43,32,105,32,
-43,32,34,93,34,59,10,9,9,9,99,97,115,101,32,84,69,110,117,109,73,110,100,101,
-120,40,97,41,58,32,34,101,110,117,109,73,110,100,101,120,32,34,32,43,32,103,111,40,
-97,41,59,10,9,9,125,10,9,125,10,10,9,115,116,97,116,105,99,32,102,117,110,99,
-116,105,111,110,32,112,97,114,116,115,40,116,97,98,115,58,83,116,114,105,110,103,44,32,
-108,58,65,114,114,97,121,60,83,116,114,105,110,103,62,41,10,9,9,114,101,116,117,114,
-110,32,108,46,108,101,110,103,116,104,32,61,61,32,48,32,63,32,34,34,32,58,32,108,
-46,108,101,110,103,116,104,32,61,61,32,49,32,38,38,32,108,91,48,93,46,105,110,100,
-101,120,79,102,40,34,92,110,34,41,32,60,32,48,32,63,32,34,32,34,32,43,32,108,
-91,48,93,32,58,32,91,102,111,114,32,40,115,32,105,110,32,108,41,32,34,92,110,34,
-32,43,32,116,97,98,115,32,43,32,34,92,116,34,32,43,32,115,93,46,106,111,105,110,
-40,34,34,41,59,10,9,115,116,97,116,105,99,32,102,117,110,99,116,105,111,110,32,108,
-111,99,97,108,40,118,58,84,86,97,114,44,32,63,116,58,84,121,112,101,41,32,114,101,
-116,117,114,110,32,34,91,76,111,99,97,108,32,34,32,43,32,118,46,110,97,109,101,32,
-43,32,34,40,34,32,43,32,118,46,105,100,32,43,32,34,41,58,34,32,43,32,116,121,
-112,101,40,118,46,116,41,32,43,32,40,116,32,61,61,32,110,117,108,108,32,63,32,34,
-34,32,58,32,34,58,34,32,43,32,116,121,112,101,40,116,41,41,32,43,32,34,93,34,
-59,10,10,9,112,117,98,108,105,99,32,115,116,97,116,105,99,32,102,117,110,99,116,105,
-111,110,32,116,114,101,101,40,101,58,84,121,112,101,100,69,120,112,114,44,32,116,97,98,
-115,58,83,116,114,105,110,103,41,58,83,116,114,105,110,103,32,123,10,9,9,118,97,114,
-32,105,110,110,101,114,32,61,32,116,97,98,115,32,43,32,34,92,116,34,44,32,100,101,
-101,112,32,61,32,105,110,110,101,114,32,43,32,34,92,116,34,59,10,9,9,102,117,110,
-99,116,105,111,110,32,110,111,100,101,40,110,97,109,101,58,83,116,114,105,110,103,44,32,
-108,58,65,114,114,97,121,60,83,116,114,105,110,103,62,41,32,114,101,116,117,114,110,32,
-34,91,34,32,43,32,110,97,109,101,32,43,32,34,58,34,32,43,32,116,121,112,101,40,
-101,46,116,41,32,43,32,34,93,34,32,43,32,112,97,114,116,115,40,116,97,98,115,44,
-32,108,41,59,10,9,9,102,117,110,99,116,105,111,110,32,115,117,98,40,110,97,109,101,
-58,83,116,114,105,110,103,44,32,116,58,84,121,112,101,44,32,108,58,65,114,114,97,121,
-60,83,116,114,105,110,103,62,41,32,114,101,116,117,114,110,32,34,91,34,32,43,32,110,
-97,109,101,32,43,32,34,58,34,32,43,32,116,121,112,101,40,116,41,32,43,32,34,93,
-34,32,43,32,112,97,114,116,115,40,105,110,110,101,114,44,32,108,41,59,10,9,9,105,
-110,108,105,110,101,32,102,117,110,99,116,105,111,110,32,103,111,40,120,58,84,121,112,101,
-100,69,120,112,114,41,32,114,101,116,117,114,110,32,116,114,101,101,40,120,44,32,105,110,
-110,101,114,41,59,10,9,9,105,110,108,105,110,101,32,102,117,110,99,116,105,111,110,32,
-97,108,108,40,108,58,65,114,114,97,121,60,84,121,112,101,100,69,120,112,114,62,41,32,
-114,101,116,117,114,110,32,108,46,109,97,112,40,120,32,45,62,32,116,114,101,101,40,120,
-44,32,105,110,110,101,114,41,41,59,10,9,9,105,110,108,105,110,101,32,102,117,110,99,
-116,105,111,110,32,109,101,109,98,101,114,40,99,58,67,108,97,115,115,70,105,101,108,100,
-41,32,114,101,116,117,114,110,32,99,46,110,97,109,101,32,43,32,34,58,34,32,43,32,
-116,121,112,101,40,99,46,116,121,112,101,41,59,10,9,9,114,101,116,117,114,110,32,115,
-119,105,116,99,104,32,101,46,101,120,112,114,32,123,10,9,9,9,99,97,115,101,32,84,
-67,111,110,115,116,40,99,41,58,32,110,111,100,101,40,34,67,111,110,115,116,34,44,32,
-91,99,111,110,115,116,97,110,116,40,99,41,93,41,59,10,9,9,9,99,97,115,101,32,
-84,76,111,99,97,108,40,118,41,58,32,108,111,99,97,108,40,118,44,32,101,46,116,41,
-59,10,9,9,9,99,97,115,101,32,84,73,100,101,110,116,40,115,41,58,32,110,111,100,
-101,40,34,73,100,101,110,116,34,44,32,91,115,93,41,59,10,9,9,9,99,97,115,101,
-32,84,65,114,114,97,121,40,97,44,32,98,41,58,32,110,111,100,101,40,34,65,114,114,
-97,121,34,44,32,91,103,111,40,97,41,44,32,103,111,40,98,41,93,41,59,10,9,9,
-9,99,97,115,101,32,84,66,105,110,111,112,40,111,44,32,97,44,32,98,41,58,32,110,
-111,100,101,40,34,66,105,110,111,112,34,44,32,91,103,111,40,97,41,44,32,111,112,40,
-111,41,44,32,103,111,40,98,41,93,41,59,10,9,9,9,99,97,115,101,32,84,85,110,
-111,112,40,111,44,32,112,111,115,116,44,32,97,41,58,32,110,111,100,101,40,34,85,110,
-111,112,34,44,32,91,112,114,105,110,116,101,114,46,112,114,105,110,116,85,110,111,112,40,
-111,41,44,32,112,111,115,116,32,63,32,34,80,111,115,116,102,105,120,34,32,58,32,34,
-80,114,101,102,105,120,34,44,32,103,111,40,97,41,93,41,59,10,9,9,9,99,97,115,
-101,32,84,70,105,101,108,100,40,97,44,32,102,41,58,10,9,9,9,9,110,111,100,101,
-40,34,70,105,101,108,100,34,44,32,91,103,111,40,97,41,44,32,115,119,105,116,99,104,
-32,102,32,123,10,9,9,9,9,9,99,97,115,101,32,70,73,110,115,116,97,110,99,101,
-40,99,44,32,112,44,32,95,46,103,101,116,40,41,32,61,62,32,113,41,58,32,115,117,
-98,40,34,70,73,110,115,116,97,110,99,101,34,44,32,101,46,116,44,32,91,116,121,112,
-101,40,84,73,110,115,116,40,99,44,32,112,41,41,44,32,109,101,109,98,101,114,40,113,
-41,93,41,59,10,9,9,9,9,9,99,97,115,101,32,70,83,116,97,116,105,99,40,95,
-46,103,101,116,40,41,32,61,62,32,99,44,32,95,46,103,101,116,40,41,32,61,62,32,
-113,41,58,32,115,117,98,40,34,70,83,116,97,116,105,99,34,44,32,101,46,116,44,32,
-91,112,97,116,104,40,99,46,112,97,99,107,44,32,99,46,110,97,109,101,41,44,32,109,
-101,109,98,101,114,40,113,41,93,41,59,10,9,9,9,9,9,99,97,115,101,32,70,67,
-108,111,115,117,114,101,40,99,44,32,95,46,103,101,116,40,41,32,61,62,32,113,41,58,
-32,115,117,98,40,34,70,67,108,111,115,117,114,101,34,44,32,101,46,116,44,32,91,99,
-32,61,61,32,110,117,108,108,32,63,32,34,78,111,110,101,34,32,58,32,116,121,112,101,
-40,84,73,110,115,116,40,99,46,99,44,32,99,46,112,97,114,97,109,115,41,41,44,32,
-109,101,109,98,101,114,40,113,41,93,41,59,10,9,9,9,9,9,99,97,115,101,32,70,
-65,110,111,110,40,95,46,103,101,116,40,41,32,61,62,32,113,41,58,32,115,117,98,40,
-34,70,65,110,111,110,34,44,32,101,46,116,44,32,91,109,101,109,98,101,114,40,113,41,
-93,41,59,10,9,9,9,9,9,99,97,115,101,32,70,68,121,110,97,109,105,99,40,115,
-41,58,32,115,117,98,40,34,70,68,121,110,97,109,105,99,34,44,32,101,46,116,44,32,
-91,115,93,41,59,10,9,9,9,9,9,99,97,115,101,32,70,69,110,117,109,40,95,46,
-103,101,116,40,41,32,61,62,32,110,44,32,113,41,58,32,115,117,98,40,34,70,69,110,
-117,109,34,44,32,101,46,116,44,32,91,112,97,116,104,40,110,46,112,97,99,107,44,32,
-110,46,110,97,109,101,41,44,32,113,46,110,97,109,101,93,41,59,10,9,9,9,9,125,
-93,41,59,10,9,9,9,99,97,115,101,32,84,84,121,112,101,69,120,112,114,40,109,41,
-58,32,34,91,84,121,112,101,69,120,112,114,32,34,32,43,32,109,111,100,117,108,101,40,
-109,41,32,43,32,34,58,34,32,43,32,116,121,112,101,40,101,46,116,41,32,43,32,34,
-93,34,59,10,9,9,9,99,97,115,101,32,84,80,97,114,101,110,116,104,101,115,105,115,
-40,97,41,58,32,110,111,100,101,40,34,80,97,114,101,110,116,104,101,115,105,115,34,44,
-32,91,103,111,40,97,41,93,41,59,10,9,9,9,99,97,115,101,32,84,79,98,106,101,
-99,116,68,101,99,108,40,108,41,58,32,110,111,100,101,40,34,79,98,106,101,99,116,68,
-101,99,108,34,44,32,91,102,111,114,32,40,102,32,105,110,32,108,41,32,102,46,110,97,
-109,101,32,43,32,34,58,32,34,32,43,32,103,111,40,102,46,101,120,112,114,41,93,41,
-59,10,9,9,9,99,97,115,101,32,84,65,114,114,97,121,68,101,99,108,40,108,41,58,
-32,110,111,100,101,40,34,65,114,114,97,121,68,101,99,108,34,44,32,97,108,108,40,108,
-41,41,59,10,9,9,9,99,97,115,101,32,84,67,97,108,108,40,97,44,32,108,41,58,
-32,110,111,100,101,40,34,67,97,108,108,34,44,32,91,103,111,40,97,41,93,46,99,111,
-110,99,97,116,40,97,108,108,40,108,41,41,41,59,10,9,9,9,99,97,115,101,32,84,
-78,101,119,40,99,44,32,112,44,32,108,41,58,32,110,111,100,101,40,34,78,101,119,34,
-44,32,91,116,121,112,101,40,84,73,110,115,116,40,99,44,32,112,41,41,93,46,99,111,
-110,99,97,116,40,97,108,108,40,108,41,41,41,59,10,9,9,9,99,97,115,101,32,84,
-70,117,110,99,116,105,111,110,40,102,41,58,10,9,9,9,9,110,111,100,101,40,34,70,
-117,110,99,116,105,111,110,34,44,32,91,102,111,114,32,40,97,32,105,110,32,102,46,97,
-114,103,115,41,32,115,117,98,40,34,65,114,103,34,44,32,97,46,118,46,116,44,32,97,
-46,118,97,108,117,101,32,61,61,32,110,117,108,108,32,63,32,91,108,111,99,97,108,40,
-97,46,118,41,93,32,58,32,91,108,111,99,97,108,40,97,46,118,41,44,32,103,111,40,
-97,46,118,97,108,117,101,41,93,41,93,46,99,111,110,99,97,116,40,91,103,111,40,102,
-46,101,120,112,114,41,93,41,41,59,10,9,9,9,99,97,115,101,32,84,86,97,114,40,
-118,44,32,97,41,58,32,34,91,86,97,114,32,34,32,43,32,118,46,110,97,109,101,32,
-43,32,34,40,34,32,43,32,118,46,105,100,32,43,32,34,41,58,34,32,43,32,116,121,
-112,101,40,118,46,116,41,32,43,32,34,93,34,32,43,32,112,97,114,116,115,40,116,97,
-98,115,44,32,97,32,61,61,32,110,117,108,108,32,63,32,91,93,32,58,32,91,103,111,
-40,97,41,93,41,59,10,9,9,9,99,97,115,101,32,84,66,108,111,99,107,40,108,41,
-58,32,110,111,100,101,40,34,66,108,111,99,107,34,44,32,97,108,108,40,108,41,41,59,
-10,9,9,9,99,97,115,101,32,84,70,111,114,40,118,44,32,97,44,32,98,41,58,32,
-110,111,100,101,40,34,70,111,114,34,44,32,91,108,111,99,97,108,40,118,41,44,32,103,
-111,40,97,41,44,32,103,111,40,98,41,93,41,59,10,9,9,9,99,97,115,101,32,84,
-73,102,40,97,44,32,98,44,32,99,41,58,10,9,9,9,9,118,97,114,32,108,32,61,
-32,91,103,111,40,97,41,44,32,34,91,84,104,101,110,58,34,32,43,32,116,121,112,101,
-40,98,46,116,41,32,43,32,34,93,32,34,32,43,32,103,111,40,98,41,93,59,10,9,
-9,9,9,105,102,32,40,99,32,33,61,32,110,117,108,108,41,32,108,46,112,117,115,104,
-40,34,91,69,108,115,101,58,34,32,43,32,116,121,112,101,40,99,46,116,41,32,43,32,
-34,93,32,34,32,43,32,103,111,40,99,41,41,59,10,9,9,9,9,110,111,100,101,40,
-34,73,102,34,44,32,108,41,59,10,9,9,9,99,97,115,101,32,84,87,104,105,108,101,
-40,97,44,32,98,44,32,102,105,114,115,116,41,58,32,110,111,100,101,40,102,105,114,115,
-116,32,63,32,34,87,104,105,108,101,34,32,58,32,34,68,111,34,44,32,91,103,111,40,
-97,41,44,32,103,111,40,98,41,93,41,59,10,9,9,9,99,97,115,101,32,84,83,119,
-105,116,99,104,40,97,44,32,99,97,115,101,115,44,32,100,41,58,10,9,9,9,9,118,
-97,114,32,108,32,61,32,91,103,111,40,97,41,93,59,10,9,9,9,9,102,111,114,32,
-40,99,32,105,110,32,99,97,115,101,115,41,32,108,46,112,117,115,104,40,115,117,98,40,
-34,67,97,115,101,34,44,32,99,46,101,120,112,114,46,116,44,32,97,108,108,40,99,46,
-118,97,108,117,101,115,41,46,99,111,110,99,97,116,40,91,116,114,101,101,40,99,46,101,
-120,112,114,44,32,100,101,101,112,41,93,41,41,41,59,10,9,9,9,9,105,102,32,40,
-100,32,33,61,32,110,117,108,108,41,32,108,46,112,117,115,104,40,115,117,98,40,34,68,
-101,102,97,117,108,116,34,44,32,100,46,116,44,32,91,116,114,101,101,40,100,44,32,100,
-101,101,112,41,93,41,41,59,10,9,9,9,9,110,111,100,101,40,34,83,119,105,116,99,
-104,34,44,32,108,41,59,10,9,9,9,99,97,115,101,32,84,84,114,121,40,97,44,32,
-108,41,58,32,110,111,100,101,40,34,84,114,121,34,44,32,91,103,111,40,97,41,93,46,
-99,111,110,99,97,116,40,91,102,111,114,32,40,99,32,105,110,32,108,41,32,34,67,97,
-116,99,104,32,34,32,43,32,108,111,99,97,108,40,99,46,118,41,32,43,32,112,97,114,
-116,115,40,105,110,110,101,114,44,32,91,116,114,101,101,40,99,46,101,120,112,114,44,32,
-100,101,101,112,41,93,41,93,41,41,59,10,9,9,9,99,97,115,101,32,84,82,101,116,
-117,114,110,40,97,41,58,32,110,111,100,101,40,34,82,101,116,117,114,110,34,44,32,97,
-32,61,61,32,110,117,108,108,32,63,32,91,93,32,58,32,91,103,111,40,97,41,93,41,
-59,10,9,9,9,99,97,115,101,32,84,66,114,101,97,107,58,32,110,111,100,101,40,34,
-66,114,101,97,107,34,44,32,91,93,41,59,10,9,9,9,99,97,115,101,32,84,67,111,
-110,116,105,110,117,101,58,32,110,111,100,101,40,34,67,111,110,116,105,110,117,101,34,44,
-32,91,93,41,59,10,9,9,9,99,97,115,101,32,84,84,104,114,111,119,40,97,41,58,
-32,110,111,100,101,40,34,84,104,114,111,119,34,44,32,91,103,111,40,97,41,93,41,59,
-10,9,9,9,99,97,115,101,32,84,67,97,115,116,40,97,44,32,109,41,58,32,110,111,
-100,101,40,34,67,97,115,116,34,44,32,109,32,61,61,32,110,117,108,108,32,63,32,91,
-103,111,40,97,41,93,32,58,32,91,103,111,40,97,41,44,32,34,91,84,121,112,101,69,
-120,112,114,32,34,32,43,32,109,111,100,117,108,101,40,109,41,32,43,32,34,58,34,32,
-43,32,116,121,112,101,40,101,46,116,41,32,43,32,34,93,34,93,41,59,10,9,9,9,
-99,97,115,101,32,84,77,101,116,97,40,109,44,32,97,41,58,32,110,111,100,101,40,34,
-77,101,116,97,34,44,32,91,109,101,116,97,40,109,41,44,32,103,111,40,97,41,93,41,
-59,10,9,9,9,99,97,115,101,32,84,69,110,117,109,80,97,114,97,109,101,116,101,114,
-40,97,44,32,102,44,32,105,41,58,32,110,111,100,101,40,34,69,110,117,109,80,97,114,
-97,109,101,116,101,114,34,44,32,91,103,111,40,97,41,44,32,102,46,110,97,109,101,44,
-32,34,34,32,43,32,105,93,41,59,10,9,9,9,99,97,115,101,32,84,69,110,117,109,
-73,110,100,101,120,40,97,41,58,32,110,111,100,101,40,34,69,110,117,109,73,110,100,101,
-120,34,44,32,91,103,111,40,97,41,93,41,59,10,9,9,125,10,9,125,10,125,10,35,
-101,110,100,10,0};
+120,112,114,41,32,114,101,116,117,114,110,32,116,114,101,101,40,120,44,32,105,110,110,101,
+114,41,59,10,9,9,105,110,108,105,110,101,32,102,117,110,99,116,105,111,110,32,97,108,
+108,40,108,58,65,114,114,97,121,60,84,121,112,101,100,69,120,112,114,62,41,32,114,101,
+116,117,114,110,32,108,46,109,97,112,40,120,32,45,62,32,116,114,101,101,40,120,44,32,
+105,110,110,101,114,41,41,59,10,9,9,105,110,108,105,110,101,32,102,117,110,99,116,105,
+111,110,32,109,101,109,98,101,114,40,99,58,67,108,97,115,115,70,105,101,108,100,41,32,
+114,101,116,117,114,110,32,99,46,110,97,109,101,32,43,32,34,58,34,32,43,32,116,121,
+112,101,40,99,46,116,121,112,101,41,59,10,9,9,114,101,116,117,114,110,32,115,119,105,
+116,99,104,32,101,46,101,120,112,114,32,123,10,9,9,9,99,97,115,101,32,84,67,111,
+110,115,116,40,99,41,58,32,110,111,100,101,40,34,67,111,110,115,116,34,44,32,91,99,
+111,110,115,116,97,110,116,40,99,41,93,41,59,10,9,9,9,99,97,115,101,32,84,76,
+111,99,97,108,40,118,41,58,32,108,111,99,97,108,40,118,44,32,101,46,116,41,59,10,
+9,9,9,99,97,115,101,32,84,73,100,101,110,116,40,115,41,58,32,110,111,100,101,40,
+34,73,100,101,110,116,34,44,32,91,115,93,41,59,10,9,9,9,99,97,115,101,32,84,
+65,114,114,97,121,40,97,44,32,98,41,58,32,110,111,100,101,40,34,65,114,114,97,121,
+34,44,32,91,103,111,40,97,41,44,32,103,111,40,98,41,93,41,59,10,9,9,9,99,
+97,115,101,32,84,66,105,110,111,112,40,111,44,32,97,44,32,98,41,58,32,110,111,100,
+101,40,34,66,105,110,111,112,34,44,32,91,103,111,40,97,41,44,32,111,112,40,111,41,
+44,32,103,111,40,98,41,93,41,59,10,9,9,9,99,97,115,101,32,84,85,110,111,112,
+40,111,44,32,112,111,115,116,44,32,97,41,58,32,110,111,100,101,40,34,85,110,111,112,
+34,44,32,91,112,114,105,110,116,101,114,46,112,114,105,110,116,85,110,111,112,40,111,41,
+44,32,112,111,115,116,32,63,32,34,80,111,115,116,102,105,120,34,32,58,32,34,80,114,
+101,102,105,120,34,44,32,103,111,40,97,41,93,41,59,10,9,9,9,99,97,115,101,32,
+84,70,105,101,108,100,40,97,44,32,102,41,58,10,9,9,9,9,110,111,100,101,40,34,
+70,105,101,108,100,34,44,32,91,103,111,40,97,41,44,32,115,119,105,116,99,104,32,102,
+32,123,10,9,9,9,9,9,99,97,115,101,32,70,73,110,115,116,97,110,99,101,40,99,
+44,32,112,44,32,95,46,103,101,116,40,41,32,61,62,32,113,41,58,32,115,117,98,40,
+34,70,73,110,115,116,97,110,99,101,34,44,32,101,46,116,44,32,91,116,121,112,101,40,
+84,73,110,115,116,40,99,44,32,112,41,41,44,32,109,101,109,98,101,114,40,113,41,93,
+41,59,10,9,9,9,9,9,99,97,115,101,32,70,83,116,97,116,105,99,40,95,46,103,
+101,116,40,41,32,61,62,32,99,44,32,95,46,103,101,116,40,41,32,61,62,32,113,41,
+58,32,115,117,98,40,34,70,83,116,97,116,105,99,34,44,32,101,46,116,44,32,91,112,
+97,116,104,40,99,46,112,97,99,107,44,32,99,46,110,97,109,101,41,44,32,109,101,109,
+98,101,114,40,113,41,93,41,59,10,9,9,9,9,9,99,97,115,101,32,70,67,108,111,
+115,117,114,101,40,99,44,32,95,46,103,101,116,40,41,32,61,62,32,113,41,58,32,115,
+117,98,40,34,70,67,108,111,115,117,114,101,34,44,32,101,46,116,44,32,91,99,32,61,
+61,32,110,117,108,108,32,63,32,34,78,111,110,101,34,32,58,32,116,121,112,101,40,84,
+73,110,115,116,40,99,46,99,44,32,99,46,112,97,114,97,109,115,41,41,44,32,109,101,
+109,98,101,114,40,113,41,93,41,59,10,9,9,9,9,9,99,97,115,101,32,70,65,110,
+111,110,40,95,46,103,101,116,40,41,32,61,62,32,113,41,58,32,115,117,98,40,34,70,
+65,110,111,110,34,44,32,101,46,116,44,32,91,109,101,109,98,101,114,40,113,41,93,41,
+59,10,9,9,9,9,9,99,97,115,101,32,70,68,121,110,97,109,105,99,40,115,41,58,
+32,115,117,98,40,34,70,68,121,110,97,109,105,99,34,44,32,101,46,116,44,32,91,115,
+93,41,59,10,9,9,9,9,9,99,97,115,101,32,70,69,110,117,109,40,95,46,103,101,
+116,40,41,32,61,62,32,110,44,32,113,41,58,32,115,117,98,40,34,70,69,110,117,109,
+34,44,32,101,46,116,44,32,91,112,97,116,104,40,110,46,112,97,99,107,44,32,110,46,
+110,97,109,101,41,44,32,113,46,110,97,109,101,93,41,59,10,9,9,9,9,125,93,41,
+59,10,9,9,9,99,97,115,101,32,84,84,121,112,101,69,120,112,114,40,109,41,58,32,
+34,91,84,121,112,101,69,120,112,114,32,34,32,43,32,109,111,100,117,108,101,40,109,41,
+32,43,32,34,58,34,32,43,32,116,121,112,101,40,101,46,116,41,32,43,32,34,93,34,
+59,10,9,9,9,99,97,115,101,32,84,80,97,114,101,110,116,104,101,115,105,115,40,97,
+41,58,32,110,111,100,101,40,34,80,97,114,101,110,116,104,101,115,105,115,34,44,32,91,
+103,111,40,97,41,93,41,59,10,9,9,9,99,97,115,101,32,84,79,98,106,101,99,116,
+68,101,99,108,40,108,41,58,32,110,111,100,101,40,34,79,98,106,101,99,116,68,101,99,
+108,34,44,32,91,102,111,114,32,40,102,32,105,110,32,108,41,32,102,46,110,97,109,101,
+32,43,32,34,58,32,34,32,43,32,103,111,40,102,46,101,120,112,114,41,93,41,59,10,
+9,9,9,99,97,115,101,32,84,65,114,114,97,121,68,101,99,108,40,108,41,58,32,110,
+111,100,101,40,34,65,114,114,97,121,68,101,99,108,34,44,32,97,108,108,40,108,41,41,
+59,10,9,9,9,99,97,115,101,32,84,67,97,108,108,40,97,44,32,108,41,58,32,110,
+111,100,101,40,34,67,97,108,108,34,44,32,91,103,111,40,97,41,93,46,99,111,110,99,
+97,116,40,97,108,108,40,108,41,41,41,59,10,9,9,9,99,97,115,101,32,84,78,101,
+119,40,99,44,32,112,44,32,108,41,58,32,110,111,100,101,40,34,78,101,119,34,44,32,
+91,116,121,112,101,40,84,73,110,115,116,40,99,44,32,112,41,41,93,46,99,111,110,99,
+97,116,40,97,108,108,40,108,41,41,41,59,10,9,9,9,99,97,115,101,32,84,70,117,
+110,99,116,105,111,110,40,102,41,58,10,9,9,9,9,110,111,100,101,40,34,70,117,110,
+99,116,105,111,110,34,44,32,91,102,111,114,32,40,97,32,105,110,32,102,46,97,114,103,
+115,41,32,115,117,98,40,34,65,114,103,34,44,32,97,46,118,46,116,44,32,97,46,118,
+97,108,117,101,32,61,61,32,110,117,108,108,32,63,32,91,108,111,99,97,108,40,97,46,
+118,41,93,32,58,32,91,108,111,99,97,108,40,97,46,118,41,44,32,103,111,40,97,46,
+118,97,108,117,101,41,93,41,93,46,99,111,110,99,97,116,40,91,103,111,40,102,46,101,
+120,112,114,41,93,41,41,59,10,9,9,9,99,97,115,101,32,84,86,97,114,40,118,44,
+32,97,41,58,32,34,91,86,97,114,32,34,32,43,32,118,46,110,97,109,101,32,43,32,
+34,40,34,32,43,32,118,46,105,100,32,43,32,34,41,58,34,32,43,32,116,121,112,101,
+40,118,46,116,41,32,43,32,34,93,34,32,43,32,112,97,114,116,115,40,116,97,98,115,
+44,32,97,32,61,61,32,110,117,108,108,32,63,32,91,93,32,58,32,91,103,111,40,97,
+41,93,41,59,10,9,9,9,99,97,115,101,32,84,66,108,111,99,107,40,108,41,58,32,
+110,111,100,101,40,34,66,108,111,99,107,34,44,32,97,108,108,40,108,41,41,59,10,9,
+9,9,99,97,115,101,32,84,70,111,114,40,118,44,32,97,44,32,98,41,58,32,110,111,
+100,101,40,34,70,111,114,34,44,32,91,108,111,99,97,108,40,118,41,44,32,103,111,40,
+97,41,44,32,103,111,40,98,41,93,41,59,10,9,9,9,99,97,115,101,32,84,73,102,
+40,97,44,32,98,44,32,99,41,58,10,9,9,9,9,118,97,114,32,108,32,61,32,91,
+103,111,40,97,41,44,32,34,91,84,104,101,110,58,34,32,43,32,116,121,112,101,40,98,
+46,116,41,32,43,32,34,93,32,34,32,43,32,103,111,40,98,41,93,59,10,9,9,9,
+9,105,102,32,40,99,32,33,61,32,110,117,108,108,41,32,108,46,112,117,115,104,40,34,
+91,69,108,115,101,58,34,32,43,32,116,121,112,101,40,99,46,116,41,32,43,32,34,93,
+32,34,32,43,32,103,111,40,99,41,41,59,10,9,9,9,9,110,111,100,101,40,34,73,
+102,34,44,32,108,41,59,10,9,9,9,99,97,115,101,32,84,87,104,105,108,101,40,97,
+44,32,98,44,32,102,105,114,115,116,41,58,32,110,111,100,101,40,102,105,114,115,116,32,
+63,32,34,87,104,105,108,101,34,32,58,32,34,68,111,34,44,32,91,103,111,40,97,41,
+44,32,103,111,40,98,41,93,41,59,10,9,9,9,99,97,115,101,32,84,83,119,105,116,
+99,104,40,97,44,32,99,97,115,101,115,44,32,100,41,58,10,9,9,9,9,118,97,114,
+32,108,32,61,32,91,103,111,40,97,41,93,59,10,9,9,9,9,102,111,114,32,40,99,
+32,105,110,32,99,97,115,101,115,41,32,108,46,112,117,115,104,40,115,117,98,40,34,67,
+97,115,101,34,44,32,99,46,101,120,112,114,46,116,44,32,97,108,108,40,99,46,118,97,
+108,117,101,115,41,46,99,111,110,99,97,116,40,91,116,114,101,101,40,99,46,101,120,112,
+114,44,32,100,101,101,112,41,93,41,41,41,59,10,9,9,9,9,105,102,32,40,100,32,
+33,61,32,110,117,108,108,41,32,108,46,112,117,115,104,40,115,117,98,40,34,68,101,102,
+97,117,108,116,34,44,32,100,46,116,44,32,91,116,114,101,101,40,100,44,32,100,101,101,
+112,41,93,41,41,59,10,9,9,9,9,110,111,100,101,40,34,83,119,105,116,99,104,34,
+44,32,108,41,59,10,9,9,9,99,97,115,101,32,84,84,114,121,40,97,44,32,108,41,
+58,32,110,111,100,101,40,34,84,114,121,34,44,32,91,103,111,40,97,41,93,46,99,111,
+110,99,97,116,40,91,102,111,114,32,40,99,32,105,110,32,108,41,32,34,67,97,116,99,
+104,32,34,32,43,32,108,111,99,97,108,40,99,46,118,41,32,43,32,112,97,114,116,115,
+40,105,110,110,101,114,44,32,91,116,114,101,101,40,99,46,101,120,112,114,44,32,100,101,
+101,112,41,93,41,93,41,41,59,10,9,9,9,99,97,115,101,32,84,82,101,116,117,114,
+110,40,97,41,58,32,110,111,100,101,40,34,82,101,116,117,114,110,34,44,32,97,32,61,
+61,32,110,117,108,108,32,63,32,91,93,32,58,32,91,103,111,40,97,41,93,41,59,10,
+9,9,9,99,97,115,101,32,84,66,114,101,97,107,58,32,110,111,100,101,40,34,66,114,
+101,97,107,34,44,32,91,93,41,59,10,9,9,9,99,97,115,101,32,84,67,111,110,116,
+105,110,117,101,58,32,110,111,100,101,40,34,67,111,110,116,105,110,117,101,34,44,32,91,
+93,41,59,10,9,9,9,99,97,115,101,32,84,84,104,114,111,119,40,97,41,58,32,110,
+111,100,101,40,34,84,104,114,111,119,34,44,32,91,103,111,40,97,41,93,41,59,10,9,
+9,9,99,97,115,101,32,84,67,97,115,116,40,97,44,32,109,41,58,32,110,111,100,101,
+40,34,67,97,115,116,34,44,32,109,32,61,61,32,110,117,108,108,32,63,32,91,103,111,
+40,97,41,93,32,58,32,91,103,111,40,97,41,44,32,34,91,84,121,112,101,69,120,112,
+114,32,34,32,43,32,109,111,100,117,108,101,40,109,41,32,43,32,34,58,34,32,43,32,
+116,121,112,101,40,101,46,116,41,32,43,32,34,93,34,93,41,59,10,9,9,9,99,97,
+115,101,32,84,77,101,116,97,40,109,44,32,97,41,58,32,110,111,100,101,40,34,77,101,
+116,97,34,44,32,91,109,101,116,97,40,109,41,44,32,103,111,40,97,41,93,41,59,10,
+9,9,9,99,97,115,101,32,84,69,110,117,109,80,97,114,97,109,101,116,101,114,40,97,
+44,32,102,44,32,105,41,58,32,110,111,100,101,40,34,69,110,117,109,80,97,114,97,109,
+101,116,101,114,34,44,32,91,103,111,40,97,41,44,32,102,46,110,97,109,101,44,32,34,
+34,32,43,32,105,93,41,59,10,9,9,9,99,97,115,101,32,84,69,110,117,109,73,110,
+100,101,120,40,97,41,58,32,110,111,100,101,40,34,69,110,117,109,73,110,100,101,120,34,
+44,32,91,103,111,40,97,41,93,41,59,10,9,9,125,10,9,125,10,125,10,35,101,110,
+100,10,0};
 static const unsigned char file_159[] = {
 112,97,99,107,97,103,101,32,104,97,120,101,46,114,116,116,105,59,10,10,116,121,112,101,
 100,101,102,32,80,97,116,104,32,61,32,83,116,114,105,110,103,59,10,116,121,112,101,100,
@@ -78367,7 +80998,8 @@ static Atom *set_up_compiler(VM *vm, Core *k, Compiler *c, const BuildInput *in)
     SrcFile *source = in->file ? src_new(&k->arena, in->shown, in->src, in->len) : NULL;
     if (in->file && strcmp(in->shown, in->file))
         source->asked = arena_strndup(&k->arena, in->file, strlen(in->file));
-    comp_init(c, k, vm->at, in->loader ? *in->loader : none, false);
+    comp_init(c, k, vm->at, in->loader ? *in->loader : none, false, opt && opt->no_target,
+              opt ? opt->library : NULL);
     c->vm = vm;
     Atom *path = in->file ? module_name_of(vm, in->file) : NULL;
 
@@ -78416,8 +81048,10 @@ static Module *load_modules(Compiler *c, Atom *path, const BuildOptions *opt, De
     if ((opt && opt->cli_args) || define_get(c->defs, ATOM(c, "hxl_preload_std"))) {
         c->catch_support = true;
         std_type(c, "haxe.Exception");
-        std_type(c, "haxe.ValueException");
-        std_type(c, "haxe.Log");
+        if (!c->cross) {
+            std_type(c, "haxe.ValueException");
+            std_type(c, "haxe.Log");
+        }
     }
     if (m)
         module_ready(c, m);
@@ -78551,8 +81185,23 @@ static bool build_program(VM *vm, Core *k, Compiler *c, const BuildInput *in) {
     type_program(c, m);
     check_program(c);
 
+    main = find_entry_point(vm, c, m, main);
+    c->entry = main ? decl_static(c, main, ATOM(c, "main")) : NULL;
+    if (opt && opt->no_target && !c->entry) {
+        vm->pr.no_main = explain_missing_entry(c, &vm->code, main);
+        if (vm->pr.no_main) {
+            flush_notes(vm, k);
+            mac_release(vm);
+            return true;
+        }
+    }
+
+    if (c->cross)
+        prepare_for_output(c);
     macro_hook(c, MACRO_GENERATE, NULL);
     bool deferred = defers_after_generate(c, opt);
+    if (c->cross)
+        finish_for_output(c);
     if (!deferred)
         macro_hook(c, MACRO_AFTER_GENERATE, NULL);
 
@@ -78567,7 +81216,9 @@ static bool build_program(VM *vm, Core *k, Compiler *c, const BuildInput *in) {
     else
         mac_release(vm);
 
-    generate_program(vm, c, find_entry_point(vm, c, m, main));
+    if (opt && opt->no_target)
+        return true;
+    generate_program(vm, c, main);
 #ifndef HXL_SINGLE_FILE
     if (deferred)
         return run_main_before_macros(vm, c);

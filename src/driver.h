@@ -29,6 +29,8 @@ struct BuildOptions {
     int nmodules;
     MessageModes *message_modes;     /* optional output, interned for the life of the VM */
     bool check_only;
+    bool no_target;      /* the project names none: types and macros only, as "cross" */
+    const char *library; /* with no_target: the folder of the library the program sees */
     bool *ran_main;                  /* CLI run only: set when a hook made main run first */
     const char *shown;               /* where the program was found, NULL when that is its name */
 };
