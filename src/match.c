@@ -1075,6 +1075,18 @@ static TExpr *make_length_test(Compiler *c, Pat *p, Subject *s) {
     return tx_binop(c, OP_EQ, length, tx_int(c, p->n, p->pos), c->t_bool, p->pos);
 }
 
+/* The constant of a pattern. It does not matter whether an inline variable stood there. */
+static TExpr *plain_constant(Compiler *c, TExpr *e) {
+    if (!is_literal(e) || !e->fld)
+        return e;
+    TExpr *r = ANEW(CA(c), TExpr);
+    *r = *e;
+    if (e->k == X_FLOAT && e->fld->constant)
+        r->s2 = e->fld->constant->s2;
+    r->fld = NULL;
+    return r;
+}
+
 /* Is the value made by this constructor? The arguments are looked at separately, a record has
  * nothing to test. */
 static TExpr *make_constructor_test(Compiler *c, Pat *p, Subject *s) {
@@ -1089,10 +1101,10 @@ static TExpr *make_constructor_test(Compiler *c, Pat *p, Subject *s) {
             negation->a = tx_binop(c, OP_EQ, s->e, tx_bool(c, true, p->pos), c->t_bool, p->pos);
             return negation;
         }
-        return tx_binop(c, OP_EQ, s->e, p->e, c->t_bool, p->pos);
+        return tx_binop(c, OP_EQ, s->e, plain_constant(c, p->e), c->t_bool, p->pos);
     case C_STATIC:
     case C_TYPE:
-        return tx_binop(c, OP_EQ, s->e, p->e, c->t_bool, p->pos);
+        return tx_binop(c, OP_EQ, s->e, plain_constant(c, p->e), c->t_bool, p->pos);
     case C_ENUM: {
         const Decl *owner = p->f->owner;
         bool only_one = owner->statics.n == 1 && !p->n && !(owner->flags & DF_EXTERN);

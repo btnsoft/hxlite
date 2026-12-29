@@ -3379,7 +3379,7 @@ static TExpr *type_check(Compiler *c, Expr *e) {
         r->flag = 1; /* operators of the type apply to it */
         return r;
     }
-    if (x->t != t)
+    if (x->t != t || (is_literal(x) && x->fld)) /* the value of an inline variable is cast, too */
         return cast_expr(c, x, t, e->pos);
     TExpr *r = copy_texpr(c, x);
     r->pos = e->pos;

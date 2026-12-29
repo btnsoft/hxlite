@@ -1274,8 +1274,10 @@ static Value switch_val(Mac *m, TExpr *e) {
 /* A number as it was written; one the compiler worked out always looks like a Float. */
 static Value float_text(Mac *m, const TExpr *e) {
     char num[56];
-    if (e->s2)
-        return str_atom(m->vm, e->s2);
+    /* an inline variable has left its name here, the text is with its value */
+    Atom *text = e->fld && e->fld->constant ? e->fld->constant->s2 : e->s2;
+    if (text)
+        return str_atom(m->vm, text);
     hx_fmt_float(e->f, num);
     if (!num[strspn(num, "0123456789-")])
         memcpy(num + strlen(num), ".", 2);
@@ -1301,10 +1303,43 @@ static Value ctor_test_val(Mac *m, TExpr *e) {
     return TX("TBinop", binop_val(m, OP_EQ), tx_val(m, index, false), tx_val(m, wanted, false));
 }
 
+static Type *literal_type(Compiler *c, const TExpr *e) {
+    switch (e->k) {
+    case X_INT: return c->t_int;
+    case X_FLOAT: return c->t_float;
+    case X_BOOL: return c->t_bool;
+    default: return c->t_string;
+    }
+}
+
+/* The value of the inline variable f. When the type of f is Dynamic or an abstract of the program or
+ * library, macros see it as a cast from the type of the literal; UInt and null are as they are, but
+ * not the null of an enum abstract. */
+static TExpr *cast_literal(Compiler *c, TExpr *e, const Field *f) {
+    Type *t = ty_follow(c, f->type);
+    if (!is_literal(e) || (e->k == X_NULL && !(f->flags & FF_ENUM_VALUE)) ||
+        (t->k != TY_DYN && !user_abstract(c, t)) || ty_is(c, t, std_type(c, "UInt")))
+        return e;
+    TExpr *literal = ANEW(CA(c), TExpr), *cast = ANEW(CA(c), TExpr);
+    *literal = *e;
+    if (e->k != X_NULL)
+        literal->t = literal_type(c, e);
+    if (e->k == X_FLOAT && e->fld && e->fld->constant)
+        literal->s2 = e->fld->constant->s2; /* an inline variable has left its name here */
+    literal->fld = NULL;
+    cast->k = X_CAST;
+    cast->pos = e->pos;
+    cast->a = literal;
+    cast->t = f->type;
+    return cast;
+}
+
 static Value tx_val(Mac *m, TExpr *e, bool called) {
     if (!e)
         return NULLV;
     Compiler *c = C;
+    if (is_literal(e) && e->fld && e->fld->type)
+        e = cast_literal(c, e, e->fld);
     VM *vm = m->vm;
     Value v, r;
     hx_enter(c->k, e->pos);
@@ -1461,15 +1496,6 @@ static Value tx_val(Mac *m, TExpr *e, bool called) {
     return r;
 }
 
-static Type *literal_type(Compiler *c, const TExpr *e) {
-    switch (e->k) {
-    case X_INT: return c->t_int;
-    case X_FLOAT: return c->t_float;
-    case X_BOOL: return c->t_bool;
-    default: return c->t_string;
-    }
-}
-
 /* ClassField.expr(): the initial value or the function, null when there is none. The nodes are
  * copied before they change, the tree of the program stays as it is. */
 API(field_expr_val) {
@@ -1506,18 +1532,8 @@ API(field_expr_val) {
         copy->t = f->type;
         e = copy;
     }
-    Type *t = f->kind == F_VAR && f->type ? ty_follow(C, f->type) : NULL;
-    if (t && is_literal(e) && e->k != X_NULL && (t->k == TY_DYN || user_abstract(C, t))) {
-        /* the constant becomes the type of the field */
-        TExpr *literal = ANEW(CA(C), TExpr), *cast = ANEW(CA(C), TExpr);
-        *literal = *e;
-        literal->t = literal_type(C, e);
-        cast->k = X_CAST;
-        cast->pos = e->pos;
-        cast->a = literal;
-        cast->t = f->type;
-        e = cast;
-    }
+    if (f->kind == F_VAR && f->type)
+        e = cast_literal(C, e, f);
     *r = tx_val(m, e, false);
 }
 
