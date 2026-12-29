@@ -563,6 +563,38 @@ static Value field_kind_val(Mac *m, Field *f) {
     return mk_enum(m, "Type.FieldKind", "FVar", k, 2);
 }
 
+enum { MAX_RUNNING = 60 }; /* macros inside each other */
+
+/* To be called before a macro has code typed: a build macro first gets all classes built that still
+ * wait. Their macros run inside this one, so near the limit they keep their turn instead. */
+static void before_typing(Mac *m) {
+    if (m->cur && m->cur->build && m->depth < MAX_RUNNING - 12)
+        build_waiting(C);
+}
+
+/* Type.TLazy asks for the type when the script calls it. */
+API(field_type_now) {
+    USE;
+    Field *f = AS(Handle, a[0])->p;
+    if (!m->following)
+        before_typing(m);
+    m->following = false;
+    if (has_untyped_body(f))
+        type_field_body(C, f);
+    *r = type_val(m, impl_field_type(m, f));
+}
+
+/* The type of a field. While classes are being built, one with a body or a value is handed out as
+ * TLazy: typing that code now would be too early. */
+static Value field_type_val(Mac *m, Field *f) {
+    const bool built = !f->owner || (C->bodies && f->owner->phase >= PH_CHECKED);
+    if (!built && has_untyped_body(f)) {
+        Value get = closure(m, field_type_now, "get", 0, mk_handle(m, H_FIELD, f));
+        return mk_enum(m, "Type.Type", "TLazy", &get, 1);
+    }
+    return type_val(m, impl_field_type(m, f));
+}
+
 static bool field_expr_val(VM *vm, Value *a, int n, Value *r);
 
 /* haxe.macro.Type.ClassField */
@@ -570,7 +602,7 @@ static Value field_val(Mac *m, Field *f) {
     Value kind = field_kind_val(m, f);
     const bool abstract_ctor = f->owner && f->owner->k == D_ABSTRACT && !strcmp(f->name->s, "new");
     return obj(m, "name", abstract_ctor ? str(m, "_new") : str_atom(m->vm, f->name),
-               "type", type_val(m, impl_field_type(m, f)),
+               "type", field_type_val(m, f),
                "isPublic", BOOLV(f->flags & FF_PUBLIC),
                "isExtern", BOOLV(f->flags & FF_EXTERN),
                "isFinal", BOOLV(f->flags & FF_FINAL),
@@ -1444,6 +1476,7 @@ API(field_expr_val) {
     Field *f = AS(Handle, a[0])->p;
     if (f->kind == F_CTOR)
         return;
+    before_typing(m);
     type_field_body(C, f);
     TExpr *e = f->expr;
     if (!e)
@@ -1526,8 +1559,12 @@ static Type *un_type(Mac *m, Value v) {
         t->dyn = un_type(m, e->a[0]);
         return t;
     }
-    if (!strcmp(kind, "TLazy"))
-        return un_type(m, call_script(m, e->a[0], NULL, 0));
+    if (!strcmp(kind, "TLazy")) {
+        m->following = true; /* see field_type_now() */
+        Value now = call_script(m, e->a[0], NULL, 0);
+        m->following = false;
+        return un_type(m, now);
+    }
     if (!strcmp(kind, "TFun")) {
         int n = is_obj(e->a[0], O_ARR) ? AS(Arr, e->a[0])->n : 0;
         TArg *args = arena_alloc(CA(c), sizeof *args * (size_t)(n + 1));
@@ -2162,6 +2199,7 @@ API(ctx_format) {
  * ways out; new locals of the expression end with it. */
 static TExpr *type_in_context(Mac *m, Value v) {
     Compiler *c = C;
+    before_typing(m);
     FnCtx *outer = c->fn, here = {.is_static = true, .depth = 1};
     TFunc holder = {0};
     here.fn = &holder;
@@ -2413,7 +2451,8 @@ static bool declares_cast_to(Compiler *c, Type *from, Type *to) {
 API(ctx_unify) {
     USE;
     Compiler *c = C;
-    Type *from = un_type(m, a[0]), *to = un_type(m, a[1]);
+    before_typing(m);
+    Type *to = un_type(m, a[1]), *from = un_type(m, a[0]);
     if (declares_cast_to(c, from, to) || ty_unify_quiet(c, from, to)) {
         *r = BOOLV(1);
         return;
@@ -3390,7 +3429,7 @@ static void leave_macro(Mac *m, MacCtx *x, bool gc) {
  * holds values in its locals. */
 static Value enter_macro(Mac *m, MacCtx *x, Field *f, Value *a, int n) {
     VM *vm = m->vm;
-    if (m->depth > 60)
+    if (m->depth > MAX_RUNNING)
         FAIL(x->c, "LIMIT", x->pos, "Too many nested macro calls");
     /* the module of the macro is complete before anything in it runs */
     if (f->owner && !(f->owner->flags & DF_STD)) {
@@ -3566,6 +3605,8 @@ Expr *macro_expand(Compiler *c, Field *f, ExprVec *args, TExpr *this_e, WithType
 TExpr *macro_call(Compiler *c, Field *f, ExprVec *args, TExpr *this_e, WithType w, Pos p) {
     if (++c->macro_depth > 200)
         FAIL(c, "LIMIT", p, "Too many nested macro calls");
+    if (c->mac)
+        before_typing(c->mac);
     TExpr *r = type_expr(c, macro_expand(c, f, args, this_e, w, p), w);
     c->macro_depth--;
     return r;

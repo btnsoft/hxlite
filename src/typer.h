@@ -261,6 +261,7 @@ struct Compiler {
     FileLoader loader;
     int announced;     /* declarations that onAfterTyping has been told about */
     int turns;         /* source of Module.turn and Decl.made */
+    struct Line *line; /* the declarations compile_all() is going through */
 
     /* macros */
     bool is_macro; /* this is the compiler of the macro side */
@@ -460,6 +461,8 @@ void check_bounds(Compiler *c); /* the constraints of Compiler.bound_types */
 /* declarations and their fields */
 void ensure(Compiler *c, Decl *d, int phase);
 Type *field_type(Compiler *c, Field *f); /* may type the body when no type is written */
+bool has_untyped_body(const Field *f);
+void build_waiting(Compiler *c); /* types that build macros still have to see */
 Type *field_type_in(Compiler *c, Field *f, Type *owner); /* seen through an instance type */
 Field *decl_static(Compiler *c, Decl *d, Atom *name);    /* NULL if missing */
 Field *decl_member(Compiler *c, Decl *d, Atom *name);    /* NULL if missing */

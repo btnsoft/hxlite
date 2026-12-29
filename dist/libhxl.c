@@ -811,6 +811,7 @@ struct Decl {
     TParams params;
     int phase; /* PH_* in typer.h, raised by ensure() */
     bool busy;
+    bool making; /* its fields are being built */
     int made;       /* order in which the fields were declared, 0 if on demand */
     int busy_depth; /* structure depth at which loading began */
     Type *self;     /* applied to its own parameters */
@@ -1395,6 +1396,7 @@ struct Compiler {
     FileLoader loader;
     int announced;     /* declarations that onAfterTyping has been told about */
     int turns;         /* source of Module.turn and Decl.made */
+    struct Line *line; /* the declarations compile_all() is going through */
 
     /* macros */
     bool is_macro; /* this is the compiler of the macro side */
@@ -1594,6 +1596,8 @@ static void check_bounds(Compiler *c); /* the constraints of Compiler.bound_type
 /* declarations and their fields */
 static void ensure(Compiler *c, Decl *d, int phase);
 static Type *field_type(Compiler *c, Field *f); /* may type the body when no type is written */
+static bool has_untyped_body(const Field *f);
+static void build_waiting(Compiler *c); /* types that build macros still have to see */
 static Type *field_type_in(Compiler *c, Field *f, Type *owner); /* seen through an instance type */
 static Field *decl_static(Compiler *c, Decl *d, Atom *name);    /* NULL if missing */
 static Field *decl_member(Compiler *c, Decl *d, Atom *name);    /* NULL if missing */
@@ -2865,6 +2869,7 @@ typedef struct Mac {
     Compiler *main, *mc;        /* the program's compiler and the one of the macro side */
     VM *vm;                     /* the machine of the macro side */
     MacCtx *cur;                /* the innermost running macro */
+    bool following;             /* a lazy type is looked through, not asked for by the script */
     /* What the value being read back has to be; NULL for arguments of services. */
     const char *want;
     Value whole;                /* that value, quoted when something in it does not fit */
@@ -13192,8 +13197,10 @@ static void resolve_signature(Compiler *c, Field *f);
  * resolved first and any error in them is raised instead. */
 static void build_fields(Compiler *c, Decl *d) {
     Made made = {0};
+    d->making = true;
     if (d->flags & DF_STD) {
         build_each(c, d, &made);
+        d->making = false;
         return;
     }
     ErrFrame fr;
@@ -13203,9 +13210,11 @@ static void build_fields(Compiler *c, Decl *d) {
     if (setjmp(fr.jb) == 0) {
         build_each(c, d, &made);
         TRY_END(c, fr);
+        d->making = false;
         return;
     }
     TRY_END(c, fr);
+    d->making = false;
     c->sc = scope;
     c->k->depth = depth;
     Diag why = c->k->diag;
@@ -13790,6 +13799,13 @@ static void resolve_signature(Compiler *c, Field *f) {
     build_late_modules(c);
 }
 
+/* Whether a field has a body or a value that has not been typed. */
+static bool has_untyped_body(const Field *f) {
+    if (!f->ast || f->body != BODY_NONE || f->meth == M_MACRO)
+        return false;
+    return f->kind == F_VAR ? f->ast->init != NULL : f->ast->fn && f->ast->fn->body;
+}
+
 /* The type of a field as its declaration gives it, built when it is first asked for. An inferred
  * type needs the body, which is typed here as well. */
 static Type *field_type(Compiler *c, Field *f) {
@@ -13959,17 +13975,25 @@ typedef struct Turn {
     int turn, at;
 } Turn;
 
+/* Declarations that set_up_types() is going through, from the last one down. */
+typedef struct Batch {
+    Turn *all;
+    int left;
+    struct Batch *up;
+} Batch;
+
 typedef struct Line {
     VEC(Decl *) v;
     int seen;
+    Batch *batch;          /* what still waits for set_up() */
+    VEC(Decl *) postponed; /* until the class they extend is built */
+    int nested;            /* calls of build_waiting() */
 } Line;
 
 /* What was set up last is typed first. */
 static int compare_making(const void *a, const void *b) {
     const Turn *x = a, *y = b;
-    if (x->turn != y->turn)
-        return x->turn < y->turn ? -1 : 1;
-    if (x->turn != INT_MAX && x->d->made != y->d->made)
+    if (x->d->made != y->d->made)
         return x->d->made > y->d->made ? -1 : 1;
     return (x->at > y->at) - (x->at < y->at);
 }
@@ -14001,72 +14025,150 @@ static void set_up(Compiler *c, Decl *d) {
     type_signatures(c, d);
 }
 
-/* Sets up the types of one module, all[from..to]. */
-static void set_up_module(Compiler *c, const Turn *all, int from, int to) {
-    bool is_module = all[from].turn != INT_MAX; /* rather than types without a turn */
-    if (is_module && all[from].at < 0)
-        set_up(c, all[from].d); /* module level fields */
-    for (int i = from; i < to; i++) {
-        /* the fields of the last class of a module come first */
-        Decl *d = all[is_module ? from + to - 1 - i : i].d;
-        if (d->k != D_PARAM)
-            set_up(c, d);
+/* Prepares what the signatures of classes refer to: enums, typedefs and the headers of abstracts. */
+static void prepare_types(Compiler *c, const Turn *all, int n) {
+    for (int i = 0; i < n; i++) {
+        Decl *d = all[i].d;
+        if (d->k == D_ABSTRACT)
+            ensure(c, d, PH_HEADER);
+        else if (d->k == D_ENUM || d->k == D_TYPEDEF)
+            ensure(c, d, PH_FIELDS);
+        if (d->k != D_ENUM || d->flags & DF_STD)
+            continue;
+        for (int k = 0; k < d->statics.n; k++) {
+            if (d->statics.v[k]->east)
+                field_type(c, d->statics.v[k]);
+        }
     }
+}
+
+/* Whether the build macros of d or of something it extends are running. */
+static bool is_being_made(const Decl *d) {
+    if (d->making)
+        return true;
+    if (d->super && is_being_made(d->super->i.d))
+        return true;
+    for (int i = 0; i < d->impl.n; i++) {
+        if (is_being_made(d->impl.v[i]->i.d))
+            return true;
+    }
+    return false;
+}
+
+static void set_up_types(Compiler *c, Line *line);
+
+static void set_up_or_postpone(Compiler *c, Line *line, Decl *d) {
+    if (line->nested) {
+        ensure(c, d, PH_HEADER);
+        if (is_being_made(d)) {
+            VPUSH(CA(c), &line->postponed, d);
+            return;
+        }
+    }
+    set_up(c, d);
+    set_up_types(c, line);
+    for (int i = 0; i < line->postponed.n; i++) {
+        Decl *late = line->postponed.v[i];
+        if (is_being_made(late))
+            continue;
+        line->postponed.n--;
+        memmove(line->postponed.v + i, line->postponed.v + i + 1,
+                sizeof late * (size_t)(line->postponed.n - i));
+        set_up(c, late);
+        set_up_types(c, line);
+        i = -1;
+    }
+}
+
+static void set_up_batch(Compiler *c, Line *line, Batch *batch) {
+    while (batch->left > 0) {
+        Decl *d = batch->all[--batch->left].d;
+        if (d->k != D_PARAM)
+            set_up_or_postpone(c, line, d);
+    }
+}
+
+/* Gives fields and signatures to all declarations that nobody has looked at. The module that was
+ * finished last goes first, which is the one that imports the others, and its last class goes
+ * first. A module that a signature brings in is set up before the next class. */
+static void set_up_types(Compiler *c, Line *line) {
+    while (line->seen < c->decls.n) {
+        int first = line->seen, n = 0;
+        Turn *all = NULL;
+        while (line->seen < c->decls.n) { /* preparing some may load others */
+            int start = n;
+            n = c->decls.n - first;
+            Turn *more = arena_alloc(CA(c), sizeof *more * (size_t)n);
+            if (start)
+                memcpy(more, all, sizeof *more * (size_t)start);
+            all = more;
+            for (int i = start; i < n; i++) {
+                Decl *d = c->decls.v[first + i];
+                all[i] = (Turn){.d = d, .turn = 0, .at = i};
+                if (d->mod && d->mod->turn && !d->generic_of)
+                    all[i].turn = d->mod->turn;
+                /* module level fields are declared before the types and come after them */
+                if (d->flags & DF_MODULE_FIELDS)
+                    all[i].at = INT_MAX;
+                if (d->k != D_PARAM)
+                    VPUSH(CA(c), &line->v, d);
+            }
+            qsort(all + start, (size_t)(n - start), sizeof *all, compare_turn);
+            line->seen = first + n;
+            prepare_types(c, all + start, n - start);
+        }
+        qsort(all, (size_t)n, sizeof *all, compare_turn);
+        Batch *batch = ANEW(CA(c), Batch); /* an error may leave it in line */
+        *batch = (Batch){all, n, line->batch};
+        line->batch = batch;
+        set_up_batch(c, line, batch);
+        line->batch = batch->up;
+    }
+}
+
+/* Builds all classes that still wait for it, in the middle of building another one. */
+static void build_waiting(Compiler *c) {
+    Line *line = c->line;
+    if (!line)
+        return;
+    line->nested++;
+    Batch *batch = line->batch;
+    set_up_types(c, line);
+    for (Batch *b = batch; b; b = b->up)
+        set_up_batch(c, line, b);
+    line->batch = batch;
+    line->nested--;
 }
 
 /* Brings all declarations that nobody has looked at to PH_CHECKED and lines them up for their
  * bodies. The work may load modules and so declare more types; it goes on until none is left. */
 static void settle(Compiler *c, Line *line) {
     while (line->seen < c->decls.n) {
-        int n = c->decls.n - line->seen;
-        Turn *all = arena_alloc(CA(c), sizeof *all * (size_t)n);
-        for (int i = 0; i < n; i++) {
-            Decl *d = c->decls.v[line->seen + i];
-            all[i] = (Turn){.d = d, .turn = INT_MAX, .at = i};
-            if (d->mod && d->mod->turn && !d->generic_of)
-                all[i].turn = d->mod->turn;
-            /* module level fields are declared before the types and typed after them */
-            if (d->flags & DF_MODULE_FIELDS)
-                all[i].at = -1;
-        }
-        qsort(all, (size_t)n, sizeof *all, compare_turn);
-        line->seen += n;
-
-        /* what the signatures of classes refer to: enums, typedefs and the headers of abstracts */
-        for (int i = 0; i < n; i++) {
-            Decl *d = all[i].d;
-            if (d->k == D_ABSTRACT)
-                ensure(c, d, PH_HEADER);
-            else if (d->k == D_ENUM || d->k == D_TYPEDEF)
-                ensure(c, d, PH_FIELDS);
-            if (d->k != D_ENUM || d->flags & DF_STD)
-                continue;
-            for (int k = 0; k < d->statics.n; k++) {
-                if (d->statics.v[k]->east)
-                    field_type(c, d->statics.v[k]);
-            }
-        }
-
-        /* fields and signatures, module by module */
-        for (int from = 0, to; from < n; from = to) {
-            to = from + 1;
-            while (to < n && all[to].turn == all[from].turn)
-                to++;
-            set_up_module(c, all, from, to);
-        }
-        for (int i = 0; i < n; i++) {
-            if (all[i].d->k != D_PARAM)
-                ensure(c, all[i].d, PH_CHECKED);
-        }
+        int from = line->v.n;
+        set_up_types(c, line);
+        int n = line->v.n - from;
+        Turn *all = arena_alloc(CA(c), sizeof *all * (size_t)(n + 1));
+        for (int i = 0; i < n; i++)
+            all[i] = (Turn){.d = line->v.v[from + i], .at = i};
+        qsort(all, (size_t)n, sizeof *all, compare_making);
+        for (int i = n - 1; i >= 0; i--)
+            ensure(c, all[i].d, PH_CHECKED);
         if (c->late.text) /* see fail_late() */
             FAIL(c, c->late.code, c->late.pos, "%s", c->late.text);
-
-        qsort(all, (size_t)n, sizeof *all, compare_making);
-        for (int i = 0; i < n; i++) {
-            if (all[i].d->k != D_PARAM)
-                VPUSH(CA(c), &line->v, all[i].d);
-        }
+        for (int i = 0; i < n; i++)
+            line->v.v[from + i] = all[i].d;
     }
+}
+
+/* Moves the declarations that settle() has added, from `before` on, ahead of those still waiting. */
+static void put_first(Compiler *c, Line *line, int next, int before) {
+    int added = line->v.n - before, waiting = before - next;
+    if (!added || waiting <= 0)
+        return;
+    Decl **rest = arena_alloc(CA(c), sizeof *rest * (size_t)waiting);
+    memcpy(rest, line->v.v + next, sizeof *rest * (size_t)waiting);
+    memmove(line->v.v + next, line->v.v + before, sizeof *rest * (size_t)added);
+    memcpy(line->v.v + next + added, rest, sizeof *rest * (size_t)waiting);
 }
 
 /* Types the whole program. Every declaration that is known gets its signatures before the next
@@ -14075,8 +14177,11 @@ static void settle(Compiler *c, Line *line) {
 static void compile_all(Compiler *c, Module *main) {
     (void)main;
     Line line = {0};
+    c->line = &line;
     for (int next = 0;;) {
+        int before = line.v.n;
         settle(c, &line);
+        put_first(c, &line, next, before);
         if (next < line.v.n) {
             Decl *d = line.v.v[next++];
             if (d->phase >= PH_TYPED)
@@ -14093,6 +14198,7 @@ static void compile_all(Compiler *c, Module *main) {
         if (line.seen == c->decls.n)
             break;
     }
+    c->line = NULL;
 }
 
 /* ======== access.c ======== */
@@ -42276,6 +42382,38 @@ static Value field_kind_val(Mac *m, Field *f) {
     return mk_enum(m, "Type.FieldKind", "FVar", k, 2);
 }
 
+enum { MAX_RUNNING = 60 }; /* macros inside each other */
+
+/* To be called before a macro has code typed: a build macro first gets all classes built that still
+ * wait. Their macros run inside this one, so near the limit they keep their turn instead. */
+static void before_typing(Mac *m) {
+    if (m->cur && m->cur->build && m->depth < MAX_RUNNING - 12)
+        build_waiting(C);
+}
+
+/* Type.TLazy asks for the type when the script calls it. */
+API(field_type_now) {
+    USE;
+    Field *f = AS(Handle, a[0])->p;
+    if (!m->following)
+        before_typing(m);
+    m->following = false;
+    if (has_untyped_body(f))
+        type_field_body(C, f);
+    *r = type_val(m, impl_field_type(m, f));
+}
+
+/* The type of a field. While classes are being built, one with a body or a value is handed out as
+ * TLazy: typing that code now would be too early. */
+static Value field_type_val(Mac *m, Field *f) {
+    const bool built = !f->owner || (C->bodies && f->owner->phase >= PH_CHECKED);
+    if (!built && has_untyped_body(f)) {
+        Value get = closure(m, field_type_now, "get", 0, mk_handle(m, H_FIELD, f));
+        return mk_enum(m, "Type.Type", "TLazy", &get, 1);
+    }
+    return type_val(m, impl_field_type(m, f));
+}
+
 static bool field_expr_val(VM *vm, Value *a, int n, Value *r);
 
 /* haxe.macro.Type.ClassField */
@@ -42283,7 +42421,7 @@ static Value field_val(Mac *m, Field *f) {
     Value kind = field_kind_val(m, f);
     const bool abstract_ctor = f->owner && f->owner->k == D_ABSTRACT && !strcmp(f->name->s, "new");
     return obj(m, "name", abstract_ctor ? str(m, "_new") : str_atom(m->vm, f->name),
-               "type", type_val(m, impl_field_type(m, f)),
+               "type", field_type_val(m, f),
                "isPublic", BOOLV(f->flags & FF_PUBLIC),
                "isExtern", BOOLV(f->flags & FF_EXTERN),
                "isFinal", BOOLV(f->flags & FF_FINAL),
@@ -43157,6 +43295,7 @@ API(field_expr_val) {
     Field *f = AS(Handle, a[0])->p;
     if (f->kind == F_CTOR)
         return;
+    before_typing(m);
     type_field_body(C, f);
     TExpr *e = f->expr;
     if (!e)
@@ -43239,8 +43378,12 @@ static Type *un_type(Mac *m, Value v) {
         t->dyn = un_type(m, e->a[0]);
         return t;
     }
-    if (!strcmp(kind, "TLazy"))
-        return un_type(m, call_script(m, e->a[0], NULL, 0));
+    if (!strcmp(kind, "TLazy")) {
+        m->following = true; /* see field_type_now() */
+        Value now = call_script(m, e->a[0], NULL, 0);
+        m->following = false;
+        return un_type(m, now);
+    }
     if (!strcmp(kind, "TFun")) {
         int n = is_obj(e->a[0], O_ARR) ? AS(Arr, e->a[0])->n : 0;
         TArg *args = arena_alloc(CA(c), sizeof *args * (size_t)(n + 1));
@@ -43875,6 +44018,7 @@ API(ctx_format) {
  * ways out; new locals of the expression end with it. */
 static TExpr *type_in_context(Mac *m, Value v) {
     Compiler *c = C;
+    before_typing(m);
     FnCtx *outer = c->fn, here = {.is_static = true, .depth = 1};
     TFunc holder = {0};
     here.fn = &holder;
@@ -44126,7 +44270,8 @@ static bool declares_cast_to(Compiler *c, Type *from, Type *to) {
 API(ctx_unify) {
     USE;
     Compiler *c = C;
-    Type *from = un_type(m, a[0]), *to = un_type(m, a[1]);
+    before_typing(m);
+    Type *to = un_type(m, a[1]), *from = un_type(m, a[0]);
     if (declares_cast_to(c, from, to) || ty_unify_quiet(c, from, to)) {
         *r = BOOLV(1);
         return;
@@ -45103,7 +45248,7 @@ static void leave_macro(Mac *m, MacCtx *x, bool gc) {
  * holds values in its locals. */
 static Value enter_macro(Mac *m, MacCtx *x, Field *f, Value *a, int n) {
     VM *vm = m->vm;
-    if (m->depth > 60)
+    if (m->depth > MAX_RUNNING)
         FAIL(x->c, "LIMIT", x->pos, "Too many nested macro calls");
     /* the module of the macro is complete before anything in it runs */
     if (f->owner && !(f->owner->flags & DF_STD)) {
@@ -45279,6 +45424,8 @@ static Expr *macro_expand(Compiler *c, Field *f, ExprVec *args, TExpr *this_e, W
 static TExpr *macro_call(Compiler *c, Field *f, ExprVec *args, TExpr *this_e, WithType w, Pos p) {
     if (++c->macro_depth > 200)
         FAIL(c, "LIMIT", p, "Too many nested macro calls");
+    if (c->mac)
+        before_typing(c->mac);
     TExpr *r = type_expr(c, macro_expand(c, f, args, this_e, w, p), w);
     c->macro_depth--;
     return r;

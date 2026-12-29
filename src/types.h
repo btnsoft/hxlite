@@ -136,6 +136,7 @@ struct Decl {
     TParams params;
     int phase; /* PH_* in typer.h, raised by ensure() */
     bool busy;
+    bool making; /* its fields are being built */
     int made;       /* order in which the fields were declared, 0 if on demand */
     int busy_depth; /* structure depth at which loading began */
     Type *self;     /* applied to its own parameters */

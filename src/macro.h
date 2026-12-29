@@ -74,6 +74,7 @@ typedef struct Mac {
     Compiler *main, *mc;        /* the program's compiler and the one of the macro side */
     VM *vm;                     /* the machine of the macro side */
     MacCtx *cur;                /* the innermost running macro */
+    bool following;             /* a lazy type is looked through, not asked for by the script */
     /* What the value being read back has to be; NULL for arguments of services. */
     const char *want;
     Value whole;                /* that value, quoted when something in it does not fit */
