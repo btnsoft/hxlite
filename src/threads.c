@@ -21,8 +21,13 @@
 
 /* Seconds of the wall clock. */
 double vm_now(void) {
-    struct timespec t;
+    struct timespec t = {0};
+#ifdef __ANDROID__
+    /* Bionic only provides timespec_get starting at API level 29. */
+    clock_gettime(CLOCK_REALTIME, &t);
+#else
     timespec_get(&t, TIME_UTC);
+#endif
     return (double)t.tv_sec + (double)t.tv_nsec / 1e9;
 }
 

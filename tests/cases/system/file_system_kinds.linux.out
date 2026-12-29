@@ -1,0 +1,40 @@
+Main.hx:3: exists d,true
+Main.hx:3: isDirectory d,true
+Main.hx:3: exists d/,true
+Main.hx:3: isDirectory d/,true
+Main.hx:3: exists d//,true
+Main.hx:3: isDirectory d//,true
+Main.hx:3: exists d/f,true
+Main.hx:3: isDirectory d/f,false
+Main.hx:3: exists d/f/,true
+Main.hx:3: isDirectory d/f/,false
+Main.hx:3: exists d/e/,true
+Main.hx:3: isDirectory d/e/,true
+Main.hx:3: exists ,false
+Main.hx:3: isDirectory ,false
+Main.hx:3: exists .,true
+Main.hx:3: isDirectory .,true
+Main.hx:3: exists /,true
+Main.hx:3: isDirectory /,true
+Main.hx:3: exists no,false
+Main.hx:3: isDirectory no,false
+Main.hx:3: exists no/,false
+Main.hx:3: isDirectory no/,false
+Main.hx:3: exists d/no,false
+Main.hx:3: isDirectory d/no,false
+Main.hx:3: exists d/f/x,false
+Main.hx:3: isDirectory d/f/x,false
+Main.hx:3: rmdir file,ERR Not a directory(rmdir, d/f)
+Main.hx:3: rm dir,ERR d/e: Is a directory
+Main.hx:3: rmdir none,ERR No such file or directory(rmdir, no)
+Main.hx:3: rm none,ERR no: No such file or directory
+Main.hx:3: rmdir full,ERR Directory not empty(rmdir, d)
+Main.hx:3: rm slash,ERR d/f/: Not a directory
+Main.hx:3: rmdir slash,false
+Main.hx:3: rmdir empty,ERR No such file or directory(rmdir, )
+Main.hx:3: rm empty,ERR : No such file or directory
+Main.hx:3: null,ERR Null Access
+Main.hx:3: null,ERR Null Access
+Main.hx:3: null,ERR Null Access
+Main.hx:3: renamed,[false,true]
+Main.hx:10: false

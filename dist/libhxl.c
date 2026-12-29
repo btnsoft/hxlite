@@ -38001,8 +38001,13 @@ static void os_stderr_bytes(const char *s, size_t n) {
 
 /* Seconds of the wall clock. */
 static double vm_now(void) {
-    struct timespec t;
+    struct timespec t = {0};
+#ifdef __ANDROID__
+    /* Bionic only provides timespec_get starting at API level 29. */
+    clock_gettime(CLOCK_REALTIME, &t);
+#else
     timespec_get(&t, TIME_UTC);
+#endif
     return (double)t.tv_sec + (double)t.tv_nsec / 1e9;
 }
 
@@ -54700,9 +54705,7 @@ FN(sys_env) {
 
 FN(sys_time) {
     UNUSED;
-    struct timespec t;
-    timespec_get(&t, TIME_UTC);
-    *ret = FLOATV((double)t.tv_sec + (double)t.tv_nsec / 1e9);
+    *ret = FLOATV(vm_now());
     return true;
 }
 

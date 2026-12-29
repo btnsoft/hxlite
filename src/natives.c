@@ -124,9 +124,7 @@ FN(sys_env) {
 
 FN(sys_time) {
     UNUSED;
-    struct timespec t;
-    timespec_get(&t, TIME_UTC);
-    *ret = FLOATV((double)t.tv_sec + (double)t.tv_nsec / 1e9);
+    *ret = FLOATV(vm_now());
     return true;
 }
 

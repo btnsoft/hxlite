@@ -273,7 +273,7 @@
     "bad_data": {
       "files": {
         "build.hxml": {
-          "fixture": "nul.hxml"
+          "fixture": "embedded_zero.hxml"
         }
       },
       "exit": 1,
