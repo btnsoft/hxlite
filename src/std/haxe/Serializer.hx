@@ -3,11 +3,11 @@ package haxe;
 class Serializer {
 	public static var USE_CACHE = false;
 	public static var USE_ENUM_INDEX = false;
-	static final BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789%:";
+	static var BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789%:";
 
 	var buf = new StringBuf();
 	var cache:Array<Dynamic> = [];
-	final strings = new haxe.ds.StringMap<Int>();
+	var shash = new haxe.ds.StringMap<Int>();
 	var scount = 0;
 
 	public var useCache:Bool;
@@ -26,19 +26,18 @@ class Serializer {
 	}
 
 	function serializeString(s:String) {
-		var known = strings.get(s);
+		var known = shash.get(s);
 		if (known != null) {
 			buf.add("R" + known);
 			return;
 		}
-		strings.set(s, scount++);
+		shash.set(s, scount++);
 		var u = StringTools.urlEncode(s);
 		buf.add("y" + u.length + ":" + u);
 	}
 
 	/* Emits a back reference when this very value was written before. */
-	function seen(v:Dynamic):Bool {
-		if (!useCache) return false;
+	function serializeRef(v:Dynamic):Bool {
 		for (i in 0...cache.length)
 			if (cache[i] == v) {
 				buf.add("r" + i);
@@ -76,7 +75,7 @@ class Serializer {
 	}
 
 	function serializeInstance(v:Dynamic, c:Class<Dynamic>) {
-		if (seen(v)) return;
+		if (useCache && serializeRef(v)) return;
 		switch (cast c : Dynamic) {
 			case _ == Array => true: serializeArray(v);
 			case _ == haxe.ds.List => true:
@@ -148,13 +147,13 @@ class Serializer {
 					buf.add("B");
 					serializeString(Type.getEnumName(v));
 				} else {
-					if (seen(v)) return;
+					if (useCache && serializeRef(v)) return;
 					buf.add("o");
 					serializeFields(v);
 				}
 			case TEnum(e):
 				if (useCache) {
-					if (seen(v)) return;
+					if (serializeRef(v)) return;
 					cache.pop();
 				}
 				buf.add(useEnumIndex ? "j" : "w");

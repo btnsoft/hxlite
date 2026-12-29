@@ -8,6 +8,7 @@ enum StackItem {
 	LocalFunction(?v:Int);
 }
 
+@:allow(haxe.Exception)
 @:using(haxe.CallStack)
 abstract CallStack(Array<StackItem>) from Array<StackItem> {
 	public var length(get, never):Int;

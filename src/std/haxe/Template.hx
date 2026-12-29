@@ -24,8 +24,8 @@ class Template {
 	final root:Node;
 	var context:Dynamic;
 	var macros:Dynamic;
-	var outer:Array<Dynamic>;
-	var out:StringBuf;
+	var stack:List<Dynamic>;
+	var buf:StringBuf;
 	/* parser state */
 	var pieces:Array<Piece>;
 	var at:Int;
@@ -48,16 +48,16 @@ class Template {
 	public function execute(context:Dynamic, ?macros:Dynamic):String {
 		this.macros = macros == null ? {} : macros;
 		this.context = context;
-		outer = [];
-		out = new StringBuf();
+		stack = new List();
+		buf = new StringBuf();
 		run(root);
-		return out.toString();
+		return buf.toString();
 	}
 
 	function resolve(v:String):Dynamic {
 		if (v == "__current__") return context;
-		for (o in [context].concat(outer)) {
-			if (!Reflect.isObject(o)) continue;
+		for (i => o in [context].concat(Lambda.array(stack))) {
+			if (i == 0 && !Reflect.isObject(o)) continue;
 			var r = Reflect.getProperty(o, v);
 			if (r != null || Reflect.hasField(o, v)) return r;
 		}
@@ -255,8 +255,8 @@ class Template {
 
 	function run(n:Node) {
 		switch n {
-			case Text(s): out.add(s);
-			case Value(e): out.add(Std.string(e()));
+			case Text(s): buf.add(s);
+			case Value(e): buf.add(Std.string(e()));
 			case Seq(l): for (x in l) run(x);
 			case Branch(c, yes, no):
 				var v:Dynamic = c();
@@ -275,24 +275,24 @@ class Template {
 						it = v;
 					} catch (_:Dynamic) throw "Cannot iter on " + v;
 				}
-				outer.unshift(context);
+				stack.push(context);
 				for (x in it) {
 					context = x;
 					run(body);
 				}
-				context = outer.shift();
+				context = stack.pop();
 			case Macro(name, args):
-				var f:Dynamic = Reflect.field(macros, name), values:Array<Dynamic> = [resolve], keep = out;
+				var f:Dynamic = Reflect.field(macros, name), values:Array<Dynamic> = [resolve], keep = buf;
 				for (a in args)
 					switch a {
 						case Value(e): values.push(e());
 						case _:
-							out = new StringBuf();
+							buf = new StringBuf();
 							run(a);
-							values.push(out.toString());
+							values.push(buf.toString());
 					}
-				out = keep;
-				try out.add(Std.string(Reflect.callMethod(macros, f, values))) catch (e:Dynamic) {
+				buf = keep;
+				try buf.add(Std.string(Reflect.callMethod(macros, f, values))) catch (e:Dynamic) {
 					var shown = try values.join(",") catch (_:Dynamic) "???";
 					throw 'Macro call $name($shown) failed (' + Std.string(e) + ")";
 				}

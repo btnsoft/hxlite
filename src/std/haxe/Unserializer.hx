@@ -19,13 +19,13 @@ private class NullResolver {
 
 class Unserializer {
 	public static var DEFAULT_RESOLVER:TypeResolver = new DefaultResolver();
-	static final BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789%:";
+	static var BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789%:";
 
-	final buf:String;
+	var buf:String;
 	var pos = 0;
-	final length:Int;
-	final cache:Array<Dynamic> = [];
-	final strings:Array<String> = [];
+	var length:Int;
+	var cache:Array<Dynamic> = [];
+	var scache:Array<String> = [];
 	var resolver:TypeResolver;
 
 	public function new(buf:String) {
@@ -39,8 +39,9 @@ class Unserializer {
 	public function getResolver() return resolver;
 	public static function run(v:String):Dynamic return new Unserializer(v).unserialize();
 
-	inline function peek():Int return StringTools.fastCodeAt(buf, pos);
-	inline function take():Int return StringTools.fastCodeAt(buf, pos++);
+	inline function get(p:Int):Int return StringTools.fastCodeAt(buf, p);
+	inline function peek():Int return get(pos);
+	inline function take():Int return get(pos++);
 
 	function readDigits():Int {
 		var neg = false, v = 0, from = pos;
@@ -71,7 +72,7 @@ class Unserializer {
 		return buf.substr(pos - n, n);
 	}
 
-	function readFields(o:Dynamic) {
+	function unserializeObject(o:{}) {
 		while (true) {
 			if (pos >= length) throw "Invalid object";
 			if (peek() == "g".code) break;
@@ -82,7 +83,7 @@ class Unserializer {
 		pos++;
 	}
 
-	function readEnum<T>(e:Enum<T>, name:String):T {
+	function unserializeEnum<T>(e:Enum<T>, name:String):T {
 		if (take() != ":".code) throw "Invalid enum format";
 		var count = readDigits();
 		if (count == 0) return Type.createEnum(e, name);
@@ -123,12 +124,12 @@ class Unserializer {
 			case "p".code: return Math.POSITIVE_INFINITY;
 			case "y".code:
 				var s = StringTools.urlDecode(readBlock("string"));
-				strings.push(s);
+				scache.push(s);
 				return s;
 			case "R".code:
 				var n = readDigits();
-				if (n < 0 || n >= strings.length) throw "Invalid string reference";
-				return strings[n];
+				if (n < 0 || n >= scache.length) throw "Invalid string reference";
+				return scache[n];
 			case "r".code:
 				var n = readDigits();
 				if (n < 0 || n >= cache.length) throw "Invalid reference";
@@ -146,11 +147,11 @@ class Unserializer {
 				return a;
 			case "o".code:
 				var o = keep({});
-				readFields(o);
+				unserializeObject(o);
 				return o;
 			case "c".code:
 				var o = keep(Type.createEmptyInstance(findClass(unserialize())));
-				readFields(o);
+				unserializeObject(o);
 				return o;
 			case "C".code:
 				var o:Dynamic = keep(Type.createEmptyInstance(findClass(unserialize())));
@@ -159,13 +160,13 @@ class Unserializer {
 				return o;
 			case "w".code:
 				var e = findEnum(unserialize());
-				return keep(readEnum(e, unserialize()));
+				return keep(unserializeEnum(e, unserialize()));
 			case "j".code:
 				var name:String = unserialize(), e = findEnum(name);
 				pos++;
 				var i = readDigits(), tag = Type.getEnumConstructs(e)[i];
 				if (tag == null) throw "Unknown enum index " + name + "@" + i;
-				return keep(readEnum(e, tag));
+				return keep(unserializeEnum(e, tag));
 			case "l".code:
 				var l = keep(new List<Dynamic>());
 				while (!closed()) l.add(unserialize());
