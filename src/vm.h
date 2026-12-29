@@ -66,7 +66,8 @@ typedef enum {
     O_BYTES,
     O_REGEX,
     O_HANDLE, /* of the compile time machine, see macro.h */
-    O_NATIVE
+    O_NATIVE,
+    O_PROCESS /* owns the child's pipes and wait handle, see os.c */
 } ObjKindT;
 struct Obj {
     uint8_t kind; /* O_* */
@@ -795,6 +796,7 @@ int vm_disasm(const Proto *p, char *out, size_t cap);
 
 Native file_native(const char *name);
 Native os_native(const char *name);
+void os_close_process(Obj *o);
 /* 0 nothing, 1 a file, 2 a folder, -1 unknown without the system */
 int os_kind(VM *vm, const char *path);
 bool os_drop(VM *vm, const char *path); /* removes an empty folder */

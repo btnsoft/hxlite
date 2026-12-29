@@ -73,6 +73,9 @@ static void free_object(VM *vm, Obj *o) {
     case O_NATIVE:
         drop_native(vm, (NativeO *)o);
         break;
+    case O_PROCESS:
+        os_close_process(o);
+        break;
     case O_STR:
         if (vm->str_at == (Str *)o)
             vm->str_at = NULL;
@@ -103,7 +106,8 @@ static void shade(VM *vm, Gray *g, Value v) {
         return;
     Obj *o = v.u.o;
     o->mark = 1;
-    if (o->kind == O_STR || o->kind == O_BUF || o->kind == O_BYTES || o->kind == O_NATIVE)
+    if (o->kind == O_STR || o->kind == O_BUF || o->kind == O_BYTES || o->kind == O_NATIVE ||
+        o->kind == O_PROCESS)
         return;
     if (g->n == g->cap) {
         size_t cap = g->cap ? g->cap * 2 : 256;
@@ -2942,5 +2946,7 @@ void vm_release(VM *vm) {
     for (Obj *o = vm->heap; o; o = o->next) {
         if (o->kind == O_NATIVE)
             drop_native(vm, (NativeO *)o);
+        else if (o->kind == O_PROCESS)
+            os_close_process(o);
     }
 }

@@ -22,7 +22,7 @@ endforeach()
 
 # Public API clients only see libhxl.h and the assertion helpers.
 foreach(name api reload reload_settings return_room trace_room uncaught_trace drop_reentry swap_method
-             permissions border exceptions events modules host_entry)
+             permissions process border exceptions events modules host_entry)
     hxl_test(api ${name})
 endforeach()
 # Bound the loop and regular-expression regressions.

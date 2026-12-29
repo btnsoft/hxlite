@@ -25,5 +25,13 @@ package sys.io;
 	public static function putEnv(name:String, value:Null<String>):Void;
 	public static function environment():Array<String>;
 	public static function command(text:String):Int;
+	public static function startProcess(cmd:String, args:Array<String>):Dynamic;
+	public static function processPid(proc:Dynamic):Int;
+	public static function waitProcess(proc:Dynamic):Int;
+	public static function killProcess(proc:Dynamic):Void;
+	public static function closeProcess(proc:Dynamic):Void;
+	public static function closeProcessInput(proc:Dynamic):Void;
+	public static function readProcess(proc:Dynamic, b:haxe.io.RawBytes, pos:Int, len:Int, error:Bool):Int;
+	public static function writeProcess(proc:Dynamic, b:haxe.io.RawBytes, pos:Int, len:Int):Int;
 	public static function key(echo:Bool):Int;
 }

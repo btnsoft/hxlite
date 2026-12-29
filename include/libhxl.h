@@ -67,7 +67,7 @@ enum {
     HXL_FILE_WRITE = 1u << 1,  /* includes creation, deletion and rename */
     HXL_ENV_READ   = 1u << 2,
     HXL_ENV_WRITE  = 1u << 3,
-    HXL_COMMAND    = 1u << 4,
+    HXL_COMMAND    = 1u << 4,  /* Sys.command and sys.io.Process, including its streams */
     HXL_SET_CWD    = 1u << 5,
     HXL_STDIN      = 1u << 6,  /* includes Sys.getChar */
     HXL_ALL_PERMISSIONS = (1u << 7) - 1

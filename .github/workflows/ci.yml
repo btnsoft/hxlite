@@ -34,7 +34,7 @@ jobs:
 
       - name: Configure with ClangCL
         if: runner.os == 'Windows'
-        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -T ClangCL -DBUILD_TESTING=ON
+        run: cmake -S . -B build -A x64 -T ClangCL -DBUILD_TESTING=ON
 
       - name: Build
         run: cmake --build build --config Release --parallel 4
@@ -48,13 +48,16 @@ jobs:
         if: runner.os == 'Windows'
         run: >-
           ctest --test-dir build -C Release --no-tests=error --output-on-failure
-          -R '^(cli[.](hello|editor)|embed|contract_(embed|game))$'
+          -R '^(cli[.](hello|editor)|embed|contract_(embed|game)|process)$'
 
       - name: Test the bundled library without OS extensions
         if: runner.os != 'Windows'
         run: |
-          cc -std=c17 -DHXL_NO_OS -Idist tests/api/embed.c dist/libhxl.c -lm -o build/embed-no-os
+          cc -std=c17 -DHXL_NO_OS -c dist/libhxl.c -o build/no-os.o
+          cc -std=c17 -Idist tests/api/embed.c build/no-os.o -lm -o build/embed-no-os
           build/embed-no-os
+          cc -std=c17 -DHXL_NO_OS -Idist -Itests/native tests/api/process.c build/no-os.o -lm -o build/process-no-os
+          build/process-no-os
 
   mobile:
     name: Build (${{ matrix.platform }})

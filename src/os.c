@@ -42,6 +42,7 @@
 #  include <dirent.h>
 #  include <fcntl.h>
 #  include <poll.h>
+#  include <pthread.h>
 #  include <signal.h>
 #  include <spawn.h>
 #  include <sys/types.h>
@@ -126,6 +127,7 @@ __declspec(dllimport) int __stdcall ReadFile(void *, void *, unsigned long, unsi
                                              void *);
 __declspec(dllimport) unsigned long __stdcall WaitForSingleObject(void *, unsigned long);
 __declspec(dllimport) int __stdcall GetExitCodeProcess(void *, unsigned long *);
+__declspec(dllimport) int __stdcall TerminateProcess(void *, unsigned int);
 __declspec(dllimport) void __stdcall Sleep(unsigned long);
 __declspec(dllimport) unsigned __stdcall GetConsoleOutputCP(void);
 __declspec(dllimport) int __stdcall SetConsoleOutputCP(unsigned);
@@ -748,10 +750,21 @@ FN(os_env) {
     return true;
 }
 
-/* ---- commands ----
- * What a command writes comes through pipes, so that it reaches the output function of the host
- * like everything the program prints itself. Its input is empty. Both systems provide run_command:
- * false with errno when the command could not be started, otherwise its exit code is in *code. */
+/* ---- commands and child processes ----
+ * Sys.command immediately closes stdin and forwards both output streams to the host.
+ * sys.io.Process hands the same three pipes to the script. Only the latter needs a heap object. */
+typedef struct {
+    Obj h;
+    bool open, waited;
+#ifdef OS_WINDOWS
+    void *input, *output, *error, *process;
+    unsigned long pid;
+#else
+    int input, output, error;
+    pid_t pid;
+#endif
+} Child;
+
 #ifdef OS_WINDOWS
 /* The pipes are read as text: "\r\n" is one end of a line. held says that a "\r" waits for the next
  * piece. */
@@ -769,101 +782,161 @@ static void forward_text(VM *vm, char *b, size_t n, int fd, bool *held) {
         vm_put(vm, out, k, fd);
 }
 
-static bool run_command(VM *vm, const char *cmd, int *code) {
-    WinSecurity share = {sizeof share, NULL, 1};
-    void *in[2] = {0}, *out[2] = {0}, *err[2] = {0};
-    char b[1024];
-    wchar_t *shell = NULL, *tail = new_utf16(vm, cmd), *line;
+/* CreateProcess takes one mutable command line. Inside quotes, backslashes are
+ * literal except before a quote (including the closing quote). */
+static void quote_argument(Buf *line, const char *s) {
+    buf_putc(line, '"');
+    while (*s) {
+        const char *first = s;
+        while (*s == '\\')
+            s++;
+        size_t n = (size_t)(s - first);
+        buf_put(line, first, n);
+        if (!*s || *s == '"')
+            buf_put(line, first, n);
+        if (!*s)
+            break;
+        if (*s == '"')
+            buf_putc(line, '\\');
+        buf_putc(line, *s++);
+    }
+    buf_putc(line, '"');
+}
 
-    /* the command line: the shell, " /c " and the command */
+static wchar_t *command_line(VM *vm, const char *cmd, Arr *args) {
+    if (args) {
+        Buf text;
+        buf_init(&text, &vm->mem);
+        quote_argument(&text, cmd);
+        for (int i = 0; i < args->n; i++) {
+            buf_putc(&text, ' ');
+            quote_argument(&text, AS(Str, args->v[i])->s);
+        }
+        wchar_t *line = new_utf16(vm, buf_cstr(&text));
+        buf_free(&text);
+        return line;
+    }
+
     unsigned long cap = GetEnvironmentVariableW(L"COMSPEC", NULL, 0);
-    shell = mem_alloc(&vm->mem, sizeof *shell * ((size_t)cap + 8));
+    wchar_t *shell = mem_alloc(&vm->mem, sizeof *shell * ((size_t)cap + 8));
     unsigned long got = cap ? GetEnvironmentVariableW(L"COMSPEC", shell, cap) : 0;
     if (!got || got >= cap)
         wcscpy(shell, L"cmd.exe");
-    line = mem_alloc(&vm->mem, sizeof *line * (wcslen(shell) + wcslen(tail) + 5));
-    wcscpy(line, shell);
-    wcscat(line, L" /c ");
+    wchar_t *tail = new_utf16(vm, cmd);
+    wchar_t *line = mem_alloc(&vm->mem, sizeof *line * (wcslen(shell) + wcslen(tail) + 7));
+    wcscpy(line, L"\"");
+    wcscat(line, shell);
+    wcscat(line, L"\" /c ");
     wcscat(line, tail);
     mem_free(&vm->mem, shell);
     mem_free(&vm->mem, tail);
+    return line;
+}
 
-    /* Commands write in the code page of the console: UTF-8 as long as this one runs. */
-    unsigned page = GetConsoleOutputCP();
+static void close_pipe(void **handle) {
+    if (*handle)
+        CloseHandle(*handle);
+    *handle = NULL;
+}
+
+static bool start_child(VM *vm, Child *child, char *cmd, Arr *args, bool forward) {
+    wchar_t *line = command_line(vm, cmd, args);
+    WinSecurity share = {sizeof share, NULL, 1};
     WinProcess p = {0};
     WinStart s = {0};
-    bool ok = CreatePipe(&in[0], &in[1], &share, 0) && CreatePipe(&out[0], &out[1], &share, 0) &&
-              CreatePipe(&err[0], &err[1], &share, 0);
+    s.size = sizeof s;
+    s.flags = 0x100; /* STARTF_USESTDHANDLES */
+    /* The parent ends must not be inherited, or closing stdin will never send EOF. */
+    bool ok = CreatePipe(&s.in, &child->input, &share, 0) &&
+              CreatePipe(&child->output, &s.out, &share, 0) &&
+              CreatePipe(&child->error, &s.err, &share, 0) &&
+              SetHandleInformation(child->input, 1, 0) &&
+              SetHandleInformation(child->output, 1, 0) &&
+              SetHandleInformation(child->error, 1, 0);
     if (ok) {
-        if (page)
+        unsigned page = GetConsoleOutputCP();
+        if (forward && page)
             SetConsoleOutputCP(65001);
-        /* our ends stay with us */
-        SetHandleInformation(in[1], 1, 0);
-        SetHandleInformation(out[0], 1, 0);
-        SetHandleInformation(err[0], 1, 0);
-        s.size = sizeof s;
-        s.flags = 0x100; /* use the three handles */
-        s.in = in[0];
-        s.out = out[1];
-        s.err = err[1];
-        /* a program without a console must not open one: that is 0x08000000 */
         ok = CreateProcessW(NULL, line, NULL, NULL, 1, page ? 0 : 0x08000000, NULL, NULL, &s, &p);
+        if (!ok && forward && page)
+            SetConsoleOutputCP(page);
     }
     mem_free(&vm->mem, line);
-    if (in[0])
-        CloseHandle(in[0]);
-    if (in[1])
-        CloseHandle(in[1]);
-    if (out[1])
-        CloseHandle(out[1]);
-    if (err[1])
-        CloseHandle(err[1]);
-
-    if (ok) {
-        void *from[2] = {out[0], err[0]};
-        bool open[2] = {true, true}, held[2] = {false, false};
-        while (open[0] || open[1]) {
-            bool idle = true;
-            for (int i = 0; i < 2; i++) {
-                unsigned long n = 0;
-                if (!open[i])
-                    continue;
-                if (!PeekNamedPipe(from[i], NULL, 0, NULL, &n, NULL)) {
-                    open[i] = false;
-                    continue;
-                }
-                if (!n)
-                    continue;
-                idle = false;
-                if (!ReadFile(from[i], b, sizeof b, &n, NULL))
-                    open[i] = false;
-                else
-                    forward_text(vm, b, n, i + 1, &held[i]);
-            }
-            if (idle && (open[0] || open[1]))
-                Sleep(1);
-        }
-        for (int i = 0; i < 2; i++) {
-            if (held[i])
-                vm_put(vm, "\r", 1, i + 1);
-        }
-
-        unsigned long r = 0;
-        WaitForSingleObject(p.process, 0xFFFFFFFF);
-        GetExitCodeProcess(p.process, &r);
-        *code = (int)(int32_t)(uint32_t)r;
-        CloseHandle(p.process);
-        CloseHandle(p.thread);
+    close_pipe(&s.in);
+    close_pipe(&s.out);
+    close_pipe(&s.err);
+    if (!ok) {
+        close_pipe(&child->input);
+        close_pipe(&child->output);
+        close_pipe(&child->error);
+        errno = ENOENT;
+        return false;
     }
+    CloseHandle(p.thread);
+    child->pid = p.process_id;
+    child->process = p.process;
+    child->open = true;
+    return true;
+}
 
-    if (page)
-        SetConsoleOutputCP(page);
-    if (out[0])
-        CloseHandle(out[0]);
-    if (err[0])
-        CloseHandle(err[0]);
-    errno = ENOENT;
-    return ok;
+static bool wait_child(Child *child, int *code) {
+    unsigned long r;
+    if (WaitForSingleObject(child->process, 0xFFFFFFFF) != 0 ||
+        !GetExitCodeProcess(child->process, &r))
+        return false;
+    child->waited = true;
+    *code = (int)(int32_t)(uint32_t)r;
+    return true;
+}
+
+static void release_child(Child *child) {
+    CloseHandle(child->process);
+}
+
+static bool kill_child(Child *child) {
+    return TerminateProcess(child->process, 1) != 0;
+}
+
+static int read_pipe(void *pipe, uint8_t *buf, int len) {
+    unsigned long got;
+    return pipe && ReadFile(pipe, buf, (unsigned long)len, &got, NULL) ? (int)got : -1;
+}
+
+static int write_pipe(void *pipe, uint8_t *buf, int len) {
+    unsigned long sent;
+    return pipe && WriteFile(pipe, buf, (unsigned long)len, &sent, NULL) ? (int)sent : -1;
+}
+
+/* Read both pipes until EOF, without blocking on the quieter one. */
+static void forward_output(VM *vm, void *out, void *err) {
+    char b[1024];
+    void *from[2] = {out, err};
+    bool open[2] = {true, true}, held[2] = {false, false};
+    while (open[0] || open[1]) {
+        bool idle = true;
+        for (int i = 0; i < 2; i++) {
+            unsigned long n = 0;
+            if (!open[i])
+                continue;
+            if (!PeekNamedPipe(from[i], NULL, 0, NULL, &n, NULL)) {
+                open[i] = false;
+                continue;
+            }
+            if (!n)
+                continue;
+            idle = false;
+            if (!ReadFile(from[i], b, sizeof b, &n, NULL))
+                open[i] = false;
+            else
+                forward_text(vm, b, n, i + 1, &held[i]);
+        }
+        if (idle && (open[0] || open[1]))
+            Sleep(1);
+    }
+    for (int i = 0; i < 2; i++) {
+        if (held[i])
+            vm_put(vm, "\r", 1, i + 1);
+    }
 }
 
 #else /* OS_POSIX */
@@ -910,10 +983,8 @@ static void close_end(int fd) {
         close(fd);
 }
 
-/* Starts the shell with its ends of the three pipes as standard streams. Returns 0 or an errno. */
-static int spawn_shell(char *cmd, int pipes[3][2], pid_t *id) {
-    char shell[] = "/bin/sh", option[] = "-c";
-    char *args[] = {shell, option, cmd, NULL};
+/* Only the three dup2 destinations survive exec. Returns 0 or an errno. */
+static int spawn_child(char **args, int pipes[3][2], pid_t *id) {
 #ifdef __APPLE__
     char **env = *_NSGetEnviron();
 #else
@@ -939,7 +1010,7 @@ static int spawn_shell(char *cmd, int pipes[3][2], pid_t *id) {
         if (!why)
             why = posix_spawnattr_setflags(&how, POSIX_SPAWN_SETSIGDEF);
         if (!why)
-            why = posix_spawn(id, "/bin/sh", &streams, &how, args, env);
+            why = posix_spawnp(id, args[0], &streams, &how, args, env);
         posix_spawnattr_destroy(&how);
     }
     posix_spawn_file_actions_destroy(&streams);
@@ -968,49 +1039,165 @@ static void forward_output(VM *vm, int out, int err) {
     }
 }
 
-static bool run_command(VM *vm, const char *cmd, int *code) {
-    int pipes[3][2] = {{-1, -1}, {-1, -1}, {-1, -1}}; /* by the number of the stream */
-    /* The arguments of a process are not const. Copied before the pipes are open: running out of
-     * memory leaves by longjmp. */
-    char *text = mem_alloc(&vm->mem, strlen(cmd) + 1);
-    strcpy(text, cmd);
-    pid_t id = -1;
+static void close_pipe(int *fd) {
+    close_end(*fd);
+    *fd = -1;
+}
+
+static bool start_child(VM *vm, Child *child, char *cmd, Arr *args, bool forward) {
+    (void)forward;
+    /* Finish allocating before opening any descriptor: allocation failure leaves by longjmp. */
+    char *shell[] = {"/bin/sh", "-c", cmd, NULL};
+    char **argv = shell;
+    if (args) {
+        argv = mem_alloc(&vm->mem, ((size_t)args->n + 2) * sizeof *argv);
+        argv[0] = cmd;
+        for (int i = 0; i < args->n; i++)
+            argv[i + 1] = AS(Str, args->v[i])->s;
+        argv[args->n + 1] = NULL;
+    }
+    int pipes[3][2] = {{-1, -1}, {-1, -1}, {-1, -1}};
     int why = 0;
     for (int i = 0; i < 3 && !why; i++) {
         if (!open_pipe(pipes[i]))
             why = errno;
     }
-    if (!why)
-        why = spawn_shell(text, pipes, &id);
-    mem_free(&vm->mem, text);
-
-    /* The input ends at once. An output ends when the last process that holds it is gone, so this
-     * one has to let go. */
+#ifdef F_SETNOSIGPIPE
+    if (!why && fcntl(pipes[0][WRITE_END], F_SETNOSIGPIPE, 1) < 0)
+        why = errno;
+#endif
+    if (!why) {
+        why = spawn_child(argv, pipes, &child->pid);
+        /* Eval reports failed exec through the child's stderr and status. Keep the name
+         * as a separate argument, even if it contains shell metacharacters. */
+        if (args && (why == ENOENT || why == ENOTDIR || why == ENOEXEC || why == EACCES)) {
+            char *report[] = {"/bin/sh", "-c", "printf 'Command not found : %s\\n' \"$0\" >&2; exit 1",
+                              cmd, NULL};
+            why = spawn_child(report, pipes, &child->pid);
+        }
+    }
+    if (args)
+        mem_free(&vm->mem, argv);
     close_end(pipes[0][READ_END]);
-    close_end(pipes[0][WRITE_END]);
     close_end(pipes[1][WRITE_END]);
     close_end(pipes[2][WRITE_END]);
-    if (!why)
-        forward_output(vm, pipes[1][READ_END], pipes[2][READ_END]);
-    close_end(pipes[1][READ_END]);
-    close_end(pipes[2][READ_END]);
-
-    if (!why) {
-        int status = 0;
-        pid_t ended;
-        do
-            ended = waitpid(id, &status, 0);
-        while (ended < 0 && errno == EINTR);
-        if (ended < 0)
-            why = errno;
-        else
-            *code = WIFEXITED(status) ? WEXITSTATUS(status) : signal_code(WTERMSIG(status));
+    if (why) {
+        close_end(pipes[0][WRITE_END]);
+        close_end(pipes[1][READ_END]);
+        close_end(pipes[2][READ_END]);
+        errno = why;
+        return false;
     }
-    errno = why;
-    return !why;
+    child->input = pipes[0][WRITE_END];
+    child->output = pipes[1][READ_END];
+    child->error = pipes[2][READ_END];
+    child->open = true;
+    return true;
+}
+
+static pid_t wait_for_pid(pid_t pid, int *status, int options) {
+    pid_t result;
+    do
+        result = waitpid(pid, status, options);
+    while (result < 0 && errno == EINTR);
+    return result;
+}
+
+static bool wait_child(Child *child, int *code) {
+    int status;
+    pid_t result = wait_for_pid(child->pid, &status, 0);
+    child->waited = result > 0 || errno == ECHILD;
+    if (result < 0)
+        return false;
+    *code = WIFEXITED(status) ? WEXITSTATUS(status) : signal_code(WTERMSIG(status));
+    return true;
+}
+
+/* Closing a Process must neither terminate its child nor stall the VM. A child left
+ * running needs one last waitpid. The waiter owns only the pid, never a VM pointer. */
+static void *reap_child(void *arg) {
+    wait_for_pid((pid_t)(intptr_t)arg, NULL, 0);
+    return NULL;
+}
+
+static void release_child(Child *child) {
+    if (child->waited || wait_for_pid(child->pid, NULL, WNOHANG) != 0)
+        return;
+    pthread_t thread;
+    void *arg = (void *)(intptr_t)child->pid;
+    if (!pthread_create(&thread, NULL, reap_child, arg))
+        pthread_detach(thread);
+    else
+        reap_child(arg); /* out of threads: still leave no zombie */
+}
+
+static bool kill_child(Child *child) {
+    return kill(child->pid, SIGKILL) == 0;
+}
+
+static int read_pipe(int fd, uint8_t *buf, int len) {
+    ssize_t got;
+    do
+        got = read(fd, buf, (size_t)len);
+    while (got < 0 && errno == EINTR);
+    return (int)got;
+}
+
+/* Never change the host's signal disposition. Where the pipe has no per-fd
+ * option, block SIGPIPE only on this thread and consume only the new signal. */
+static int write_pipe(int fd, uint8_t *buf, int len) {
+#ifndef F_SETNOSIGPIPE
+    sigset_t block, previous, pending;
+    sigemptyset(&block);
+    sigaddset(&block, SIGPIPE);
+    if (pthread_sigmask(SIG_BLOCK, &block, &previous))
+        return -1;
+    bool already = sigpending(&pending) || sigismember(&pending, SIGPIPE);
+#endif
+    ssize_t sent;
+    do
+        sent = write(fd, buf, (size_t)len);
+    while (sent < 0 && errno == EINTR);
+#ifndef F_SETNOSIGPIPE
+    if (sent < 0 && errno == EPIPE && !already) {
+        struct timespec now = {0};
+        while (sigtimedwait(&block, NULL, &now) < 0 && errno == EINTR) {}
+    }
+    pthread_sigmask(SIG_SETMASK, &previous, NULL);
+#endif
+    return (int)sent;
 }
 
 #endif
+
+void os_close_process(Obj *o) {
+    Child *child = (Child *)o;
+    if (!child->open)
+        return;
+    child->open = false;
+    close_pipe(&child->input);
+    close_pipe(&child->output);
+    close_pipe(&child->error);
+    release_child(child);
+}
+
+static bool run_command(VM *vm, char *cmd, int *code) {
+    Child child = {0};
+#ifdef OS_WINDOWS
+    unsigned page = GetConsoleOutputCP();
+#endif
+    if (!start_child(vm, &child, cmd, NULL, true))
+        return false;
+    close_pipe(&child.input);
+    forward_output(vm, child.output, child.error);
+    bool ok = wait_child(&child, code);
+    os_close_process(&child.h);
+#ifdef OS_WINDOWS
+    if (page)
+        SetConsoleOutputCP(page);
+#endif
+    return ok;
+}
 
 FN(os_command) {
     UNUSED;
@@ -1028,6 +1215,102 @@ FN(os_command) {
         return vm_throw(vm, "%s(command, %s)", strerror(errno), S(0));
     *ret = INTV(code);
     return true;
+}
+
+/* ---- sys.io.Process ---- */
+FN(os_start_process) {
+    UNUSED;
+    REQUIRE_PERMISSION(vm, HXL_COMMAND, "sys.io.Process");
+    NEED_S(0);
+    if (has_zero(a[0]) || (a[1].t != V_NULL && !is_obj(a[1], O_ARR)))
+        return vm_throw(vm, "Invalid process arguments");
+    Arr *args = a[1].t == V_NULL ? NULL : AS(Arr, a[1]);
+    for (int i = 0; args && i < args->n; i++) {
+        if (!is_obj(args->v[i], O_STR) || has_zero(args->v[i]))
+            return vm_throw(vm, "Invalid process argument");
+    }
+    Child *child = (Child *)vm_alloc(vm, sizeof *child, O_PROCESS);
+    if (!start_child(vm, child, S(0), args, false))
+        return vm_throw(vm, "%s: %s", S(0), strerror(errno));
+    *ret = OBJV(child);
+    return true;
+}
+
+/* The host can revoke HXL_COMMAND between calls. Only cleanup stays available. */
+FN(os_process_pid) {
+    UNUSED;
+    REQUIRE_PERMISSION(vm, HXL_COMMAND, "sys.io.Process.getPid");
+    if (!is_obj(a[0], O_PROCESS) || !AS(Child, a[0])->open)
+        return vm_throw(vm, "process_pid");
+    *ret = INTV((int)AS(Child, a[0])->pid);
+    return true;
+}
+
+FN(os_wait_process) {
+    UNUSED;
+    REQUIRE_PERMISSION(vm, HXL_COMMAND, "sys.io.Process.exitCode");
+    Child *child = is_obj(a[0], O_PROCESS) ? AS(Child, a[0]) : NULL;
+    int code;
+    if (!child || !child->open || child->waited || !wait_child(child, &code) || code < 0)
+        return vm_throw(vm, "process_exit");
+    *ret = INTV(code);
+    return true;
+}
+
+FN(os_kill_process) {
+    UNUSED;
+    REQUIRE_PERMISSION(vm, HXL_COMMAND, "sys.io.Process.kill");
+    Child *child = is_obj(a[0], O_PROCESS) ? AS(Child, a[0]) : NULL;
+    if (!child || !child->open || child->waited || !kill_child(child))
+        return vm_throw(vm, "process_kill");
+    return true;
+}
+
+FN(os_close_child) {
+    UNUSED;
+    if (is_obj(a[0], O_PROCESS))
+        os_close_process(a[0].u.o);
+    return true;
+}
+
+FN(os_close_input) {
+    UNUSED;
+    if (is_obj(a[0], O_PROCESS) && AS(Child, a[0])->open)
+        close_pipe(&AS(Child, a[0])->input);
+    return true;
+}
+
+static bool transfer_bytes(VM *vm, Value *a, Value *ret, bool writing) {
+    REQUIRE_PERMISSION(vm, HXL_COMMAND, "sys.io.Process stream");
+    if (!is_obj(a[0], O_PROCESS) || !is_obj(a[1], O_BYTES) || AS(BytesO, a[1])->regex ||
+        a[2].t != V_INT || a[3].t != V_INT || (!writing && a[4].t != V_BOOL))
+        return vm_throw(vm, "Invalid process stream arguments");
+    Child *child = AS(Child, a[0]);
+    BytesO *bytes = AS(BytesO, a[1]);
+    int pos = a[2].u.i, len = a[3].u.i;
+    if (pos < 0 || len < 0 || pos > bytes->n - len)
+        return vm_throw(vm, "Invalid range");
+    int count = -1;
+    if (child->open) {
+        if (!len)
+            count = 0;
+        else if (writing)
+            count = write_pipe(child->input, bytes->b + pos, len);
+        else
+            count = read_pipe(a[4].u.i ? child->error : child->output, bytes->b + pos, len);
+    }
+    *ret = INTV(count);
+    return true;
+}
+
+FN(os_read_process) {
+    UNUSED;
+    return transfer_bytes(vm, a, ret, false);
+}
+
+FN(os_write_process) {
+    UNUSED;
+    return transfer_bytes(vm, a, ret, true);
 }
 
 /* ---- standard streams ---- */
@@ -1239,8 +1522,20 @@ NONE(os_enter, "Sys.setCwd")
 NONE(os_put_env, "Sys.putEnv")
 NONE(os_env, "Sys.environment")
 NONE(os_command, "Sys.command")
+NONE(os_start_process, "sys.io.Process")
+NONE(os_process_pid, "sys.io.Process")
+NONE(os_wait_process, "sys.io.Process")
+NONE(os_kill_process, "sys.io.Process")
+NONE(os_close_child, "sys.io.Process")
+NONE(os_close_input, "sys.io.Process")
+NONE(os_read_process, "sys.io.Process")
+NONE(os_write_process, "sys.io.Process")
 NONE(os_key, "Sys.getChar")
 #undef NONE
+
+void os_close_process(Obj *o) {
+    (void)o;
+}
 
 FILE *os_open(const char *path, const char *mode) {
     return fopen(path, mode);
@@ -1337,6 +1632,14 @@ Native os_native(const char *name) {
         {"putEnv", os_put_env},
         {"environment", os_env},
         {"command", os_command},
+        {"startProcess", os_start_process},
+        {"processPid", os_process_pid},
+        {"waitProcess", os_wait_process},
+        {"killProcess", os_kill_process},
+        {"closeProcess", os_close_child},
+        {"closeProcessInput", os_close_input},
+        {"readProcess", os_read_process},
+        {"writeProcess", os_write_process},
         {"key", os_key},
     };
     for (size_t i = 0; i < sizeof natives / sizeof *natives; i++) {

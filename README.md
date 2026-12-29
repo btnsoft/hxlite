@@ -58,7 +58,7 @@ Run the full example from the repository root. The first line should read `area:
 
 ```sh
 mkdir -p build
-cc -std=c17 -Idist tests/api/embed.c dist/libhxl.c -lm -o build/embed
+cc -std=c17 -Idist tests/api/embed.c dist/libhxl.c -pthread -lm -o build/embed
 build/embed
 ```
 
@@ -75,8 +75,15 @@ These controls do not provide process isolation.
 ## Compatibility
 
 hxlite aims to match Haxe 4.3.7 `--interp` and only targets its own VM.
-`sys.io.Process` and `sys.net.Socket` are currently unsupported.
+`sys.io.Process` supports pipes on Linux, macOS and Windows with `HXL_COMMAND`.
+Pass an argument array to run a program directly. Omitting it runs a shell command.
+Close stdin after writing and drain output before waiting for large commands.
+Detached processes, nonblocking `exitCode(false)` and `sys.net.Socket` are unsupported.
 Error messages, source positions and some macro details may also differ.
+
+[CI](https://github.com/btnsoft/hxlite/actions/workflows/ci.yml) builds an iOS XCFramework and Android static
+libraries for arm64 and x86_64. These use `HXL_NO_OS`, which disables OS extensions
+including subprocesses.
 
 ## Tests
 

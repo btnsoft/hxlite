@@ -45,7 +45,13 @@
       "haxe_stderr": "haxe/io/Path.hx:83: characters 12-16 : Uncaught exception Null Access\nMain.hx:2: characters 2-24 : Called from here\n"
     }
   },
-  "process_unsupported": {"edge": true, "stdout": "", "exit": 1, "stderr": "sys/io/Process.hx:14: Uncaught exception UNSUPPORTED: sys.io.Process needs more than the standard C library\nsys/io/Process.hx:9: Called from here\nMain.hx:1: Called from here\n"},
+  "process_stdout": {"edge": true, "stdout": "Main.hx:1: hi\n"},
+  "process_shell": {"stdout": "hello\nproblem\n23\n"},
+  "process_pipe": {"stdout": "000aff\nEOF\n0\n"},
+  "process_options": {"stdout": "Detached process is not supported on this platform\nNon blocking exitCode() not supported on this platform\n0\n"},
+  "process_missing": {"stdout": "1\nCommand not found : hxl_absent_program_7191\n"},
+  "process_broken_pipe": {"stdout": "0\nEOF\n"},
+  "process_macro": {"stdout": "macro output\n"},
   "resource_null": {"edge": true, "stdout": "EXC Null Access\n"},
   "service_exceptions": {"source": "misc/projects/Issue8567/compile.hxml", "line": 1, "output": "service_exceptions.out"},
   "setcwd": {"edge": true, "subdir": "sub", "stdout": "ok\n"},
