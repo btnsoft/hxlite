@@ -1,0 +1,91 @@
+name: macOS
+
+on:
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Commit to check, the head of the branch if empty
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # One job, because each needs a machine of its own.
+  macos:
+    name: Test, build for iOS and package
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.sha || github.sha }}
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+
+      - name: Build
+        run: cmake --build build --parallel 4
+
+      - name: Run all tests
+        run: ctest --test-dir build --parallel 4 --no-tests=error --output-on-failure
+
+      - name: Test the bundled library without OS extensions
+        run: |
+          cc -std=c17 -DHXL_NO_OS -c dist/libhxl.c -o build/no-os.o
+          cc -std=c17 -Idist tests/api/embed.c build/no-os.o -lm -o build/embed-no-os
+          build/embed-no-os
+          cc -std=c17 -DHXL_NO_OS -Idist -Itests/native tests/api/process.c build/no-os.o -lm -o build/process-no-os
+          build/process-no-os
+
+      - name: Build and link for iOS devices and simulators
+        run: |
+          mkdir -p mobile/include
+          cp dist/libhxl.h mobile/include/
+          build_ios() {
+            local sdk="$1" target="$2" arch="$3"
+            local flags=(-target "$target" -isysroot "$(xcrun --sdk "$sdk" --show-sdk-path)" -std=c17 -Os)
+            xcrun clang "${flags[@]}" -DHXL_NO_OS -c dist/libhxl.c -o "$arch.o"
+            xcrun libtool -static -o "$arch.a" "$arch.o"
+            xcrun clang "${flags[@]}" -Imobile/include tests/api/embed.c "$arch.a" -o "embed-$arch"
+          }
+          build_ios iphoneos arm64-apple-ios13.0 device
+          build_ios iphonesimulator arm64-apple-ios13.0-simulator sim-arm64
+          build_ios iphonesimulator x86_64-apple-ios13.0-simulator sim-x64
+          mkdir -p device simulator
+          mv device.a device/libhxl.a
+          xcrun lipo -create sim-arm64.a sim-x64.a -output simulator/libhxl.a
+          xcodebuild -create-xcframework \
+            -library device/libhxl.a -headers mobile/include \
+            -library simulator/libhxl.a -headers mobile/include \
+            -output mobile/libhxl.xcframework
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: libhxl-iOS-${{ inputs.sha || github.sha }}
+          path: mobile/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Install the pinned Haxe compiler
+        run: cmake -DHXL_COMPILER_ONLY=ON -P tests/compare/Setup.cmake
+
+      - name: Check and test the distribution
+        run: |
+          export HAXE_STD_PATH="$PWD/build/reference/osx/std"
+          build/reference/osx/haxe --run tools.Main dist_test
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: libhxl-${{ inputs.sha || github.sha }}
+          path: |
+            dist/libhxl.c
+            dist/libhxl.h
+          if-no-files-found: error
+          retention-days: 14

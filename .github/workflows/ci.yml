@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2025]
+        os: [ubuntu-24.04, windows-2025]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -83,48 +83,18 @@ jobs:
       - name: Run all tests with leak detection
         run: ctest --test-dir build --parallel 4 --no-tests=error --output-on-failure
 
-  mobile:
-    name: Build (${{ matrix.platform }})
+  android:
+    name: Build (Android)
     needs: sanitize
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {platform: iOS, os: macos-15}
-          - {platform: Android, os: ubuntu-24.04}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       # The distribution embeds the standard library, so cross builds need no host tools.
-      - name: Build and link for iOS devices and simulators
-        if: matrix.platform == 'iOS'
-        run: |
-          mkdir -p mobile/include
-          cp dist/libhxl.h mobile/include/
-          build_ios() {
-            local sdk="$1" target="$2" arch="$3"
-            local flags=(-target "$target" -isysroot "$(xcrun --sdk "$sdk" --show-sdk-path)" -std=c17 -Os)
-            xcrun clang "${flags[@]}" -DHXL_NO_OS -c dist/libhxl.c -o "$arch.o"
-            xcrun libtool -static -o "$arch.a" "$arch.o"
-            xcrun clang "${flags[@]}" -Imobile/include tests/api/embed.c "$arch.a" -o "embed-$arch"
-          }
-          build_ios iphoneos arm64-apple-ios13.0 device
-          build_ios iphonesimulator arm64-apple-ios13.0-simulator sim-arm64
-          build_ios iphonesimulator x86_64-apple-ios13.0-simulator sim-x64
-          mkdir -p device simulator
-          mv device.a device/libhxl.a
-          xcrun lipo -create sim-arm64.a sim-x64.a -output simulator/libhxl.a
-          xcodebuild -create-xcframework \
-            -library device/libhxl.a -headers mobile/include \
-            -library simulator/libhxl.a -headers mobile/include \
-            -output mobile/libhxl.xcframework
-
       - name: Build and link for Android API 24
-        if: matrix.platform == 'Android'
         run: |
           bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
           mkdir -p mobile/include
@@ -141,35 +111,57 @@ jobs:
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: libhxl-${{ matrix.platform }}-${{ github.sha }}
+          name: libhxl-Android-${{ github.sha }}
           path: mobile/
           if-no-files-found: error
           retention-days: 14
 
-  package:
-    name: Package libhxl
-    needs: [test, mobile, sanitize]
-    if: github.event_name != 'pull_request'
-    runs-on: macos-15
-    timeout-minutes: 15
+  # GitHub is often short of macOS machines and gives up after 15 minutes. A branch does not wait
+  # for one that long: the macOS checks are a run of their own, which is dropped if none is free.
+  macos:
+    name: macOS, unless no machine is free
+    needs: [test, android, sanitize]
+    if: github.event_name != 'pull_request' && github.ref_type == 'branch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUNS: repos/${{ github.repository }}/actions/runs
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install the pinned Haxe compiler
-        run: cmake -DHXL_COMPILER_ONLY=ON -P tests/compare/Setup.cmake
-
-      - name: Check and test the distribution
+      - name: Run macos.yml
         run: |
-          export HAXE_STD_PATH="$PWD/build/reference/osx/std"
-          build/reference/osx/haxe --run tools.Main dist_test
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/macos.yml/dispatches" \
+            -f ref="$GITHUB_REF_NAME" -f "inputs[sha]=$GITHUB_SHA" -F return_run_details=true \
+            --jq .workflow_run_id)
+          echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$id"
+          status() { gh api "$RUNS/$id" --jq .status; }
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: libhxl-${{ github.sha }}
-          path: |
-            dist/libhxl.c
-            dist/libhxl.h
-          if-no-files-found: error
-          retention-days: 14
+          for _ in $(seq 18); do
+            sleep 10
+            case "$(status)" in in_progress | completed) started=1; break ;; esac
+          done
+          if [ -z "$started" ]; then
+            echo "::warning::No macOS machine was free within 3 minutes, so the macOS checks were skipped."
+            gh api -X POST "$RUNS/$id/cancel" --silent
+            for _ in $(seq 12); do
+              [ "$(status)" = completed ] && break
+              sleep 5
+            done
+            # A cancelled run would mark the commit as failed.
+            gh api -X DELETE "$RUNS/$id"
+            exit 0
+          fi
+
+          until [ "$(status)" = completed ]; do sleep 10; done
+          result=$(gh api "$RUNS/$id" --jq .conclusion)
+          echo "macOS: $result"
+          [ "$result" = success ]
+
+  # Pull requests may not start runs, and a release must not skip anything.
+  macos-required:
+    name: macOS
+    needs: [test, android, sanitize]
+    if: github.event_name == 'pull_request' || github.ref_type == 'tag'
+    uses: ./.github/workflows/macos.yml
