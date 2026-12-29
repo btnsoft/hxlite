@@ -307,6 +307,15 @@
       "exit": 1,
       "stderr": "build.hxml:1: absent: LibraryPaths.hx:55: Uncaught exception Library absent not found at @work@/.haxelib/absent/haxelib.json\n"
     },
+    "defines_in_macros": {
+      "hxml": "-D level=high\n-D my-flag\n--debug\n--macro Setup.init()\n--main Main\n--interp",
+      "files": {
+        "Main.hx": "class Main { static macro function own() return macro $v{#if (level == \"high\") \"own \" #else \"none \" #end}; static macro function late() return macro $v{#if later \"late \" #else \"early \" #end}; static function main() Sys.print(own() + late() + #if later \"later \" + #end Tool.get()); }",
+        "Setup.hx": "class Setup { static function init() haxe.macro.Compiler.define(\"later\", \"1\"); }",
+        "Tool.hx": "class Tool { #if (debug && my_flag) public static macro function get() return macro \"tool\"; #else public static macro function get() return macro \"wrong\"; #end }"
+      },
+      "stdout": "own early later tool"
+    },
     "installed_libraries": {
       "hxml": "-lib example\n-L example\n--main Main\n--interp",
       "files": {

@@ -62,6 +62,9 @@ Mac *mac_get(Compiler *c) {
 
     Compiler *mc = ANEW(CA(c), Compiler);
     comp_init(mc, c->k, c->at, c->loader, true);
+    /* #if in macro code sees the flags of the program, too */
+    for (const Define *d = c->defs; d; d = d->next)
+        comp_define(mc, d->name->s, d->value->s);
     mc->mac = m;
     mc->main = c;
     mc->vm = v;
