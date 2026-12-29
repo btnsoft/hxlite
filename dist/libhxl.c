@@ -15521,23 +15521,6 @@ static Decl *expected_enum(Compiler *c, Type *t) {
     return NULL;
 }
 
-/* "Kind.Some(x)" where a Kind is expected needs no import, as long as nothing else has that name.
- * f is what is called. */
-static bool expected_ctor(Compiler *c, Expr *f, WithType w, Acc *out) {
-    if (f->k != E_FIELD || f->flag || f->a->k != E_IDENT || lower_ident(f->a->name->s) ||
-        w.k != W_TYPE)
-        return false;
-    Decl *want = expected_enum(c, w.t);
-    Atom *name = f->a->name;
-    if (!want || want->k != D_ENUM || want->name != name)
-        return false;
-    if (lookup_local(c, name) || resolve_name(c, c->sc, name, f->a->pos))
-        return false;
-    TExpr *host = type_type(c, want, f->a->pos);
-    *out = field_access(c, host, f->name, f->pos, f->npos, MODE_CALL);
-    return true;
-}
-
 /* Inside abstracts "this" is the represented value, a variable that inline functions may assign. */
 static Acc access_this(Compiler *c, Pos p, int mode) {
     TExpr *e = this_expr(c, p);
@@ -15742,6 +15725,27 @@ static bool find_ident(Compiler *c, Atom *name, Pos p, int mode, WithType w, Acc
             return true;
     }
     return try_imports(c, name, p, mode, out);
+}
+
+/* "Kind.Some(x)" where a Kind is expected means that enum, even when another Kind is imported. A
+ * value of that name and a type of the same module come first. f is what is called. */
+static bool expected_ctor(Compiler *c, Expr *f, WithType w, Acc *out) {
+    if (f->k != E_FIELD || f->flag || w.k != W_TYPE)
+        return false;
+    const Expr *host = f->a;
+    while (host->k == E_PAREN)
+        host = host->a;
+    if (host->k != E_IDENT || lower_ident(host->name->s))
+        return false;
+    Decl *want = expected_enum(c, w.t);
+    Atom *name = host->name;
+    if (!want || want->name != name || find_module_type(c->sc->mod, name))
+        return false;
+    Acc value;
+    if (find_ident(c, name, host->pos, MODE_GET, WVAL, &value))
+        return false;
+    *out = field_access(c, type_type(c, want, host->pos), f->name, f->pos, f->npos, MODE_CALL);
+    return true;
 }
 
 /* The error for a name that means nothing. more: something follows it after a dot. */
