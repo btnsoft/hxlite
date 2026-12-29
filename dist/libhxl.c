@@ -1889,6 +1889,7 @@ static inline TExpr *iter_children(TExpr *e, int i) {
 
 /* ---- nullsafe.c ---- */
 
+static TFunc *inlined_function(const TExpr *callee); /* flow.c: what replaces a call, or NULL */
 static void check_null_safety(Compiler *c);
 
 /* ---- warn.c: warnings and how messages are shown ---- */
@@ -28356,14 +28357,14 @@ static TExpr *case_child(TExpr *e, int i) {
 
 /* ---- endings ---- */
 
-static TExpr *strip_parens(TExpr *e) {
+static TExpr *strip_parens_flow(TExpr *e) {
     while (e && e->k == X_PAREN)
         e = e->a;
     return e;
 }
 
 static bool is_true_flow(TExpr *e) {
-    e = strip_parens(e);
+    e = strip_parens_flow(e);
     return e && e->k == X_BOOL && e->i;
 }
 
@@ -28476,7 +28477,7 @@ static bool never_completes(Compiler *c, TExpr *e, int inlined) {
     case X_BINOP:
         if (e->op == OP_BOOL_AND || e->op == OP_BOOL_OR) {
             /* the right side only counts behind a constant that lets it run */
-            TExpr *left = strip_parens(e->a);
+            TExpr *left = strip_parens_flow(e->a);
             if (never_completes(c, e->a, inlined))
                 return true;
             return left->k == X_BOOL && (left->i != 0) == (e->op == OP_BOOL_AND) &&
@@ -29157,7 +29158,7 @@ static void check_escape(Escape *x, TExpr *e, bool ok) {
         break;
     }
     case X_IF: {
-        TExpr *cond = strip_parens(e->a);
+        TExpr *cond = strip_parens_flow(e->a);
         if (cond->k == X_BOOL) {
             check_escape(x, cond->i ? e->b : e->c, ok);     /* the other branch is not compiled */
         } else {
@@ -29168,7 +29169,7 @@ static void check_escape(Escape *x, TExpr *e, bool ok) {
         break;
     }
     case X_WHILE: {
-        TExpr *cond = strip_parens(e->a);
+        TExpr *cond = strip_parens_flow(e->a);
         check_escape(x, e->a, false);
         if (!e->flag || cond->k != X_BOOL || cond->i)
             check_escape(x, e->b, false);
@@ -29304,7 +29305,7 @@ static void check_void_params(Compiler *c, TExpr *call) {
             if (fn->fn->args[k].v == v)
                 arg = call->args[k];
         }
-        arg = strip_parens(arg);
+        arg = strip_parens_flow(arg);
         Pos p = call->pos;
         if (arg && arg->k == X_FUNC && !find_void_in_body(c, arg->fn->body, &p))
             continue;
@@ -29313,7 +29314,7 @@ static void check_void_params(Compiler *c, TExpr *call) {
 }
 
 static bool makes_enum(TExpr *e) {
-    e = strip_parens(e);
+    e = strip_parens_flow(e);
     return e && e->k == X_CALL && e->a && e->a->k == X_FIELD && e->a->flag == FA_ENUM;
 }
 
@@ -29468,7 +29469,7 @@ static void check_enum_comparison(Compiler *c, TExpr *e) {
         return;
     if (!makes_enum(e->a) && !makes_enum(e->b))
         return;
-    TExpr *other = strip_parens(makes_enum(e->b) ? e->a : e->b);
+    TExpr *other = strip_parens_flow(makes_enum(e->b) ? e->a : e->b);
     if (other->k != X_NULL)
         FAIL(c, "OPERATOR_TYPE", e->pos,
              "You cannot directly compare enums with arguments. Use either `switch`, `match` or "
@@ -29640,6 +29641,7 @@ typedef struct Ns {
     bool quiet;           /* first pass over code that may run again */
     Frame_nullsafe *fr;
     Rets *ret;            /* NULL where a return is not checked */
+    bool *gives_null;     /* only find out whether an inlined body returns null */
     Passed *passed;
     bool *probe;          /* only find out whether something is wrong */
     int inl;              /* inlined bodies being looked into */
@@ -30194,7 +30196,8 @@ static TFunc *find_inline_func(TExpr *call) {
     if (callee->k != X_FIELD || !callee->fld)
         return NULL;
     Field *f = callee->fld;
-    if (f->kind != F_METHOD || f->meth != M_INLINE || (f->owner && f->owner->flags & DF_STD))
+    const bool is_inline = f->meth == M_INLINE || callee->flag2 == CALL_INLINE;
+    if (f->kind != F_METHOD || !is_inline || (f->owner && f->owner->flags & DF_STD))
         return NULL;
     if (!f->expr || f->expr->k != X_FUNC)
         return NULL;
@@ -30226,10 +30229,86 @@ static void clear_aliases(TFunc *fn) {
         fn->args[i].v->ns_alias = NULL;
 }
 
+static TExpr *strip_parens_nullsafe(TExpr *e) {
+    while (e->k == X_PAREN)
+        e = e->a;
+    return e;
+}
+
+/* What an inlined body does with its object. */
+typedef struct SelfUse {
+    int n;            /* how often it is mentioned */
+    bool compared;    /* the body asks itself whether it is null */
+    bool written;     /* a field of it is assigned */
+    const Atom *name; /* a field that is taken from it, NULL for none */
+} SelfUse;
+
+static void find_self_uses(TExpr *e, SelfUse *use, int depth) {
+    if (e->k == X_THIS)
+        use->n++;
+    if (e->k == X_BINOP && (e->op == OP_EQ || e->op == OP_NEQ) &&
+        (e->a->k == X_THIS || e->b->k == X_THIS))
+        use->compared = true;
+    if (e->k == X_BINOP && (e->op == OP_ASSIGN || e->op & OP_ASSIGN_OP) && e->a->k == X_FIELD &&
+        e->a->a && e->a->a->k == X_THIS)
+        use->written = true;
+    if (e->k == X_CALL && e->a->k == X_FIELD && e->a->a && e->a->a->k == X_THIS && depth < 8) {
+        TFunc *fn = find_inline_func(e);
+        if (fn) {
+            find_self_uses(fn->body, use, depth + 1);
+            for (int i = 0; i < e->nargs; i++)
+                find_self_uses(e->args[i], use, depth);
+            return;
+        }
+    }
+    if (e->k == X_FIELD && e->a && e->a->k == X_THIS && !use->name)
+        use->name = e->fld ? e->fld->name : e->s;
+    if (e->k == X_FUNC)
+        find_self_uses(e->fn->body, use, depth);
+    for (int i = 0, n = child_count(e); i < n; i++) {
+        if (iter_children(e, i))
+            find_self_uses(iter_children(e, i), use, depth);
+    }
+}
+
+/* The object of an inlined call of a method, NULL for a static function. */
+static TExpr *inlined_object(TExpr *call) {
+    TExpr *object = call->a->a;
+    return object && object->k != X_TYPE ? object : NULL;
+}
+
+static bool returns_self(const TFunc *fn) {
+    TExpr *body = fn->body;
+    while (body->k == X_BLOCK && body->nargs == 1)
+        body = body->args[0];
+    return body->k == X_RETURN && body->a && body->a->k == X_THIS;
+}
+
+/* Whether the object itself takes the place of `this` in the body. Otherwise a variable does, and
+ * nothing is known about that one. */
+static bool replaces_self(TExpr *object, const TFunc *fn) {
+    object = strip_parens_nullsafe(object);
+    if (object->k == X_LOCAL)
+        return true;
+    if (object->k == X_CALL) {
+        const TFunc *inner = find_inline_func(object);
+        TExpr *source = inner ? inlined_object(object) : NULL;
+        return source && returns_self(inner) && replaces_self(source, fn);
+    }
+    if (object->k != X_FIELD && object->k != X_ARRAY)
+        return false;
+    SelfUse use = {0};
+    find_self_uses(fn->body, &use, 0);
+    return use.n == 1 && !use.written;
+}
+
 /* Whether a call may give null although its type does not say so: an inline body gives whatever
  * its variables hold here. */
 static bool inlined_call_nullable(Ns *s, TExpr *call) {
     TFunc *fn = find_inline_func(call);
+    TExpr *object = fn ? inlined_object(call) : NULL;
+    if (object && returns_self(fn))
+        return replaces_self(object, fn) && nullable(s, object);
     if (!fn || s->inl > 8 || !bind_aliases(s, call, fn))
         return false;
     TExpr *body = fn->body;
@@ -30240,6 +30319,41 @@ static bool inlined_call_nullable(Ns *s, TExpr *call) {
     s->inl--;
     clear_aliases(fn);
     return result;
+}
+
+/* Whether a call whose type allows null gives one here. An inlined call is as good as the values
+ * its body returns, whatever the declaration says. */
+static bool nullable_call(Ns *s, TExpr *call) {
+    TFunc *fn = find_inline_func(call);
+    if (!fn || s->inl > 8)
+        return true;
+    for (int i = 0; i < fn->nargs; i++) {
+        if (fn->args[i].v->ns_alias)
+            return true; /* inside its own body */
+    }
+    Tests given = {0}; /* parameters that get a value here */
+    for (int i = 0; i < fn->nargs; i++) {
+        Var *v = fn->args[i].v;
+        v->ns_level = s->fr->level;
+        if (!v->mutated && !nullable(s, call->args[i]))
+            VPUSH(CA(s->c), &given.some, tx_local(s->c, v, call->pos));
+    }
+    bind_aliases(s, call, fn);
+
+    Ns outer = *s;
+    Places before = copy_known(s);
+    bool gives_null = false;
+    s->quiet = true;
+    s->probe = NULL;
+    s->ret = NULL;
+    s->gives_null = &gives_null;
+    s->inl++;
+    learn_all(s, &given.some);
+    visit(s, fn->body);
+    *s = outer;
+    restore_known(s, &before);
+    clear_aliases(fn);
+    return gives_null;
 }
 
 /* Whether e may be null here. Reports nothing by itself. */
@@ -30283,7 +30397,9 @@ static bool nullable(Ns *s, TExpr *e) {
     }
     if (e->k == X_CALL && !is_null_type(s->c, e->t, false))
         return inlined_call_nullable(s, e);
-    return has_null_type(s->c, e) && !is_proven(s, e);
+    if (!has_null_type(s->c, e) || is_proven(s, e))
+        return false;
+    return e->k != X_CALL || nullable_call(s, e);
 }
 
 /* Whether a value may go where type t is expected; the caller reports a refusal in its own words.
@@ -30446,6 +30562,8 @@ static void visit_func(Ns *s, TFunc *f, bool now) {
     for (int i = 0; i < f->nargs; i++)
         f->args[i].v->ns_level = s->fr->level;
     Rets ret = {f->ret, s->ret};
+    bool *gives_null = s->gives_null;
+    s->gives_null = NULL;
     s->ret = &ret;
     if (f->body) {
         if (shared)
@@ -30454,6 +30572,7 @@ static void visit_func(Ns *s, TFunc *f, bool now) {
             visit(s, f->body);
     }
     s->ret = ret.up;
+    s->gives_null = gives_null;
     s->fr = outer;
 }
 
@@ -30466,12 +30585,15 @@ static void probe_inlined_body(Ns *s, TExpr *call, TFunc *fn, const Field *metho
     bool hit = false;
     bool *outer_probe = s->probe;
     Rets *outer_ret = s->ret;
+    bool *outer_gives = s->gives_null;
     Places before = copy_known(s);
     s->probe = &hit;
     s->ret = NULL;
+    s->gives_null = NULL;
     s->inl++;
     visit(s, fn->body);
     s->inl--;
+    s->gives_null = outer_gives;
     s->ret = outer_ret;
     s->probe = outer_probe;
     restore_known(s, &before);
@@ -30562,8 +30684,6 @@ static void visit_pattern(Ns *s, TExpr *e) {
         return;
     }
     if (is_constant_pattern(e)) {
-        if (nullable(s, e->a))
-            REPORT(s, e->a->pos, "Cannot switch on nullable value.");
         visit(s, e->a);
         return;
     }
@@ -30574,6 +30694,59 @@ static void visit_pattern(Ns *s, TExpr *e) {
         return;
     }
     visit(s, e);
+}
+
+/* Whether a pattern only takes constants at `place`. Adds them to *all, each one once. */
+static bool takes_constants(Ns *s, const TExpr *e, const Place_nullsafe *place, Tests *all) {
+    if (e->k == X_BINOP && (e->op == OP_BOOL_AND || e->op == OP_BOOL_OR)) {
+        bool a = takes_constants(s, e->a, place, all), b = takes_constants(s, e->b, place, all);
+        return e->op == OP_BOOL_AND ? a || b : a && b;
+    }
+    /* the last of two Bool cases is written as "not true" */
+    const bool negated = e->k == X_UNOP && e->op == OP_NOT;
+    const TExpr *test = negated ? e->a : e;
+    Place_nullsafe p;
+    if (!is_constant_pattern(test) || !find_place_nullsafe(s, test->a, &p) || !is_same_place_nullsafe(&p, place))
+        return false;
+    TExpr *value = negated ? tx_bool(s->c, !test->b->i, test->pos) : test->b;
+    for (int i = 0; i < all->some.n; i++) {
+        const TExpr *seen = all->some.v[i];
+        if (seen->k != value->k)
+            continue;
+        if (value->k == X_STRING ? seen->s == value->s
+            : value->k == X_FLOAT ? seen->f == value->f
+                                  : seen->i == value->i)
+            return true;
+    }
+    VPUSH(CA(s->c), &all->some, value);
+    return true;
+}
+
+/* A switch that names every value a place may have, and nothing for the rest, does not say what
+ * happens to null. A single constant is a mere comparison. */
+static void check_switched_places(Ns *s, const TExpr *e, const TExpr *test) {
+    if (test->k == X_BINOP && test->op == OP_BOOL_AND) {
+        check_switched_places(s, e, test->a);
+        check_switched_places(s, e, test->b);
+        return;
+    }
+    while (test->k == X_BINOP && test->op == OP_BOOL_OR)
+        test = test->a;
+    Place_nullsafe place;
+    if (!is_constant_pattern(test) || !nullable(s, test->a) || !find_place_nullsafe(s, test->a, &place))
+        return;
+    Tests all = {0};
+    for (int i = 0; i < e->ncases; i++) {
+        const TCase *branch = &e->cases[i];
+        if (!takes_constants(s, branch->test ? branch->test : branch->vals[0], &place, &all))
+            return;
+    }
+    if (all.some.n < 2)
+        return;
+    if (all.some.v[0]->k == X_BOOL)
+        REPORT(s, test->a->pos, "Cannot use nullable value as condition in \"if\".");
+    else
+        REPORT(s, test->a->pos, "Cannot switch on nullable value.");
 }
 
 /* What a pattern proves when it matches. Unlike in a condition, every alternative of "a | b" is
@@ -30613,6 +30786,8 @@ static void visit_cases(Ns *s, TExpr *e, int i) {
             branch->vals[k]->v->ns_level = s->fr->level;
     }
     TExpr *test = branch->test ? branch->test : branch->vals[0];
+    if (!i && !e->c)
+        check_switched_places(s, e, test);
     visit_pattern(s, test);
 
     Tests matches = {0};
@@ -30707,9 +30882,19 @@ static void visit_call(Ns *s, TExpr *e) {
     TExpr *bare = callee;
     while (bare->k == X_PAREN && !bare->flag)
         bare = bare->a;
+    const TFunc *inlined = bare->k == X_FIELD ? find_inline_func(e) : NULL;
+    TExpr *object = inlined ? inlined_object(e) : NULL;
     if (bare->k == X_FUNC)
         visit_func(s, bare->fn, true);
-    else
+    else if (object) {
+        visit(s, object);
+        if (nullable(s, object) && replaces_self(object, inlined)) {
+            SelfUse use = {0};
+            find_self_uses(inlined->body, &use, 0);
+            if (use.name && !use.compared)
+                REPORT(s, e->pos, "Cannot access \"%s\" of a nullable value.", use.name->s);
+        }
+    } else
         visit(s, callee);
 
     Type *ft = ty_follow(s->c, callee->t);
@@ -30849,6 +31034,8 @@ static void visit(Ns *s, TExpr *e) {
         if (!e->a)
             return;
         visit(s, e->a);
+        if (s->gives_null && nullable(s, e->a))
+            *s->gives_null = true;
         if (s->ret && !accepts_value(s, e->a, s->ret->t, e->pos))
             REPORT(s, e->pos, "Cannot return nullable value of %s as %s", ty_str(c, e->a->t),
                    ty_str(c, s->ret->t));
@@ -30892,6 +31079,8 @@ typedef struct Fill {
     Field **left;         /* fields without a value so far, owned by this copy */
     int n;
     VEC(Var *) self;      /* variables that hold this */
+    const TExpr *call;    /* the inlined call whose body is being followed, the outermost one */
+    int depth;            /* of such calls inside each other */
 } Fill;
 
 /* Whether a field has storage of its own; a property may only have accessors. */
@@ -30917,14 +31106,54 @@ static bool is_this_field(TExpr *e) {
     return e->k == X_FIELD && e->a && e->a->k == X_THIS && e->flag == FA_INST && e->fld;
 }
 
+/* What an inlined body does counts as done where the call stands. */
+static Pos early_pos(const Fill *w, const TExpr *e) {
+    return w->call ? w->call->pos : e->pos;
+}
+
+/* The function that takes the place of a call of a method of this, or NULL. */
+static TFunc *inlined_method(const Fill *w, const TExpr *e) {
+    return e->k == X_CALL && is_this_field(e->a) && w->depth < 20 ? inlined_function(e->a) : NULL;
+}
+
+static void check_early_use(Fill *w, TExpr *e, bool strict);
+
+/* Goes into an inlined call: its arguments first, where a bare `this` only gives the object another
+ * name. Returns the call to go back to with leave_inlined(). */
+static const TExpr *enter_inlined(Fill *w, const TExpr *e, const TFunc *fn, bool strict) {
+    for (int i = 0; i < e->nargs; i++) {
+        if (e->args[i] && e->args[i]->k == X_THIS && i < fn->nargs)
+            VPUSH(CA(w->c), &w->self, fn->args[i].v);
+        else
+            check_early_use(w, e->args[i], strict);
+    }
+    const TExpr *outer = w->call;
+    if (!outer)
+        w->call = e;
+    w->depth++;
+    return outer;
+}
+
+static void leave_inlined(Fill *w, const TExpr *outer) {
+    w->call = outer;
+    w->depth--;
+}
+
 /* Reports what uses the object while fields are still missing. `strict` is false below
  * @:nullSafety(Off), where a bare `this` is let through. */
 static void check_early_use(Fill *w, TExpr *e, bool strict) {
     if (!w->n || !e)
         return;
     Compiler *c = w->c;
+    const TFunc *fn = inlined_method(w, e);
+    if (fn) {
+        const TExpr *outer = enter_inlined(w, e, fn, strict);
+        check_early_use(w, fn->body, strict);
+        leave_inlined(w, outer);
+        return;
+    }
     if (e->k == X_CALL && is_this_field(e->a)) {
-        report(c, e->pos,
+        report(c, early_pos(w, e),
                "Null safety: Cannot call method %s until all instance fields are initialized.",
                e->a->fld->name->s);
         for (int i = 0; i < e->nargs; i++)
@@ -30933,11 +31162,11 @@ static void check_early_use(Fill *w, TExpr *e, bool strict) {
     }
     if (is_this_field(e)) {
         if (e->fld->kind == F_METHOD)
-            report(c, e->pos,
+            report(c, early_pos(w, e),
                    "Null safety: Cannot use method %s until all instance fields are initialized.",
                    e->fld->name->s);
         if (is_unfilled(w, e->fld))
-            report(c, e->pos, "Null safety: Cannot use field %s until initialization.",
+            report(c, early_pos(w, e), "Null safety: Cannot use field %s until initialization.",
                    e->fld->name->s);
         return;
     }
@@ -30945,7 +31174,7 @@ static void check_early_use(Fill *w, TExpr *e, bool strict) {
     for (int i = 0; e->k == X_LOCAL && i < w->self.n; i++)
         is_self |= w->self.v[i] == e->v;
     if (is_self && strict)
-        report(c, e->pos,
+        report(c, early_pos(w, e),
                "Null safety: Cannot use \"this\" until all instance fields are initialized.");
 
     if (e->k == X_PAREN && e->flag) {
@@ -30975,7 +31204,12 @@ static Fill copy_fill(const Fill *w) {
 static void follow_constructor(Fill *w, TExpr *e) {
     if (!e)
         return;
-    if (e->k == X_BINOP && e->op == OP_ASSIGN && is_this_field(e->a)) {
+    const TFunc *fn = inlined_method(w, e);
+    if (fn) {
+        const TExpr *outer = enter_inlined(w, e, fn, true);
+        follow_constructor(w, fn->body);
+        leave_inlined(w, outer);
+    } else if (e->k == X_BINOP && e->op == OP_ASSIGN && is_this_field(e->a)) {
         int n = 0;
         for (int i = 0; i < w->n; i++) {
             if (w->left[i] != e->a->fld)

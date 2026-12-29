@@ -700,7 +700,7 @@ static void walk_this_fields(Escape *x, TExpr *source, TExpr *e, Pos pos) {
 static void check_escape(Escape *x, TExpr *e, bool ok);
 
 /* The function whose body takes the place of a call, or NULL. */
-static TFunc *inlined_function(const TExpr *callee) {
+TFunc *inlined_function(const TExpr *callee) {
     const Field *f = callee->k == X_FIELD ? callee->fld : NULL;
     if (!f || f->kind != F_METHOD || (f->meth != M_INLINE && callee->flag2 != CALL_INLINE) ||
         !f->expr || f->expr->k != X_FUNC)

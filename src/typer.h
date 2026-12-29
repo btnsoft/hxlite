@@ -754,6 +754,7 @@ static inline TExpr *iter_children(TExpr *e, int i) {
 
 /* ---- nullsafe.c ---- */
 
+TFunc *inlined_function(const TExpr *callee); /* flow.c: what replaces a call, or NULL */
 void check_null_safety(Compiler *c);
 
 /* ---- warn.c: warnings and how messages are shown ---- */
