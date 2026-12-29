@@ -1660,6 +1660,7 @@ static TExpr *construct(Compiler *c, Type *t, ExprVec *args, Pos p);
 static void ctor_try(Compiler *c, void *ud);
 static Field *find_ctor(Compiler *c, Type *t, Type **owner); /* own or inherited, NULL if missing */
 static void struct_init_ctor(Compiler *c, Decl *d);
+static bool has_initializers(Compiler *c, const Decl *d); /* rtti.c */
 static TExpr *ctor_closure(Compiler *c, Decl *d, Pos p);
 static TExpr *type_bind(Compiler *c, TExpr *e, Type *ft, ExprVec *args, Pos p);
 static void check_inlinable(Compiler *c, Field *f, Type *owner, Pos p);
@@ -2810,6 +2811,7 @@ typedef enum HandleTag {
     H_DEF,          /* Decl * of a typedef */
     H_ABSTRACT,     /* Decl * */
     H_FIELD,        /* Field * */
+    H_CTOR,         /* Decl * of a class whose constructor is implied */
     H_FIELDS,       /* Decl * whose instance fields are meant */
     H_STATICS,      /* Decl * whose static fields are meant */
     H_ANON,         /* Type * of a structure */
@@ -22748,16 +22750,21 @@ static TExpr *loop_over_pairs(Compiler *c, const ForLoop *f) {
     Var *it = new_var(c, ATOM(c, "`it"), iter->t, p);
     TExpr *init = tx_filled_var(c, it, iter, p);
     Var *kv = new_var(c, ATOM(c, "`kv"), elem, p);
+    TExpr *get_key = type_field_access(c, tx_local(c, kv, p), ATOM(c, "key"), p);
+    TExpr *get_value = type_field_access(c, tx_local(c, kv, p), ATOM(c, "value"), p);
+    /* unifying with Dynamic has told kt and vt nothing */
+    if (ty_follow(c, kt)->k == TY_MONO)
+        kt = get_key->t;
+    if (ty_follow(c, vt)->k == TY_MONO)
+        vt = get_value->t;
     Var *key = add_local(c, f->key->name, kt, f->key->pos);
     Var *value = add_local(c, f->value->name, vt, f->value->pos);
     key->no_write = value->no_write = false;
     TExpr *body = type_loop_body(c, f->body);
     TExpr **round = arena_alloc(CA(c), sizeof *round * 4);
     round[0] = tx_filled_var(c, kv, call_method0(c, tx_local(c, it, p), "next", p), p);
-    round[1] = tx_filled_var(c, key, type_field_access(c, tx_local(c, kv, p), ATOM(c, "key"), p),
-                             f->key->pos);
-    round[2] = tx_filled_var(
-        c, value, type_field_access(c, tx_local(c, kv, p), ATOM(c, "value"), p), f->value->pos);
+    round[1] = tx_filled_var(c, key, get_key, f->key->pos);
+    round[2] = tx_filled_var(c, value, get_value, f->value->pos);
     round[3] = body;
     TExpr *cond = call_method0(c, tx_local(c, it, p), "hasNext", p);
     return tx_loop_block(c, init, tx_while(c, cond, round, 4, p), p);
@@ -28745,6 +28752,7 @@ static void check_flows(Compiler *c) {
 typedef struct Held {
     Var *v;
     TExpr *source;        /* the X_NEW it holds, NULL when it may hold anything else */
+    TExpr *call;          /* without v: the call of an inline function that gives source back */
 } Held;
 
 typedef struct Write {
@@ -28756,6 +28764,7 @@ typedef struct Escape {
     Compiler *c;
     VEC(Held) held;
     VEC(Write) writes;
+    bool may_return;      /* the function walked is an inlined one whose result may be the object */
 } Escape;
 
 static bool is_forced_new(TExpr *e) {
@@ -28789,6 +28798,10 @@ static TExpr *find_new_source(Escape *x, TExpr *e) {
     if (e->k == X_LOCAL) {
         Held *held = find_held(x, e->v);
         return held ? held->source : NULL;
+    }
+    for (int i = 0; e->k == X_CALL && i < x->held.n; i++) {
+        if (x->held.v[i].call == e)
+            return x->held.v[i].source;
     }
     return is_extern_new(e) || is_forced_new(e) ? e : NULL;
 }
@@ -28869,6 +28882,52 @@ static void walk_this_fields(Escape *x, TExpr *source, TExpr *e, Pos pos) {
         walk_this_fields(x, source, iter_children(e, i), pos);
 }
 
+static void check_escape(Escape *x, TExpr *e, bool ok);
+
+/* The function whose body takes the place of a call, or NULL. */
+static TFunc *inlined_function(const TExpr *callee) {
+    const Field *f = callee->k == X_FIELD ? callee->fld : NULL;
+    if (!f || f->kind != F_METHOD || (f->meth != M_INLINE && callee->flag2 != CALL_INLINE) ||
+        !f->expr || f->expr->k != X_FUNC)
+        return NULL;
+    return f->expr->fn;
+}
+
+/* The value an inlined body returns at its end, or NULL. */
+static TExpr *final_value(TExpr *body) {
+    while (body && body->k == X_BLOCK && body->nargs)
+        body = body->args[body->nargs - 1];
+    return body && body->k == X_RETURN ? body->a : NULL;
+}
+
+/* The arguments of a call. A forced object may go to a function that is inlined as well: there the
+ * parameter is another name for it, so the body is walked with that in mind. */
+static void check_arguments(Escape *x, TExpr *e, bool ok) {
+    TFunc *fn = inlined_function(e->a);
+    int outer = x->held.n;
+    VEC(Held) given = {0};
+    for (int i = 0; i < e->nargs; i++) {
+        /* what Dynamic holds has to be a whole object */
+        bool alias = fn && i < fn->nargs && ty_follow(x->c, fn->args[i].v->type)->k != TY_DYN;
+        TExpr *source = alias ? find_new_source(x, e->args[i]) : NULL;
+        check_escape(x, e->args[i], source != NULL);
+        if (source)
+            VPUSH(CA(x->c), &given, ((Held){fn->args[i].v, source, NULL}));
+    }
+    if (!given.n)
+        return;
+    for (int i = 0; i < given.n; i++)
+        VPUSH(CA(x->c), &x->held, given.v[i]);
+    bool may_return = x->may_return;
+    x->may_return = ok;
+    check_escape(x, fn->body, true);
+    x->may_return = may_return;
+    TExpr *result = find_new_source(x, final_value(fn->body));
+    x->held.n = outer; /* the next call has other arguments */
+    if (result)
+        VPUSH(CA(x->c), &x->held, ((Held){NULL, result, e}));
+}
+
 /* Walks e in evaluation order. `ok`: the place that takes the value of e may hold a forced object,
  * for instance a variable, the object of a field access or a block whose value is not used. */
 static void check_escape(Escape *x, TExpr *e, bool ok) {
@@ -28908,7 +28967,7 @@ static void check_escape(Escape *x, TExpr *e, bool ok) {
         check_escape(x, e->a, true);
         TExpr *source = find_new_source(x, e->a);
         if (!e->a || source)
-            VPUSH(CA(c), &x->held, ((Held){e->v, source}));
+            VPUSH(CA(c), &x->held, ((Held){e->v, source, NULL}));
         break;
     }
     case X_BINOP: {
@@ -28947,8 +29006,7 @@ static void check_escape(Escape *x, TExpr *e, bool ok) {
     }
     case X_CALL: {
         check_escape(x, e->a, false);
-        for (int i = 0; i < e->nargs; i++)
-            check_escape(x, e->args[i], false);
+        check_arguments(x, e, ok);
         TExpr *source = e->a->k == X_FIELD ? find_new_source(x, e->a->a) : NULL;
         if (source) {
             Field *f = e->a->fld;
@@ -28957,6 +29015,9 @@ static void check_escape(Escape *x, TExpr *e, bool ok) {
         }
         break;
     }
+    case X_RETURN:
+        check_escape(x, e->a, x->may_return);
+        break;
     case X_ARRAY:
         check_escape(x, e->a, true);
         check_escape(x, e->b, false);
@@ -28966,9 +29027,13 @@ static void check_escape(Escape *x, TExpr *e, bool ok) {
         for (int i = 0; i < e->nargs; i++)
             check_escape(x, e->args[i], true);
         break;
-    case X_FUNC:
+    case X_FUNC: {
+        bool may_return = x->may_return;
+        x->may_return = false;
         check_escape(x, e->fn->body, true);
+        x->may_return = may_return;
         break;
+    }
     case X_IF: {
         TExpr *cond = strip_parens(e->a);
         if (cond->k == X_BOOL) {
@@ -42022,6 +42087,8 @@ static const char *ref_text(Mac *m, const Handle *h) {
         return ((Decl *)h->p)->path->s;
     case H_FIELD:
         return ((Field *)h->p)->name->s;
+    case H_CTOR:
+        return "new";
     case H_ANON:
         return "<anonymous>";
     case H_MONO:
@@ -42301,6 +42368,41 @@ static void set_constant_param_names(Mac *m, AnonO *o, Decl *d) {
     SET("module", str_atom(m->vm, C->sc && C->sc->mod ? C->sc->mod->path : d->name));
 }
 
+/* A class without a constructor of its own has one all the same when it inherits one or has variables
+ * to initialize. Its own build macros do not see it yet. */
+static bool has_implied_ctor(Mac *m, Decl *d) {
+    if (d->k != D_CLASS || d->flags & DF_EXTERN || d->phase < PH_FIELDS)
+        return false;
+    for (const MacCtx *x = m->cur; x; x = x->up) {
+        if (x->build == d)
+            return false;
+    }
+    Type *owner;
+    return (d->super && find_ctor(C, d->super, &owner)) || has_initializers(C, d);
+}
+
+/* That constructor as macros see it. */
+static Field *implied_ctor(Compiler *c, Decl *d) {
+    Type *owner = NULL;
+    Field *inherited = d->super ? find_ctor(c, d->super, &owner) : NULL;
+    Field *f = ANEW(CA(c), Field);
+    f->name = ATOM(c, "new");
+    f->kind = F_METHOD;
+    f->meth = inherited ? inherited->meth : M_NORMAL;
+    f->write = ACC_NEVER;
+    f->flags = FF_PUBLIC;
+    f->pos = f->npos = d->pos;
+    f->type = inherited ? field_type_in(c, inherited, owner) : ty_fun(c, NULL, 0, c->t_void);
+    f->sig = SIG_READY;
+    f->body = BODY_DONE;
+    if (!inherited) {
+        f->meta = ANEW(CA(c), Meta);
+        f->meta->name = ATOM(c, ":compilerGenerated");
+        f->meta->pos = d->pos;
+    }
+    return f;
+}
+
 /* haxe.macro.Type.ClassType; of an abstract, the class that holds its functions. */
 static Value class_val(Mac *m, Decl *d) {
     ensure_if_idle(m, d, PH_FIELDS); /* its own build macros run before anything is told about it */
@@ -42330,7 +42432,10 @@ static Value class_val(Mac *m, Decl *d) {
     SET("interfaces", interfaces);
     SET("fields", new_ref(m, H_FIELDS, d));
     SET("statics", new_ref(m, H_STATICS, d));
-    SET("constructor", d->ctor && d->k != D_ABSTRACT ? new_ref(m, H_FIELD, d->ctor) : NULLV);
+    if (d->ctor && d->k != D_ABSTRACT)
+        SET("constructor", new_ref(m, H_FIELD, d->ctor));
+    else
+        SET("constructor", has_implied_ctor(m, d) ? new_ref(m, H_CTOR, d) : NULLV);
     SET("init", NULLV);
     Value overrides = arr(m);
     for (int i = 0; i < d->fields.n; i++) {
@@ -42510,6 +42615,8 @@ static Value ref_value(Mac *m, Handle *h) {
         return abstract_val(m, h->p);
     case H_FIELD:
         return field_val(m, h->p);
+    case H_CTOR:
+        return field_val(m, implied_ctor(C, h->p));
     case H_FIELDS:
     case H_STATICS:
         return members_val(m, h->p, h->tag);

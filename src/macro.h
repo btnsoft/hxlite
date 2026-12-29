@@ -26,6 +26,7 @@ typedef enum HandleTag {
     H_DEF,          /* Decl * of a typedef */
     H_ABSTRACT,     /* Decl * */
     H_FIELD,        /* Field * */
+    H_CTOR,         /* Decl * of a class whose constructor is implied */
     H_FIELDS,       /* Decl * whose instance fields are meant */
     H_STATICS,      /* Decl * whose static fields are meant */
     H_ANON,         /* Type * of a structure */

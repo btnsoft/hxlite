@@ -526,6 +526,7 @@ TExpr *construct(Compiler *c, Type *t, ExprVec *args, Pos p);
 void ctor_try(Compiler *c, void *ud);
 Field *find_ctor(Compiler *c, Type *t, Type **owner); /* own or inherited, NULL if missing */
 void struct_init_ctor(Compiler *c, Decl *d);
+bool has_initializers(Compiler *c, const Decl *d); /* rtti.c */
 TExpr *ctor_closure(Compiler *c, Decl *d, Pos p);
 TExpr *type_bind(Compiler *c, TExpr *e, Type *ft, ExprVec *args, Pos p);
 void check_inlinable(Compiler *c, Field *f, Type *owner, Pos p);

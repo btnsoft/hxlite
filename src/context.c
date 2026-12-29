@@ -399,6 +399,8 @@ static const char *ref_text(Mac *m, const Handle *h) {
         return ((Decl *)h->p)->path->s;
     case H_FIELD:
         return ((Field *)h->p)->name->s;
+    case H_CTOR:
+        return "new";
     case H_ANON:
         return "<anonymous>";
     case H_MONO:
@@ -678,6 +680,41 @@ static void set_constant_param_names(Mac *m, AnonO *o, Decl *d) {
     SET("module", str_atom(m->vm, C->sc && C->sc->mod ? C->sc->mod->path : d->name));
 }
 
+/* A class without a constructor of its own has one all the same when it inherits one or has variables
+ * to initialize. Its own build macros do not see it yet. */
+static bool has_implied_ctor(Mac *m, Decl *d) {
+    if (d->k != D_CLASS || d->flags & DF_EXTERN || d->phase < PH_FIELDS)
+        return false;
+    for (const MacCtx *x = m->cur; x; x = x->up) {
+        if (x->build == d)
+            return false;
+    }
+    Type *owner;
+    return (d->super && find_ctor(C, d->super, &owner)) || has_initializers(C, d);
+}
+
+/* That constructor as macros see it. */
+static Field *implied_ctor(Compiler *c, Decl *d) {
+    Type *owner = NULL;
+    Field *inherited = d->super ? find_ctor(c, d->super, &owner) : NULL;
+    Field *f = ANEW(CA(c), Field);
+    f->name = ATOM(c, "new");
+    f->kind = F_METHOD;
+    f->meth = inherited ? inherited->meth : M_NORMAL;
+    f->write = ACC_NEVER;
+    f->flags = FF_PUBLIC;
+    f->pos = f->npos = d->pos;
+    f->type = inherited ? field_type_in(c, inherited, owner) : ty_fun(c, NULL, 0, c->t_void);
+    f->sig = SIG_READY;
+    f->body = BODY_DONE;
+    if (!inherited) {
+        f->meta = ANEW(CA(c), Meta);
+        f->meta->name = ATOM(c, ":compilerGenerated");
+        f->meta->pos = d->pos;
+    }
+    return f;
+}
+
 /* haxe.macro.Type.ClassType; of an abstract, the class that holds its functions. */
 static Value class_val(Mac *m, Decl *d) {
     ensure_if_idle(m, d, PH_FIELDS); /* its own build macros run before anything is told about it */
@@ -707,7 +744,10 @@ static Value class_val(Mac *m, Decl *d) {
     SET("interfaces", interfaces);
     SET("fields", new_ref(m, H_FIELDS, d));
     SET("statics", new_ref(m, H_STATICS, d));
-    SET("constructor", d->ctor && d->k != D_ABSTRACT ? new_ref(m, H_FIELD, d->ctor) : NULLV);
+    if (d->ctor && d->k != D_ABSTRACT)
+        SET("constructor", new_ref(m, H_FIELD, d->ctor));
+    else
+        SET("constructor", has_implied_ctor(m, d) ? new_ref(m, H_CTOR, d) : NULLV);
     SET("init", NULLV);
     Value overrides = arr(m);
     for (int i = 0; i < d->fields.n; i++) {
@@ -887,6 +927,8 @@ static Value ref_value(Mac *m, Handle *h) {
         return abstract_val(m, h->p);
     case H_FIELD:
         return field_val(m, h->p);
+    case H_CTOR:
+        return field_val(m, implied_ctor(C, h->p));
     case H_FIELDS:
     case H_STATICS:
         return members_val(m, h->p, h->tag);

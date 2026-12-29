@@ -908,7 +908,7 @@ static Node *put_implied_method(Compiler *c, Node *up, const char *name, Type *t
 }
 
 /* Whether the class or a parent has a variable with a value, which a constructor has to assign. */
-static bool has_initializers(Compiler *c, const Decl *d) {
+bool has_initializers(Compiler *c, const Decl *d) {
     for (;;) {
         for (int i = 0; i < d->fields.n; i++) {
             const Field *f = d->fields.v[i];
