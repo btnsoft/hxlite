@@ -1,7 +1,13 @@
-# One CTest per program. Only the project CLI runs the Haxe sources.
+# Each program gets one check and one run. Instrumented builds need extra time
+# for allocation-heavy cases such as zip_archives and int_types.
+set(action_timeout 10)
 set(timeout 30)
 if(APPLE AND HXL_GUARD_MALLOC)
+    set(action_timeout 120)
     set(timeout 260)
+elseif(HXL_SANITIZE)
+    set(action_timeout 45)
+    set(timeout 100)
 endif()
 file(GLOB programs CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*/*.hx")
 file(GLOB manifests CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*/cases.json")
@@ -47,7 +53,7 @@ foreach(manifest IN LISTS manifests)
         set(name "hx.${topic}.${id}")
         add_test(NAME "${name}" COMMAND "${CMAKE_COMMAND}"
             "-DHXL=$<TARGET_FILE:hxl>" "-DSOURCE=${dir}" "-DID=${id}" "-DGUARD=${HXL_GUARD_MALLOC}"
-            -P "${CMAKE_CURRENT_SOURCE_DIR}/Run.cmake")
+            "-DLIMIT=${action_timeout}" -P "${CMAKE_CURRENT_SOURCE_DIR}/Run.cmake")
         set_tests_properties("${name}" PROPERTIES LABELS "language;${topic};${label}" TIMEOUT ${timeout})
     endforeach()
 endforeach()

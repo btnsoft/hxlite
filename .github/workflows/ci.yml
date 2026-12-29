@@ -85,6 +85,7 @@ jobs:
 
   mobile:
     name: Build (${{ matrix.platform }})
+    needs: sanitize
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
