@@ -23576,6 +23576,13 @@ static TExpr *type_meta(Compiler *c, Expr *e, WithType w) {
         wrap->a = block;
         return wrap;
     }
+    if (define_get(c->defs, ATOM(c, "retain-untyped-meta"))) {
+        TExpr *r = type_expr(c, in, w);
+        TExpr *wrap = tx(c, X_PAREN, r->t, e->pos);
+        wrap->annotation = e->meta;
+        wrap->a = r;
+        return wrap;
+    }
     return type_expr(c, in, w);
 }
 
