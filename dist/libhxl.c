@@ -1407,6 +1407,8 @@ struct Compiler {
     int nslots;
     Atom *absent[512]; /* see load_module */
     VEC(Module *) modlist;
+    VEC(Module *) late_modules; /* loaded by an import while bodies are typed, fields to do */
+    int importing;              /* modules whose imports are being resolved */
     VEC(Decl *) decls;
 
     /* the types of the language */
@@ -11035,8 +11037,17 @@ static void add_parent_imports(Compiler *c, Module *m) {
 static void catch_up_fields(Compiler *c, Module *m) {
     if (!c->bodies || c->is_macro || m->idle || m->is_std || m->state != 2)
         return;
-    for (int i = m->types.n - 1; i >= 0; i--)
-        ensure(c, m->types.v[i], PH_FIELDS);
+    /* While an import runs, the modules around m do not know all their names yet, and the fields of
+     * m may lead to them. The outermost module takes all of them, the imported ones first. */
+    VPUSH(CA(c), &c->late_modules, m);
+    while (!c->importing && c->late_modules.n) {
+        Module *next = c->late_modules.v[0];
+        c->late_modules.n--;
+        memmove(c->late_modules.v, c->late_modules.v + 1,
+                sizeof *c->late_modules.v * (size_t)c->late_modules.n);
+        for (int i = next->types.n - 1; i >= 0; i--)
+            ensure(c, next->types.v[i], PH_FIELDS);
+    }
 }
 
 /* Resolves the imports of a module once. Modules that import each other meet in state 1 and go on
@@ -11045,6 +11056,7 @@ static void module_ready(Compiler *c, Module *m) {
     if (m->state)
         return;
     m->state = 1;
+    c->importing++;
     add_parent_imports(c, m);
     for (int i = 0; i < m->ast->decls.n; i++) {
         TypeDecl *td = m->ast->decls.v[i];
@@ -11055,6 +11067,7 @@ static void module_ready(Compiler *c, Module *m) {
     m->turn = ++c->turns;
     for (int i = 0; i < m->imports.n; i++)
         check_static_import(c, &m->imports.v[i]);
+    c->importing--;
     catch_up_fields(c, m);
 }
 
@@ -16338,7 +16351,7 @@ typedef struct TyperState {
     int core_depth;
     int trail; /* mark of the type bindings, see trail_undo() */
     int ustack, estack, vstack, astack;
-    int depth_typing, bypass;
+    int depth_typing, bypass, importing;
     bool in_loop, saw_return; /* of fn */
     Pos this_at;
     int macro_depth, generic_depth, struct_depth;
@@ -16368,6 +16381,7 @@ static TyperState save_typer_state(Compiler *c) {
         .astack = c->astack.n,
         .depth_typing = c->depth_typing,
         .bypass = c->bypass,
+        .importing = c->importing,
         .in_loop = c->fn ? c->fn->in_loop : false,
         .saw_return = c->fn && c->fn->saw_return,
         .this_at = c->fn ? c->fn->this_at : (Pos){0},
@@ -16437,6 +16451,7 @@ static void restore_typer_state(Compiler *c, const TyperState *s) {
     c->literals.n = s->literals;
     c->open_vars.n = s->open_vars;
     c->untyped = s->untyped;
+    c->importing = s->importing;
     c->priv_access = s->priv_access;
     c->eq_under = s->eq_under;
     c->arg_opt = s->arg_opt;
@@ -41637,6 +41652,9 @@ static Mac *mac_get(Compiler *c) {
 
     Compiler *mc = ANEW(CA(c), Compiler);
     comp_init(mc, c->k, c->at, c->loader, true);
+    /* #if in macro code sees the flags of the program, too */
+    for (const Define *d = c->defs; d; d = d->next)
+        comp_define(mc, d->name->s, d->value->s);
     mc->mac = m;
     mc->main = c;
     mc->vm = v;

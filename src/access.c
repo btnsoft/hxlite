@@ -2287,7 +2287,7 @@ typedef struct TyperState {
     int core_depth;
     int trail; /* mark of the type bindings, see trail_undo() */
     int ustack, estack, vstack, astack;
-    int depth_typing, bypass;
+    int depth_typing, bypass, importing;
     bool in_loop, saw_return; /* of fn */
     Pos this_at;
     int macro_depth, generic_depth, struct_depth;
@@ -2317,6 +2317,7 @@ static TyperState save_typer_state(Compiler *c) {
         .astack = c->astack.n,
         .depth_typing = c->depth_typing,
         .bypass = c->bypass,
+        .importing = c->importing,
         .in_loop = c->fn ? c->fn->in_loop : false,
         .saw_return = c->fn && c->fn->saw_return,
         .this_at = c->fn ? c->fn->this_at : (Pos){0},
@@ -2386,6 +2387,7 @@ static void restore_typer_state(Compiler *c, const TyperState *s) {
     c->literals.n = s->literals;
     c->open_vars.n = s->open_vars;
     c->untyped = s->untyped;
+    c->importing = s->importing;
     c->priv_access = s->priv_access;
     c->eq_under = s->eq_under;
     c->arg_opt = s->arg_opt;

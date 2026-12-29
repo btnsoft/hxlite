@@ -1268,8 +1268,17 @@ static void add_parent_imports(Compiler *c, Module *m) {
 static void catch_up_fields(Compiler *c, Module *m) {
     if (!c->bodies || c->is_macro || m->idle || m->is_std || m->state != 2)
         return;
-    for (int i = m->types.n - 1; i >= 0; i--)
-        ensure(c, m->types.v[i], PH_FIELDS);
+    /* While an import runs, the modules around m do not know all their names yet, and the fields of
+     * m may lead to them. The outermost module takes all of them, the imported ones first. */
+    VPUSH(CA(c), &c->late_modules, m);
+    while (!c->importing && c->late_modules.n) {
+        Module *next = c->late_modules.v[0];
+        c->late_modules.n--;
+        memmove(c->late_modules.v, c->late_modules.v + 1,
+                sizeof *c->late_modules.v * (size_t)c->late_modules.n);
+        for (int i = next->types.n - 1; i >= 0; i--)
+            ensure(c, next->types.v[i], PH_FIELDS);
+    }
 }
 
 /* Resolves the imports of a module once. Modules that import each other meet in state 1 and go on
@@ -1278,6 +1287,7 @@ void module_ready(Compiler *c, Module *m) {
     if (m->state)
         return;
     m->state = 1;
+    c->importing++;
     add_parent_imports(c, m);
     for (int i = 0; i < m->ast->decls.n; i++) {
         TypeDecl *td = m->ast->decls.v[i];
@@ -1288,6 +1298,7 @@ void module_ready(Compiler *c, Module *m) {
     m->turn = ++c->turns;
     for (int i = 0; i < m->imports.n; i++)
         check_static_import(c, &m->imports.v[i]);
+    c->importing--;
     catch_up_fields(c, m);
 }
 
