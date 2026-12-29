@@ -1,4 +1,5 @@
 {
+  "autobuild_generic_parent": {"stdout": "Main.hx:9: OfPlain OfParam \n"},
   "autobuild_order": {"source": "misc/projects/Issue11582/Main.hx", "line": 1, "stdout": "own one two .\nown2 own1 parent1 parent2 two .\none three two .\n"},
   "base_type_path_in_macro": {"source": "unit/src/unit/TestMacro.hx", "line": 5, "stdout": "Main.hx:9: StdTypes\n"},
   "build_bad": {"edge": true, "error": {"code": "MACRO_CONTEXT", "line": 1}},

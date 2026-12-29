@@ -354,6 +354,15 @@ void generic_constructor(Compiler *c, TExpr *e, Type *expected) {
     }
 }
 
+/* Whether t stands for a copy of a @:generic class made for its arguments: not when one of them is
+ * a type parameter itself. */
+bool makes_generic_copy(Compiler *c, Type *t) {
+    const Decl *d = t->i.d;
+    Atom *name = NULL;
+    return (d->flags & DF_GENERIC || meta_has(d->meta, ":generic")) && d->params.n &&
+           instance_name(c, d->name->s, &d->params, t->i.p, false, &name) && name;
+}
+
 /* Once specialized, two classes with different generated names no longer
  * have interchangeable parameters, even for Dynamic or an open template. */
 void check_specialization(Compiler *c, Type *source, Type *target, Pos p) {

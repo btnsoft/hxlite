@@ -1619,6 +1619,7 @@ static void compile_all(Compiler *c, Module *main); /* all types, also those tha
 static Decl *generic_class(Compiler *c, Type *t, Pos p); /* the class itself when it is not generic */
 /* Parameters the arguments of a constructor have left open come from the expected type. */
 static void generic_constructor(Compiler *c, TExpr *e, Type *expected);
+static bool makes_generic_copy(Compiler *c, Type *t);
 static void check_specialization(Compiler *c, Type *source, Type *target, Pos p);
 static void generic_walk_field(Compiler *c, Field *f);
 static void generic_walk_class(Compiler *c, Decl *d);
@@ -39112,6 +39113,15 @@ static void generic_constructor(Compiler *c, TExpr *e, Type *expected) {
     }
 }
 
+/* Whether t stands for a copy of a @:generic class made for its arguments: not when one of them is
+ * a type parameter itself. */
+static bool makes_generic_copy(Compiler *c, Type *t) {
+    const Decl *d = t->i.d;
+    Atom *name = NULL;
+    return (d->flags & DF_GENERIC || meta_has(d->meta, ":generic")) && d->params.n &&
+           instance_name(c, d->name->s, &d->params, t->i.p, false, &name) && name;
+}
+
 /* Once specialized, two classes with different generated names no longer
  * have interchangeable parameters, even for Dynamic or an open template. */
 static void check_specialization(Compiler *c, Type *source, Type *target, Pos p) {
@@ -45502,8 +45512,8 @@ static void inherit_auto_build(Compiler *c, Type *up, Pos at, Meta ***end) {
     bool in_order = define_get(c->defs, ATOM(c, "haxe_next")) != NULL;
     Meta *first = NULL, **last = NULL;
     Type *t = ty_follow(c, up);
-    if (t->k != TY_INST)
-        return;
+    if (t->k != TY_INST || makes_generic_copy(c, t))
+        return; /* the copy made of a @:generic parent has no metadata */
     for (Meta *q = t->i.d->meta; q; q = q->next) {
         if (strcmp(q->name->s, ":autoBuild"))
             continue;

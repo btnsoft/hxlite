@@ -485,6 +485,7 @@ void compile_all(Compiler *c, Module *main); /* all types, also those that turn 
 Decl *generic_class(Compiler *c, Type *t, Pos p); /* the class itself when it is not generic */
 /* Parameters the arguments of a constructor have left open come from the expected type. */
 void generic_constructor(Compiler *c, TExpr *e, Type *expected);
+bool makes_generic_copy(Compiler *c, Type *t);
 void check_specialization(Compiler *c, Type *source, Type *target, Pos p);
 void generic_walk_field(Compiler *c, Field *f);
 void generic_walk_class(Compiler *c, Decl *d);

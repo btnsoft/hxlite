@@ -3799,8 +3799,8 @@ static void inherit_auto_build(Compiler *c, Type *up, Pos at, Meta ***end) {
     bool in_order = define_get(c->defs, ATOM(c, "haxe_next")) != NULL;
     Meta *first = NULL, **last = NULL;
     Type *t = ty_follow(c, up);
-    if (t->k != TY_INST)
-        return;
+    if (t->k != TY_INST || makes_generic_copy(c, t))
+        return; /* the copy made of a @:generic parent has no metadata */
     for (Meta *q = t->i.d->meta; q; q = q->next) {
         if (strcmp(q->name->s, ":autoBuild"))
             continue;
