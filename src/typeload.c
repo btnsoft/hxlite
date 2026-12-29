@@ -3269,6 +3269,8 @@ static void add_meta_overloads(Compiler *c, Decl *d, Field *f, const FieldDecl *
         variant->fn = ANEW(CA(c), Func);
         *variant->fn = *m->params.v[0]->fn;
         variant->fn->body = NULL;
+        if (is_constructor(fd))
+            variant->fn->ret = NULL; /* externs name the class here, it says nothing new */
         variant->meta = NULL;
         variant->flags |= AC_EXTERN;
         Field *overload = build_field(c, d, variant, false);

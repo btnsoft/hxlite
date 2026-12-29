@@ -9,6 +9,7 @@
   "cpp_eval_package": {"source": "unit/src/unit/issues/Issue5584.hx", "line": 3, "error": {"code": "TYPE_NOT_FOUND", "line": 1, "haxe": "You cannot access the cpp package while targeting eval (for cpp.Lib)"}},
   "enum_cycle": {"edge": true, "stdout": "Main.hx:2: X\n"},
   "extern_ctor": {"edge": true, "stdout": "", "exit": 1, "stderr": "Main.hx:1:18: warning (WExternWithExpr) Extern non-inline function may not have an expression\nMain.hx:2: Uncaught exception Extern function B.new is not bound\n"},
+  "extern_ctor_overload": {"stdout": "Main.hx:7: ok\n"},
   "extern_inline_ctor": {"edge": true, "error": {"code": "INLINE", "line": 2}},
   "extern_main": {"edge": true, "stdout": "", "exit": 1, "stderr": "Field index for main not found on prototype Main\n"},
   "first_declared_type_only": {"source": "unit/src/unit/TestMisc.hx", "line": 1, "error": {"code": "TYPE_MISMATCH", "line": 5, "haxe": "B<C> should be P"}},
