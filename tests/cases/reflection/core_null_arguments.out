@@ -1,0 +1,74 @@
+Main.hx:3: -2147483648,true,true,TFloat,2,-2147483648
+Main.hx:3: -2147483647,true,true,TFloat,2,-2147483647
+Main.hx:3: 2147483647,true,true,TFloat,2,2147483647
+Main.hx:3: 2147483648,false,false,TFloat,2,!Class cast error
+Main.hx:3: -2147483649,false,false,TFloat,2,!Class cast error
+Main.hx:3: 0,true,true,TFloat,2,0
+Main.hx:3: -0,true,true,TFloat,2,-0
+Main.hx:3: 1.5,false,false,TFloat,2,!Class cast error
+Main.hx:3: nan,false,false,TFloat,2,!Class cast error
+Main.hx:3: infinity,false,false,TFloat,2,!Class cast error
+Main.hx:3: 4294967295,false,false,TFloat,2,!Class cast error
+Main.hx:1: ! Null Access
+Main.hx:1: ! Null Access
+Main.hx:1: ! Null Access
+Main.hx:1: ! Null Access
+Main.hx:1: ! Null Access
+Main.hx:1: null
+Main.hx:1: null
+Main.hx:1: null
+Main.hx:1: nan
+Main.hx:1: ! Null Access
+Main.hx:1: 0
+Main.hx:1: 0
+Main.hx:1: ! Invalid operation: null - 1
+Main.hx:1: ! Invalid operation: 1 - null
+Main.hx:1: ! Invalid operation: null + 1
+Main.hx:1: ! Invalid operation: null & 15
+Main.hx:1: 5
+Main.hx:1: ! Null Access
+Main.hx:1: ! Null Access
+Main.hx:1: ! Null Access
+Main.hx:1: ! Null Access
+Main.hx:1: bc
+Main.hx:1: ! Null Access
+Main.hx:1: bc
+Main.hx:1: 2
+Main.hx:1: 0
+Main.hx:1: ! Null Access
+Main.hx:1: ! Null Access
+Main.hx:1: ! Null Access
+Main.hx:1: [2,9]
+Main.hx:1: ! Null Access
+Main.hx:1: ! Null Access
+Main.hx:1: ! Null Access
+Main.hx:1: [2,9]
+Main.hx:1: 0
+Main.hx:1: 0
+Main.hx:1: ! Null Access
+Main.hx:1: ! Null Access
+Main.hx:1: ! Null Access
+Main.hx:1: ! Null Access
+Main.hx:1: ! Null Access
+Main.hx:1: ! Cannot call null
+Main.hx:1: ! Cannot call null
+Main.hx:1: ! Cannot call null
+Main.hx:1: ! Null Access
+Main.hx:1: ! Null Access
+Main.hx:1: ! Null Access
+Main.hx:1: ! Null Access
+Main.hx:1: ! Null Access
+Main.hx:1: ! Null Access
+Main.hx:1: ! Null Access
+Main.hx:1: true
+Main.hx:1: ! Null Access
+Main.hx:1: ! Null Access
+Main.hx:1: null
+Main.hx:1: TNull
+Main.hx:1: null
+Main.hx:1: []
+Main.hx:1: -1
+Main.hx:1: false
+Main.hx:1: null
+Main.hx:1: false
+Main.hx:1: ! Cannot call null

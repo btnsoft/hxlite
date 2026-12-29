@@ -1,0 +1,43 @@
+post stmt E Null Access
+post stmt used later E Null Access
+post val E Null Access
+pre stmt E Null Access
+pre val E Null Access
+dec stmt E Invalid operation: null - 1
+dec val E Invalid operation: null - 1
+predec val E Invalid operation: null - 1
+ret post E Null Access
+ret pre E Null Access
+capt post E Invalid operation: null + 1
+capt in E Invalid operation: null + 1
+capt in val E Invalid operation: null + 1
++= E Null Access
++= val E Null Access
+static E Invalid operation: null + 1
+static pre E Invalid operation: null + 1
+static += E Invalid operation: null + 1
+field E Invalid operation: null + 1
+field pre E Invalid operation: null + 1
+field += E Invalid operation: null + 1
+arr E Invalid operation: null + 1
+arr pre E Invalid operation: null + 1
+arr += E Invalid operation: null + 1
+dyn post E Invalid operation: null + 1
+dyn val E Invalid operation: null + 1
+dyn pre E Invalid operation: null + 1
+float E Null Access
+float val E Null Access
+str dyn a1
+str dyn val E Invalid operation: a1 - 1
+str dyn pre a1
+dyn field E Invalid operation: null + 1
+dyn field s {a: q1}
+neg E Invalid operation
+bnot E Invalid operation: -1 - null
+not true
+negs E Invalid operation
+nots false
+bnots E Invalid operation: -1 - a
+n-1 E Invalid operation: null - 1
+n+(-1) E Invalid operation: null + -1
+n=n+1 E Null Access

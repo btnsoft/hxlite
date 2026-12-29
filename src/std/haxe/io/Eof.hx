@@ -1,0 +1,6 @@
+package haxe.io;
+
+class Eof {
+	public function new() {}
+	@:ifFeature("haxe.io.Eof.*") function toString() return "Eof";
+}

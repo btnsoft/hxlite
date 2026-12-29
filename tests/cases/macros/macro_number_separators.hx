@@ -1,0 +1,1 @@
+class Main { macro static function m(e:haxe.macro.Expr) return macro $v{Std.string(e.expr)}; static function main() { trace(m(1_0_i32)); trace(m(5i32)); trace(m(1_0_f64)); trace(m(5f64)); trace(m(1_0u32)); trace(m(0xF_Fu32)); trace(m(1.5_f64)); trace(m(1_2.5e1_0f64)); trace(m(3_i32)); } }

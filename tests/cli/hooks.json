@@ -1,0 +1,65 @@
+{
+  "files": {
+    "Hooks.hx": "import haxe.macro.Context;\nimport sys.FileSystem;\nimport sys.io.File;\nclass Hooks {\n    public static function install() {\n        Context.onGenerate(_ -> Sys.println(\"generate\"));\n        Context.onAfterGenerate(() -> {\n            var result = FileSystem.exists(\"state\") ? File.getContent(\"state\") : \"empty\";\n            Sys.println(\"after \" + result);\n        });\n    }\n}\n",
+    "Main.hx": "class Main { static function main() { Sys.println(\"main\"); sys.io.File.saveContent(\"state\", \"ready\");  } }"
+  },
+  "cases": {
+    "check": {
+      "args": [
+        "check",
+        "--macro",
+        "Hooks.install()",
+        "Main.hx"
+      ],
+      "stdout": "generate\nafter empty\n"
+    },
+    "run": {
+      "args": [
+        "run",
+        "--macro",
+        "Hooks.install()",
+        "Main.hx"
+      ],
+      "stdout": "generate\nmain\nafter ready\n"
+    },
+    "exit_zero": {
+      "files": {
+        "Main.hx": "class Main { static function main() { Sys.println(\"main\"); sys.io.File.saveContent(\"state\", \"ready\"); Sys.exit(0); } }"
+      },
+      "args": [
+        "run",
+        "--macro",
+        "Hooks.install()",
+        "Main.hx"
+      ],
+      "stdout": "generate\nmain\n"
+    },
+    "exit_nonzero": {
+      "files": {
+        "Main.hx": "class Main { static function main() { Sys.println(\"main\"); sys.io.File.saveContent(\"state\", \"ready\"); Sys.exit(7); } }"
+      },
+      "args": [
+        "run",
+        "--macro",
+        "Hooks.install()",
+        "Main.hx"
+      ],
+      "exit": 7,
+      "stdout": "generate\nmain\n"
+    },
+    "throw": {
+      "files": {
+        "Main.hx": "class Main { static function main() { Sys.println(\"main\"); sys.io.File.saveContent(\"state\", \"ready\"); throw \"failed\"; } }"
+      },
+      "args": [
+        "run",
+        "--macro",
+        "Hooks.install()",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stdout": "generate\nmain\n",
+      "stderr": "Main.hx:1: Uncaught exception failed\n"
+    }
+  }
+}

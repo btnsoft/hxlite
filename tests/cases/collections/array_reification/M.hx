@@ -1,0 +1,2 @@
+import haxe.macro.Expr;
+class M { macro public static function f():Expr { var a = [macro 1, macro 2]; var out = [macro [$a{a}], macro [0, $a{a}], macro g($a{a}), macro g(7, $a{a}), macro $a{[1, 2]}, macro [$a{[3, $v{4}]}], macro [$a{a}, 5], macro {$b{a}; 3;}, macro $b{a}, macro new X($a{a}), macro g($a{[1, 2]})]; return macro trace($v{[for (e in out) new haxe.macro.Printer().printExpr(e)].join(" ; ")}); } }

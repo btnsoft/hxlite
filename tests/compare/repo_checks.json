@@ -1,0 +1,2466 @@
+[
+  {
+    "path": "misc/projects/Issue10024/compile-fail.hxml",
+    "root": "misc/projects/Issue10024",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 16,
+    "code": "OVERRIDE",
+    "id": "R001"
+  },
+  {
+    "path": "misc/projects/Issue10034/compile-fail.hxml",
+    "root": "misc/projects/Issue10034",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 9,
+    "code": "TYPE_MISMATCH",
+    "id": "R002"
+  },
+  {
+    "path": "misc/projects/Issue10039/compile-fail.hxml",
+    "root": "misc/projects/Issue10039",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 2,
+    "code": "ABSTRACT_TYPE",
+    "id": "R003"
+  },
+  {
+    "path": "misc/projects/Issue10052/compile-fail.hxml",
+    "root": "misc/projects/Issue10052",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 20,
+    "code": "READ_ONLY",
+    "id": "R004"
+  },
+  {
+    "path": "misc/projects/Issue10139/compile-fail.hxml",
+    "root": "misc/projects/Issue10139",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 6,
+    "code": "UNINITIALIZED",
+    "id": "R005"
+  },
+  {
+    "path": "misc/projects/Issue10147/compile-fail.hxml",
+    "root": "misc/projects/Issue10147",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 14,
+    "code": "NULL_SAFETY",
+    "id": "R006"
+  },
+  {
+    "path": "misc/projects/Issue10152/compile-undefined.hxml",
+    "root": "misc/projects/Issue10152",
+    "main": "Main",
+    "reject": false,
+    "id": "R007"
+  },
+  {
+    "path": "misc/projects/Issue10186/compile-fail.hxml",
+    "root": "misc/projects/Issue10186",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 4,
+    "code": "ABSTRACT_TYPE",
+    "id": "R008"
+  },
+  {
+    "path": "misc/projects/Issue10198/compile-fail.hxml",
+    "root": "misc/projects/Issue10198",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 3,
+    "code": "CONSTRAINT",
+    "id": "R009"
+  },
+  {
+    "path": "misc/projects/Issue10198/compile2-fail.hxml",
+    "root": "misc/projects/Issue10198",
+    "main": "Main2",
+    "reject": true,
+    "file": "Main2.hx",
+    "line": 4,
+    "code": "FIELD_NOT_FOUND",
+    "id": "R010"
+  },
+  {
+    "path": "misc/projects/Issue10198/compile3-fail.hxml",
+    "root": "misc/projects/Issue10198",
+    "main": "Main3",
+    "reject": true,
+    "file": "Main3.hx",
+    "line": 11,
+    "code": "TYPE_MISMATCH",
+    "id": "R011"
+  },
+  {
+    "path": "misc/projects/Issue10198/compile4.hxml",
+    "root": "misc/projects/Issue10198",
+    "main": "Main4",
+    "reject": false,
+    "id": "R012"
+  },
+  {
+    "path": "misc/projects/Issue10198/compile5.hxml",
+    "root": "misc/projects/Issue10198",
+    "main": "Main5",
+    "reject": false,
+    "id": "R013"
+  },
+  {
+    "path": "misc/projects/Issue10198/compile6-fail.hxml",
+    "root": "misc/projects/Issue10198",
+    "main": "Main6",
+    "reject": true,
+    "file": "Main6.hx",
+    "line": 6,
+    "code": "TYPE_MISMATCH",
+    "id": "R014"
+  },
+  {
+    "path": "misc/projects/Issue10229/compile-fail.hxml",
+    "root": "misc/projects/Issue10229",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 21,
+    "code": "TYPE_MISMATCH",
+    "id": "R015"
+  },
+  {
+    "path": "misc/projects/Issue10264/compile-fail.hxml",
+    "root": "misc/projects/Issue10264",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 9,
+    "code": "RECURSIVE_CAST",
+    "id": "R016"
+  },
+  {
+    "path": "misc/projects/Issue10291/compile-fail.hxml",
+    "root": "misc/projects/Issue10291",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 9,
+    "code": "MATCH_INCOMPLETE",
+    "id": "R017"
+  },
+  {
+    "path": "misc/projects/Issue10358/compile-fail.hxml",
+    "root": "misc/projects/Issue10358",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 3,
+    "code": "PARSE_IDENTIFIER",
+    "id": "R018"
+  },
+  {
+    "path": "misc/projects/Issue10358/compile2-fail.hxml",
+    "root": "misc/projects/Issue10358",
+    "main": "Main2",
+    "reject": true,
+    "file": "Main2.hx",
+    "line": 3,
+    "code": "PARSE_IDENTIFIER",
+    "id": "R019"
+  },
+  {
+    "path": "misc/projects/Issue10358/compile3-fail.hxml",
+    "root": "misc/projects/Issue10358",
+    "main": "Main3",
+    "reject": true,
+    "file": "Main3.hx",
+    "line": 3,
+    "code": "PARSE_IDENTIFIER",
+    "id": "R020"
+  },
+  {
+    "path": "misc/projects/Issue10482/compile-fail.hxml",
+    "root": "misc/projects/Issue10482",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 3,
+    "code": "INVALID_MODIFIER",
+    "id": "R021"
+  },
+  {
+    "path": "misc/projects/Issue10521/compile-fail.hxml",
+    "root": "misc/projects/Issue10521",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 20,
+    "code": "INVALID_ACCESS",
+    "id": "R022"
+  },
+  {
+    "path": "misc/projects/Issue10587/compile-import-fail.hxml",
+    "root": "misc/projects/Issue10587",
+    "main": "MainImport",
+    "reject": true,
+    "file": "Macro.hx",
+    "line": 2,
+    "code": "TYPE_NOT_FOUND",
+    "id": "R023"
+  },
+  {
+    "path": "misc/projects/Issue10587/compile-using-fail.hxml",
+    "root": "misc/projects/Issue10587",
+    "main": "MainUsing",
+    "reject": true,
+    "file": "Macro.hx",
+    "line": 2,
+    "code": "TYPE_NOT_FOUND",
+    "id": "R024"
+  },
+  {
+    "path": "misc/projects/Issue10687/compile-fail.hxml",
+    "root": "misc/projects/Issue10687",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 4,
+    "code": "INLINE",
+    "id": "R025"
+  },
+  {
+    "path": "misc/projects/Issue10729/compile-fail.hxml",
+    "root": "misc/projects/Issue10729",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 5,
+    "code": "MISSING_FIELD",
+    "id": "R026"
+  },
+  {
+    "path": "misc/projects/Issue10832/compile.hxml",
+    "root": "misc/projects/Issue10832",
+    "main": "Main",
+    "reject": false,
+    "id": "R027"
+  },
+  {
+    "path": "misc/projects/Issue10845/compile-fail.hxml",
+    "root": "misc/projects/Issue10845",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 21,
+    "code": "READ_ONLY",
+    "id": "R028"
+  },
+  {
+    "path": "misc/projects/Issue10847/bad/compile-fail.hxml",
+    "root": "misc/projects/Issue10847/bad",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 6,
+    "code": "MISSING_FIELD",
+    "id": "R029"
+  },
+  {
+    "path": "misc/projects/Issue10847/good/compile.hxml",
+    "root": "misc/projects/Issue10847/good",
+    "main": "Main",
+    "reject": false,
+    "id": "R030"
+  },
+  {
+    "path": "misc/projects/Issue10852/compile-fail.hxml",
+    "root": "misc/projects/Issue10852",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 3,
+    "code": "PARSE_EXPR",
+    "id": "R031"
+  },
+  {
+    "path": "misc/projects/Issue10865/compile-fail.hxml",
+    "root": "misc/projects/Issue10865",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 7,
+    "code": "MISSING_RETURN",
+    "id": "R032"
+  },
+  {
+    "path": "misc/projects/Issue10871/Compiler/compile-fail.hxml",
+    "root": "misc/projects/Issue10871/Compiler",
+    "main": "MainFail",
+    "reject": true,
+    "file": "MainFail.hx",
+    "line": 4,
+    "code": "FIELD_NOT_FOUND",
+    "id": "R033"
+  },
+  {
+    "path": "misc/projects/Issue10880/compile-fail.hxml",
+    "root": "misc/projects/Issue10880",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 3,
+    "code": "NOT_CALLABLE",
+    "id": "R034"
+  },
+  {
+    "path": "misc/projects/Issue10881/compile-fail.hxml",
+    "root": "misc/projects/Issue10881",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 2,
+    "code": "INVALID_MODIFIER",
+    "id": "R035"
+  },
+  {
+    "path": "misc/projects/Issue10883/compile-fail.hxml",
+    "root": "misc/projects/Issue10883",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 5,
+    "code": "MACRO_CONTEXT",
+    "id": "R036"
+  },
+  {
+    "path": "misc/projects/Issue10897/import-abstract-field-fail.hxml",
+    "root": "misc/projects/Issue10897",
+    "main": "ImportAbstractField",
+    "reject": true,
+    "file": "ImportAbstractField.hx",
+    "line": 1,
+    "code": "FIELD_NOT_FOUND",
+    "id": "R037"
+  },
+  {
+    "path": "misc/projects/Issue10897/import-class-field-fail.hxml",
+    "root": "misc/projects/Issue10897",
+    "main": "ImportClassField",
+    "reject": true,
+    "file": "ImportClassField.hx",
+    "line": 1,
+    "code": "FIELD_NOT_FOUND",
+    "id": "R038"
+  },
+  {
+    "path": "misc/projects/Issue10897/import-enum-field-fail.hxml",
+    "root": "misc/projects/Issue10897",
+    "main": "ImportEnumField",
+    "reject": true,
+    "file": "ImportEnumField.hx",
+    "line": 1,
+    "code": "FIELD_NOT_FOUND",
+    "id": "R039"
+  },
+  {
+    "path": "misc/projects/Issue10897/import-module-field-fail.hxml",
+    "root": "misc/projects/Issue10897",
+    "main": "ImportModuleField",
+    "reject": true,
+    "file": "ImportModuleField.hx",
+    "line": 1,
+    "code": "FIELD_NOT_FOUND",
+    "id": "R040"
+  },
+  {
+    "path": "misc/projects/Issue10897/import-subtype-fail.hxml",
+    "root": "misc/projects/Issue10897",
+    "main": "ImportSubtype",
+    "reject": true,
+    "file": "ImportSubtype.hx",
+    "line": 1,
+    "code": "TYPE_NOT_FOUND",
+    "id": "R041"
+  },
+  {
+    "path": "misc/projects/Issue10961/compile-fail.hxml",
+    "root": "misc/projects/Issue10961",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 7,
+    "code": "DUPLICATE_FIELD",
+    "id": "R042"
+  },
+  {
+    "path": "misc/projects/Issue11334/compile-fail.hxml",
+    "root": "misc/projects/Issue11334",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 11,
+    "code": "EXTRA_FIELD",
+    "id": "R043"
+  },
+  {
+    "path": "misc/projects/Issue11661/compile.hxml",
+    "root": "misc/projects/Issue11661",
+    "main": "Main",
+    "reject": false,
+    "id": "R044"
+  },
+  {
+    "path": "misc/projects/Issue11670/compile.hxml",
+    "root": "misc/projects/Issue11670",
+    "main": "Main",
+    "reject": false,
+    "id": "R045"
+  },
+  {
+    "path": "misc/projects/Issue11676/compile.hxml",
+    "root": "misc/projects/Issue11676",
+    "main": "Main",
+    "reject": false,
+    "id": "R046"
+  },
+  {
+    "path": "misc/projects/Issue11682/compile.hxml",
+    "root": "misc/projects/Issue11682",
+    "main": "Main",
+    "reject": false,
+    "id": "R047"
+  },
+  {
+    "path": "misc/projects/Issue11684/compile-fail.hxml",
+    "root": "misc/projects/Issue11684",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 2,
+    "code": "INFERENCE",
+    "id": "R048"
+  },
+  {
+    "path": "misc/projects/Issue11725/compile-fail.hxml",
+    "root": "misc/projects/Issue11725",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 4,
+    "code": "INLINE",
+    "id": "R049"
+  },
+  {
+    "path": "misc/projects/Issue11813/compile-without.hxml",
+    "root": "misc/projects/Issue11813",
+    "main": "Main",
+    "reject": false,
+    "id": "R050"
+  },
+  {
+    "path": "misc/projects/Issue12098/compile-fail.hxml",
+    "root": "misc/projects/Issue12098",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 12,
+    "code": "CONSTRUCTOR",
+    "id": "R051"
+  },
+  {
+    "path": "misc/projects/Issue1310/compile1-fail.hxml",
+    "root": "misc/projects/Issue1310",
+    "main": "Main1",
+    "reject": true,
+    "file": "Main1.hx",
+    "line": 17,
+    "code": "TYPE_MISMATCH",
+    "id": "R052"
+  },
+  {
+    "path": "misc/projects/Issue2087/compile-fail.hxml",
+    "root": "misc/projects/Issue2087",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 3,
+    "code": "TYPE_NOT_FOUND",
+    "id": "R053"
+  },
+  {
+    "path": "misc/projects/Issue2148/compile1-fail.hxml",
+    "root": "misc/projects/Issue2148",
+    "main": "Main1",
+    "reject": true,
+    "file": "Main1.hx",
+    "line": 7,
+    "code": "NAME_UNKNOWN",
+    "id": "R054"
+  },
+  {
+    "path": "misc/projects/Issue3192/compile1-fail.hxml",
+    "root": "misc/projects/Issue3192",
+    "main": "Main1",
+    "reject": true,
+    "file": "Main1.hx",
+    "line": 3,
+    "code": "EXTRA_FIELD",
+    "id": "R055"
+  },
+  {
+    "path": "misc/projects/Issue3714/compile-fail.hxml",
+    "root": "misc/projects/Issue3714",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 7,
+    "code": "PRIVATE_ACCESS",
+    "id": "R056"
+  },
+  {
+    "path": "misc/projects/Issue3783/compile-fail.hxml",
+    "root": "misc/projects/Issue3783",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 3,
+    "code": "INVALID_ACCESS",
+    "id": "R057"
+  },
+  {
+    "path": "misc/projects/Issue3830/compile-fail.hxml",
+    "root": "misc/projects/Issue3830",
+    "main": "MainFail",
+    "reject": true,
+    "file": "MainFail.hx",
+    "line": 3,
+    "code": "ABSTRACT_TYPE",
+    "id": "R058"
+  },
+  {
+    "path": "misc/projects/Issue3975/compile-fail.hxml",
+    "root": "misc/projects/Issue3975",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 4,
+    "code": "TYPE_MISMATCH",
+    "id": "R059"
+  },
+  {
+    "path": "misc/projects/Issue4114/compile1-fail.hxml",
+    "root": "misc/projects/Issue4114",
+    "main": "Main1",
+    "reject": true,
+    "file": "Main1.hx",
+    "line": 2,
+    "code": "MISSING_RETURN",
+    "id": "R060"
+  },
+  {
+    "path": "misc/projects/Issue4114/compile2-fail.hxml",
+    "root": "misc/projects/Issue4114",
+    "main": "Main2",
+    "reject": true,
+    "file": "Main2.hx",
+    "line": 3,
+    "code": "MISSING_RETURN",
+    "id": "R061"
+  },
+  {
+    "path": "misc/projects/Issue4247/compile-fail.hxml",
+    "root": "misc/projects/Issue4247",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 8,
+    "code": "PATTERN",
+    "id": "R062"
+  },
+  {
+    "path": "misc/projects/Issue4250/compile-fail.hxml",
+    "root": "misc/projects/Issue4250",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 11,
+    "code": "TYPE_MISMATCH",
+    "id": "R063"
+  },
+  {
+    "path": "misc/projects/Issue4378/compile-fail.hxml",
+    "root": "misc/projects/Issue4378",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 5,
+    "code": "TYPE_MISMATCH",
+    "id": "R064"
+  },
+  {
+    "path": "misc/projects/Issue4448/compile1-fail.hxml",
+    "root": "misc/projects/Issue4448",
+    "main": "Main1",
+    "reject": true,
+    "file": "Main1.hx",
+    "line": 11,
+    "code": "INVALID_ACCESS",
+    "id": "R065"
+  },
+  {
+    "path": "misc/projects/Issue4466/compile-fail.hxml",
+    "root": "misc/projects/Issue4466",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 4,
+    "code": "UNINITIALIZED",
+    "id": "R066"
+  },
+  {
+    "path": "misc/projects/Issue4580/compile-fail.hxml",
+    "root": "misc/projects/Issue4580",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 1,
+    "code": "RECURSIVE_TYPE",
+    "id": "R067"
+  },
+  {
+    "path": "misc/projects/Issue4671/compile1-fail.hxml",
+    "root": "misc/projects/Issue4671",
+    "main": "Main1",
+    "reject": true,
+    "file": "Main1.hx",
+    "line": 1,
+    "code": "RECURSIVE_TYPE",
+    "id": "R068"
+  },
+  {
+    "path": "misc/projects/Issue4671/compile2-fail.hxml",
+    "root": "misc/projects/Issue4671",
+    "main": "Main2",
+    "reject": true,
+    "file": "Main2.hx",
+    "line": 1,
+    "code": "RECURSIVE_TYPE",
+    "id": "R069"
+  },
+  {
+    "path": "misc/projects/Issue4689/compile-fail.hxml",
+    "root": "misc/projects/Issue4689",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 10,
+    "code": "MATCH_INCOMPLETE",
+    "id": "R070"
+  },
+  {
+    "path": "misc/projects/Issue4712/compile.hxml",
+    "root": "misc/projects/Issue4712",
+    "main": "Main",
+    "reject": false,
+    "id": "R071"
+  },
+  {
+    "path": "misc/projects/Issue4754/compile1-fail.hxml",
+    "root": "misc/projects/Issue4754",
+    "main": "Main1",
+    "reject": true,
+    "file": "Main1.hx",
+    "line": 3,
+    "code": "INVALID_VALUE",
+    "id": "R072"
+  },
+  {
+    "path": "misc/projects/Issue4761/compile1-fail.hxml",
+    "root": "misc/projects/Issue4761",
+    "main": "Main1",
+    "reject": true,
+    "file": "Main1.hx",
+    "line": 2,
+    "code": "RECURSIVE_TYPE",
+    "id": "R073"
+  },
+  {
+    "path": "misc/projects/Issue4764/compile1-fail.hxml",
+    "root": "misc/projects/Issue4764",
+    "main": "Main1",
+    "reject": true,
+    "file": "Main1.hx",
+    "line": 4,
+    "code": "CONSTRUCTOR",
+    "id": "R074"
+  },
+  {
+    "path": "misc/projects/Issue4766/compile1-fail.hxml",
+    "root": "misc/projects/Issue4766",
+    "main": "Main1",
+    "reject": true,
+    "file": "Main1.hx",
+    "line": 8,
+    "code": "ABSTRACT_TYPE",
+    "id": "R075"
+  },
+  {
+    "path": "misc/projects/Issue4775/compile1-fail.hxml",
+    "root": "misc/projects/Issue4775",
+    "main": "Main1",
+    "reject": true,
+    "file": "Main1.hx",
+    "line": 7,
+    "code": "CONSTRAINT",
+    "id": "R076"
+  },
+  {
+    "path": "misc/projects/Issue4816/compile1-fail.hxml",
+    "root": "misc/projects/Issue4816",
+    "main": "Main1",
+    "reject": true,
+    "file": "Main1.hx",
+    "line": 4,
+    "code": "FIELD_NOT_FOUND",
+    "id": "R077"
+  },
+  {
+    "path": "misc/projects/Issue4825/compile.hxml",
+    "root": "misc/projects/Issue4825",
+    "main": "Main",
+    "reject": false,
+    "id": "R078"
+  },
+  {
+    "path": "misc/projects/Issue4891/compile-fail.hxml",
+    "root": "misc/projects/Issue4891",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 6,
+    "code": "TYPE_MISMATCH",
+    "id": "R079"
+  },
+  {
+    "path": "misc/projects/Issue4904/compile-fail.hxml",
+    "root": "misc/projects/Issue4904",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 3,
+    "code": "PRIVATE_ACCESS",
+    "id": "R080"
+  },
+  {
+    "path": "misc/projects/Issue4907/compile-fail.hxml",
+    "root": "misc/projects/Issue4907",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 7,
+    "code": "NAME_UNKNOWN",
+    "id": "R081"
+  },
+  {
+    "path": "misc/projects/Issue4954/compile-fail.hxml",
+    "root": "misc/projects/Issue4954",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 6,
+    "code": "INVALID_DECLARATION",
+    "id": "R082"
+  },
+  {
+    "path": "misc/projects/Issue4957/compile-fail.hxml",
+    "root": "misc/projects/Issue4957",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 10,
+    "code": "MATCH_INCOMPLETE",
+    "id": "R083"
+  },
+  {
+    "path": "misc/projects/Issue4982/compile-fail.hxml",
+    "root": "misc/projects/Issue4982",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 3,
+    "code": "INVALID_VALUE",
+    "id": "R084"
+  },
+  {
+    "path": "misc/projects/Issue5005/compile.hxml",
+    "root": "misc/projects/Issue5005",
+    "main": "Main",
+    "reject": false,
+    "id": "R085"
+  },
+  {
+    "path": "misc/projects/Issue5010/compile-fail.hxml",
+    "root": "misc/projects/Issue5010",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 9,
+    "code": "MISSING_RETURN",
+    "id": "R086"
+  },
+  {
+    "path": "misc/projects/Issue5039/compile-fail.hxml",
+    "root": "misc/projects/Issue5039",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 3,
+    "code": "METADATA",
+    "id": "R087"
+  },
+  {
+    "path": "misc/projects/Issue5039/compile2-fail.hxml",
+    "root": "misc/projects/Issue5039",
+    "main": "Main2",
+    "reject": true,
+    "file": "Main2.hx",
+    "line": 4,
+    "code": "METADATA",
+    "id": "R088"
+  },
+  {
+    "path": "misc/projects/Issue5145/compile.hxml",
+    "root": "misc/projects/Issue5145",
+    "main": "Main",
+    "reject": false,
+    "id": "R089"
+  },
+  {
+    "path": "misc/projects/Issue5205/compile-fail.hxml",
+    "root": "misc/projects/Issue5205",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 5,
+    "code": "ABSTRACT_TYPE",
+    "id": "R090"
+  },
+  {
+    "path": "misc/projects/Issue5206/compile-fail.hxml",
+    "root": "misc/projects/Issue5206",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 14,
+    "code": "TYPE_MISMATCH",
+    "id": "R091"
+  },
+  {
+    "path": "misc/projects/Issue5268/compile-fail.hxml",
+    "root": "misc/projects/Issue5268",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 5,
+    "code": "TYPE_MISMATCH",
+    "id": "R092"
+  },
+  {
+    "path": "misc/projects/Issue5321/compile.hxml",
+    "root": "misc/projects/Issue5321",
+    "main": "Main",
+    "reject": false,
+    "id": "R093"
+  },
+  {
+    "path": "misc/projects/Issue5375/compile-fail.hxml",
+    "root": "misc/projects/Issue5375",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 12,
+    "code": "TYPE_MISMATCH",
+    "id": "R094"
+  },
+  {
+    "path": "misc/projects/Issue5854/compile-fail.hxml",
+    "root": "misc/projects/Issue5854",
+    "main": "UnnamedLocal",
+    "reject": true,
+    "file": "UnnamedLocal.hx",
+    "line": 3,
+    "code": "INVALID_DECLARATION",
+    "id": "R095"
+  },
+  {
+    "path": "misc/projects/Issue5871/parent-constructor-fail.hxml",
+    "root": "misc/projects/Issue5871",
+    "main": "Main2",
+    "reject": true,
+    "file": "Main2.hx",
+    "line": 13,
+    "code": "PRIVATE_ACCESS",
+    "id": "R096"
+  },
+  {
+    "path": "misc/projects/Issue5871/parent-no-constructor-fail.hxml",
+    "root": "misc/projects/Issue5871",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 12,
+    "code": "PRIVATE_ACCESS",
+    "id": "R097"
+  },
+  {
+    "path": "misc/projects/Issue5880/compile-fail.hxml",
+    "root": "misc/projects/Issue5880",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 13,
+    "code": "TYPE_MISMATCH",
+    "id": "R098"
+  },
+  {
+    "path": "misc/projects/Issue5880/compile.hxml",
+    "root": "misc/projects/Issue5880",
+    "main": "MainSuccess",
+    "reject": false,
+    "id": "R099"
+  },
+  {
+    "path": "misc/projects/Issue5880/compile2-fail.hxml",
+    "root": "misc/projects/Issue5880",
+    "main": "Main2",
+    "reject": true,
+    "file": "Main2.hx",
+    "line": 13,
+    "code": "TYPE_MISMATCH",
+    "id": "R100"
+  },
+  {
+    "path": "misc/projects/Issue5880/compile3-fail.hxml",
+    "root": "misc/projects/Issue5880",
+    "main": "Main3",
+    "reject": true,
+    "file": "Main3.hx",
+    "line": 13,
+    "code": "TYPE_MISMATCH",
+    "id": "R101"
+  },
+  {
+    "path": "misc/projects/Issue5880/compile4-fail.hxml",
+    "root": "misc/projects/Issue5880",
+    "main": "Main4",
+    "reject": true,
+    "file": "Main4.hx",
+    "line": 13,
+    "code": "INFERENCE",
+    "id": "R102"
+  },
+  {
+    "path": "misc/projects/Issue5880/compile5-fail.hxml",
+    "root": "misc/projects/Issue5880",
+    "main": "Main5",
+    "reject": true,
+    "file": "Main5.hx",
+    "line": 4,
+    "code": "TYPE_MISMATCH",
+    "id": "R103"
+  },
+  {
+    "path": "misc/projects/Issue5924/compile-fail.hxml",
+    "root": "misc/projects/Issue5924",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 5,
+    "code": "FIELD_NOT_FOUND",
+    "id": "R104"
+  },
+  {
+    "path": "misc/projects/Issue5940/compile-fail.hxml",
+    "root": "misc/projects/Issue5940",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 3,
+    "code": "INVALID_ACCESS",
+    "id": "R105"
+  },
+  {
+    "path": "misc/projects/Issue5946/compile-fail.hxml",
+    "root": "misc/projects/Issue5946",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 4,
+    "code": "TYPE_MISMATCH",
+    "id": "R106"
+  },
+  {
+    "path": "misc/projects/Issue5949/compile-fail.hxml",
+    "root": "misc/projects/Issue5949",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 11,
+    "code": "INVALID_DECLARATION",
+    "id": "R107"
+  },
+  {
+    "path": "misc/projects/Issue5952/compile1-fail.hxml",
+    "root": "misc/projects/Issue5952",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 11,
+    "code": "FIELD_NOT_FOUND",
+    "id": "R108"
+  },
+  {
+    "path": "misc/projects/Issue6006/compile.hxml",
+    "root": "misc/projects/Issue6006",
+    "main": "Main",
+    "reject": false,
+    "id": "R109"
+  },
+  {
+    "path": "misc/projects/Issue6201/compile2-fail.hxml",
+    "root": "misc/projects/Issue6201",
+    "main": "Main2",
+    "reject": true,
+    "file": "Main2.hx",
+    "line": 3,
+    "code": "INVALID_VALUE",
+    "id": "R110"
+  },
+  {
+    "path": "misc/projects/Issue6340/compile-fail.hxml",
+    "root": "misc/projects/Issue6340",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 11,
+    "code": "ABSTRACT_TYPE",
+    "id": "R111"
+  },
+  {
+    "path": "misc/projects/Issue6427/compile.hxml",
+    "root": "misc/projects/Issue6427",
+    "main": "Main",
+    "reject": false,
+    "id": "R112"
+  },
+  {
+    "path": "misc/projects/Issue6445/compile-fail.hxml",
+    "root": "misc/projects/Issue6445",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 7,
+    "code": "OPERATOR_TYPE",
+    "id": "R113"
+  },
+  {
+    "path": "misc/projects/Issue6542/compile-fail.hxml",
+    "root": "misc/projects/Issue6542",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 6,
+    "code": "NAME_UNKNOWN",
+    "id": "R114"
+  },
+  {
+    "path": "misc/projects/Issue6550/compile-fail.hxml",
+    "root": "misc/projects/Issue6550",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 4,
+    "code": "NAME_UNKNOWN",
+    "id": "R115"
+  },
+  {
+    "path": "misc/projects/Issue6699/compile-fail.hxml",
+    "root": "misc/projects/Issue6699",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 7,
+    "code": "OVERRIDE",
+    "id": "R116"
+  },
+  {
+    "path": "misc/projects/Issue6707/compile-fail.hxml",
+    "root": "misc/projects/Issue6707",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 2,
+    "code": "PARSE_UNEXPECTED",
+    "id": "R117"
+  },
+  {
+    "path": "misc/projects/Issue6714/compile-fail.hxml",
+    "root": "misc/projects/Issue6714",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 10,
+    "code": "TYPE_MISMATCH",
+    "id": "R118"
+  },
+  {
+    "path": "misc/projects/Issue6757/compile-fail.hxml",
+    "root": "misc/projects/Issue6757",
+    "main": "Test",
+    "reject": true,
+    "file": "Test.hx",
+    "line": 5,
+    "code": "TYPE_MISMATCH",
+    "id": "R119"
+  },
+  {
+    "path": "misc/projects/Issue6765/compile-fail.hxml",
+    "root": "misc/projects/Issue6765",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 8,
+    "code": "NAME_UNKNOWN",
+    "id": "R120"
+  },
+  {
+    "path": "misc/projects/Issue6810/compile.hxml",
+    "root": "misc/projects/Issue6810",
+    "main": "Main",
+    "reject": false,
+    "id": "R121"
+  },
+  {
+    "path": "misc/projects/Issue6826/compile-fail.hxml",
+    "root": "misc/projects/Issue6826",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 5,
+    "code": "PARSE_EXPR",
+    "id": "R122"
+  },
+  {
+    "path": "misc/projects/Issue6878/compile-fail.hxml",
+    "root": "misc/projects/Issue6878",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 11,
+    "code": "CONSTRAINT",
+    "id": "R123"
+  },
+  {
+    "path": "misc/projects/Issue6878/compile1-fail.hxml",
+    "root": "misc/projects/Issue6878",
+    "main": "Main1",
+    "reject": true,
+    "file": "Main1.hx",
+    "line": 4,
+    "code": "CONSTRAINT",
+    "id": "R124"
+  },
+  {
+    "path": "misc/projects/Issue6903/compile-fail.hxml",
+    "root": "misc/projects/Issue6903",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 6,
+    "code": "OPERATOR_TYPE",
+    "id": "R125"
+  },
+  {
+    "path": "misc/projects/Issue6922/compile.hxml",
+    "root": "misc/projects/Issue6922",
+    "main": "Test",
+    "reject": false,
+    "id": "R126"
+  },
+  {
+    "path": "misc/projects/Issue6950/compile-fail.hxml",
+    "root": "misc/projects/Issue6950",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 8,
+    "code": "TYPE_MISMATCH",
+    "id": "R127"
+  },
+  {
+    "path": "misc/projects/Issue6965/compile-fail.hxml",
+    "root": "misc/projects/Issue6965",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 5,
+    "code": "PATTERN",
+    "id": "R128"
+  },
+  {
+    "path": "misc/projects/Issue7039/compile-fail.hxml",
+    "root": "misc/projects/Issue7039",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 4,
+    "code": "TYPE_MISMATCH",
+    "id": "R129"
+  },
+  {
+    "path": "misc/projects/Issue7076/compile-fail.hxml",
+    "root": "misc/projects/Issue7076",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 3,
+    "code": "PRIVATE_ACCESS",
+    "id": "R130"
+  },
+  {
+    "path": "misc/projects/Issue7227/compile-fail.hxml",
+    "root": "misc/projects/Issue7227",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 4,
+    "code": "TYPE_MISMATCH",
+    "id": "R131"
+  },
+  {
+    "path": "misc/projects/Issue7333/compile-fail.hxml",
+    "root": "misc/projects/Issue7333",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 10,
+    "code": "MATCH_INCOMPLETE",
+    "id": "R132"
+  },
+  {
+    "path": "misc/projects/Issue7363/compile-fail.hxml",
+    "root": "misc/projects/Issue7363",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 4,
+    "code": "NOT_ITERABLE",
+    "id": "R133"
+  },
+  {
+    "path": "misc/projects/Issue7526/compile-fail.hxml",
+    "root": "misc/projects/Issue7526",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 16,
+    "code": "TYPE_MISMATCH",
+    "id": "R134"
+  },
+  {
+    "path": "misc/projects/Issue7559/compile-fail.hxml",
+    "root": "misc/projects/Issue7559",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 3,
+    "code": "MISSING_FIELD",
+    "id": "R135"
+  },
+  {
+    "path": "misc/projects/Issue7614/compile-fail.hxml",
+    "root": "misc/projects/Issue7614",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 13,
+    "code": "RECURSIVE_TYPE",
+    "id": "R136"
+  },
+  {
+    "path": "misc/projects/Issue7638/compile-fail.hxml",
+    "root": "misc/projects/Issue7638",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 13,
+    "code": "INVALID_ACCESS",
+    "id": "R137"
+  },
+  {
+    "path": "misc/projects/Issue7669/compile-fail.hxml",
+    "root": "misc/projects/Issue7669",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 4,
+    "code": "NAME_UNKNOWN",
+    "id": "R138"
+  },
+  {
+    "path": "misc/projects/Issue7734/compile-fail.hxml",
+    "root": "misc/projects/Issue7734",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 4,
+    "code": "READ_ONLY",
+    "id": "R139"
+  },
+  {
+    "path": "misc/projects/Issue7747/compile-fail.hxml",
+    "root": "misc/projects/Issue7747",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 9,
+    "code": "TYPE_MISMATCH",
+    "id": "R140"
+  },
+  {
+    "path": "misc/projects/Issue7752/compile-fail.hxml",
+    "root": "misc/projects/Issue7752",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 2,
+    "code": "TYPE_MISMATCH",
+    "id": "R141"
+  },
+  {
+    "path": "misc/projects/Issue7824/compile-fail.hxml",
+    "root": "misc/projects/Issue7824",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 14,
+    "code": "INLINE",
+    "id": "R142"
+  },
+  {
+    "path": "misc/projects/Issue7920/compile-fail.hxml",
+    "root": "misc/projects/Issue7920",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 4,
+    "code": "READ_ONLY",
+    "id": "R143"
+  },
+  {
+    "path": "misc/projects/Issue7921/compile-fail.hxml",
+    "root": "misc/projects/Issue7921",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 9,
+    "code": "PATTERN",
+    "id": "R144"
+  },
+  {
+    "path": "misc/projects/Issue7935/compile-fail.hxml",
+    "root": "misc/projects/Issue7935",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 3,
+    "code": "PARSE_EXPR",
+    "id": "R145"
+  },
+  {
+    "path": "misc/projects/Issue7935/compile2-fail.hxml",
+    "root": "misc/projects/Issue7935",
+    "main": "Main2",
+    "reject": true,
+    "file": "Main2.hx",
+    "line": 4,
+    "code": "PARSE_UNEXPECTED",
+    "id": "R146"
+  },
+  {
+    "path": "misc/projects/Issue7935/compile3-fail.hxml",
+    "root": "misc/projects/Issue7935",
+    "main": "Main3",
+    "reject": true,
+    "file": "Main3.hx",
+    "line": 4,
+    "code": "PARSE_UNEXPECTED",
+    "id": "R147"
+  },
+  {
+    "path": "misc/projects/Issue7968/compile-fail.hxml",
+    "root": "misc/projects/Issue7968",
+    "main": "Main",
+    "reject": true,
+    "file": "Foo.hx",
+    "line": 2,
+    "code": "DUPLICATE_NAME",
+    "id": "R148"
+  },
+  {
+    "path": "misc/projects/Issue7997/compile-fail.hxml",
+    "root": "misc/projects/Issue7997",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 4,
+    "code": "RECURSIVE_TYPE",
+    "id": "R149"
+  },
+  {
+    "path": "misc/projects/Issue8019/compile2-fail.hxml",
+    "root": "misc/projects/Issue8019",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 6,
+    "code": "TYPE_NOT_FOUND",
+    "id": "R150"
+  },
+  {
+    "path": "misc/projects/Issue8088/compile-fail.hxml",
+    "root": "misc/projects/Issue8088",
+    "main": "Fail",
+    "reject": true,
+    "file": "Fail.hx",
+    "line": 5,
+    "code": "TYPE_MISMATCH",
+    "id": "R151"
+  },
+  {
+    "path": "misc/projects/Issue8088/compile.hxml",
+    "root": "misc/projects/Issue8088",
+    "main": "Success",
+    "reject": false,
+    "id": "R152"
+  },
+  {
+    "path": "misc/projects/Issue8119/compile-fail.hxml",
+    "root": "misc/projects/Issue8119",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 3,
+    "code": "LEX_ESCAPE",
+    "id": "R153"
+  },
+  {
+    "path": "misc/projects/Issue8119/compile2-fail.hxml",
+    "root": "misc/projects/Issue8119",
+    "main": "Main2",
+    "reject": true,
+    "file": "Main2.hx",
+    "line": 3,
+    "code": "LEX_ESCAPE",
+    "id": "R154"
+  },
+  {
+    "path": "misc/projects/Issue8159/compile.hxml",
+    "root": "misc/projects/Issue8159",
+    "main": "Main",
+    "reject": false,
+    "id": "R155"
+  },
+  {
+    "path": "misc/projects/Issue8173/compile-fail.hxml",
+    "root": "misc/projects/Issue8173",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 2,
+    "code": "INVALID_MODIFIER",
+    "id": "R156"
+  },
+  {
+    "path": "misc/projects/Issue8202/compile.hxml",
+    "root": "misc/projects/Issue8202",
+    "main": "Main",
+    "reject": false,
+    "id": "R157"
+  },
+  {
+    "path": "misc/projects/Issue8205/compile-fail.hxml",
+    "root": "misc/projects/Issue8205",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 4,
+    "code": "LEX_ESCAPE",
+    "id": "R158"
+  },
+  {
+    "path": "misc/projects/Issue8258/compile-fail.hxml",
+    "root": "misc/projects/Issue8258",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 4,
+    "code": "DUPLICATE_FIELD",
+    "id": "R159"
+  },
+  {
+    "path": "misc/projects/Issue8277/compile1-fail.hxml",
+    "root": "misc/projects/Issue8277",
+    "main": "Main1",
+    "reject": true,
+    "file": "Main1.hx",
+    "line": 8,
+    "code": "MATCH_INCOMPLETE",
+    "id": "R160"
+  },
+  {
+    "path": "misc/projects/Issue8277/compile2-fail.hxml",
+    "root": "misc/projects/Issue8277",
+    "main": "Main2",
+    "reject": true,
+    "file": "Main2.hx",
+    "line": 12,
+    "code": "MATCH_INCOMPLETE",
+    "id": "R161"
+  },
+  {
+    "path": "misc/projects/Issue8283/compile-fail.hxml",
+    "root": "misc/projects/Issue8283",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 9,
+    "code": "INFERENCE",
+    "id": "R162"
+  },
+  {
+    "path": "misc/projects/Issue8354/compile.hxml",
+    "root": "misc/projects/Issue8354",
+    "main": "Success",
+    "reject": false,
+    "id": "R163"
+  },
+  {
+    "path": "misc/projects/Issue8354/compile1-fail.hxml",
+    "root": "misc/projects/Issue8354",
+    "main": "FailTo",
+    "reject": true,
+    "file": "FailTo.hx",
+    "line": 10,
+    "code": "ABSTRACT_TYPE",
+    "id": "R164"
+  },
+  {
+    "path": "misc/projects/Issue8354/compile2-fail.hxml",
+    "root": "misc/projects/Issue8354",
+    "main": "FailFrom",
+    "reject": true,
+    "file": "FailFrom.hx",
+    "line": 10,
+    "code": "ABSTRACT_TYPE",
+    "id": "R165"
+  },
+  {
+    "path": "misc/projects/Issue8393/compile-fail.hxml",
+    "root": "misc/projects/Issue8393",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 7,
+    "code": "GENERIC",
+    "id": "R166"
+  },
+  {
+    "path": "misc/projects/Issue8404/compile.hxml",
+    "root": "misc/projects/Issue8404",
+    "main": "Main",
+    "reject": false,
+    "id": "R167"
+  },
+  {
+    "path": "misc/projects/Issue8488/compile-fail.hxml",
+    "root": "misc/projects/Issue8488",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 5,
+    "code": "TYPE_MISMATCH",
+    "id": "R168"
+  },
+  {
+    "path": "misc/projects/Issue8517/compile-fail.hxml",
+    "root": "misc/projects/Issue8517",
+    "main": "Fail",
+    "reject": true,
+    "file": "Macro.hx",
+    "line": 3,
+    "code": "ASSIGN_TARGET",
+    "id": "R169"
+  },
+  {
+    "path": "misc/projects/Issue8517/compile.hxml",
+    "root": "misc/projects/Issue8517",
+    "main": "Main",
+    "reject": false,
+    "id": "R170"
+  },
+  {
+    "path": "misc/projects/Issue8527/compile-fail.hxml",
+    "root": "misc/projects/Issue8527",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 3,
+    "code": "PARSE_UNEXPECTED",
+    "id": "R171"
+  },
+  {
+    "path": "misc/projects/Issue8550/compile-fail.hxml",
+    "root": "misc/projects/Issue8550",
+    "main": "Fail",
+    "reject": true,
+    "file": "Fail.hx",
+    "line": 3,
+    "code": "ABSTRACT_TYPE",
+    "id": "R172"
+  },
+  {
+    "path": "misc/projects/Issue8550/compile.hxml",
+    "root": "misc/projects/Issue8550",
+    "main": "Success",
+    "reject": false,
+    "id": "R173"
+  },
+  {
+    "path": "misc/projects/Issue8551/compile-fail.hxml",
+    "root": "misc/projects/Issue8551",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 6,
+    "code": "INVALID_MODIFIER",
+    "id": "R174"
+  },
+  {
+    "path": "misc/projects/Issue8565/compile-fail.hxml",
+    "root": "misc/projects/Issue8565",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 4,
+    "code": "MACRO_CONTEXT",
+    "id": "R175"
+  },
+  {
+    "path": "misc/projects/Issue8579/compile-fail.hxml",
+    "root": "misc/projects/Issue8579",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 8,
+    "code": "TYPE_MISMATCH",
+    "id": "R176"
+  },
+  {
+    "path": "misc/projects/Issue8608/compile-fail.hxml",
+    "root": "misc/projects/Issue8608",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 5,
+    "code": "RECURSIVE_TYPE",
+    "id": "R177"
+  },
+  {
+    "path": "misc/projects/Issue8618/compile-fail.hxml",
+    "root": "misc/projects/Issue8618",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 4,
+    "code": "INVALID_VALUE",
+    "id": "R178"
+  },
+  {
+    "path": "misc/projects/Issue8618/compile2-fail.hxml",
+    "root": "misc/projects/Issue8618",
+    "main": "Main2",
+    "reject": true,
+    "file": "Main2.hx",
+    "line": 3,
+    "code": "INVALID_VALUE",
+    "id": "R179"
+  },
+  {
+    "path": "misc/projects/Issue8618/compile3-fail.hxml",
+    "root": "misc/projects/Issue8618",
+    "main": "Main3",
+    "reject": true,
+    "file": "Main3.hx",
+    "line": 3,
+    "code": "INVALID_VALUE",
+    "id": "R180"
+  },
+  {
+    "path": "misc/projects/Issue8618/compile4-fail.hxml",
+    "root": "misc/projects/Issue8618",
+    "main": "Main4",
+    "reject": true,
+    "file": "Main4.hx",
+    "line": 3,
+    "code": "INVALID_VALUE",
+    "id": "R181"
+  },
+  {
+    "path": "misc/projects/Issue8634/compile-fail.hxml",
+    "root": "misc/projects/Issue8634",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 4,
+    "code": "TYPE_MISMATCH",
+    "id": "R182"
+  },
+  {
+    "path": "misc/projects/Issue8677/compile-fail.hxml",
+    "root": "misc/projects/Issue8677",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 3,
+    "code": "BAD_DIRECTIVE",
+    "id": "R183"
+  },
+  {
+    "path": "misc/projects/Issue8697/compile-fail.hxml",
+    "root": "misc/projects/Issue8697",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 1,
+    "code": "INVALID_DECLARATION",
+    "id": "R184"
+  },
+  {
+    "path": "misc/projects/Issue8697/compile2-fail.hxml",
+    "root": "misc/projects/Issue8697",
+    "main": "Main2",
+    "reject": true,
+    "file": "Main2.hx",
+    "line": 2,
+    "code": "INVALID_DECLARATION",
+    "id": "R185"
+  },
+  {
+    "path": "misc/projects/Issue8704/compile-fail.hxml",
+    "root": "misc/projects/Issue8704",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 3,
+    "code": "TYPE_MISMATCH",
+    "id": "R186"
+  },
+  {
+    "path": "misc/projects/Issue8750/compile-fail.hxml",
+    "root": "misc/projects/Issue8750",
+    "main": "Main2",
+    "reject": true,
+    "file": "Main2.hx",
+    "line": 10,
+    "code": "PARSE_IDENTIFIER",
+    "id": "R187"
+  },
+  {
+    "path": "misc/projects/Issue8750/compile.hxml",
+    "root": "misc/projects/Issue8750",
+    "main": "Main",
+    "reject": false,
+    "id": "R188"
+  },
+  {
+    "path": "misc/projects/Issue8752/compile-fail.hxml",
+    "root": "misc/projects/Issue8752",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 9,
+    "code": "PARSE_IDENTIFIER",
+    "id": "R189"
+  },
+  {
+    "path": "misc/projects/Issue8765/compile-fail.hxml",
+    "root": "misc/projects/Issue8765",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 6,
+    "code": "TYPE_MISMATCH",
+    "id": "R190"
+  },
+  {
+    "path": "misc/projects/Issue8787/compile1-fail.hxml",
+    "root": "misc/projects/Issue8787",
+    "main": "Main1",
+    "reject": true,
+    "file": "Main1.hx",
+    "line": 7,
+    "code": "CONSTRAINT",
+    "id": "R191"
+  },
+  {
+    "path": "misc/projects/Issue8787/compile2-fail.hxml",
+    "root": "misc/projects/Issue8787",
+    "main": "Main2",
+    "reject": true,
+    "file": "Main2.hx",
+    "line": 7,
+    "code": "CONSTRAINT",
+    "id": "R192"
+  },
+  {
+    "path": "misc/projects/Issue8790/compile-fail.hxml",
+    "root": "misc/projects/Issue8790",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 3,
+    "code": "TYPE_MISMATCH",
+    "id": "R193"
+  },
+  {
+    "path": "misc/projects/Issue8819/compile-fail.hxml",
+    "root": "misc/projects/Issue8819",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 3,
+    "code": "TYPE_MISMATCH",
+    "id": "R194"
+  },
+  {
+    "path": "misc/projects/Issue8840/compile-fail.hxml",
+    "root": "misc/projects/Issue8840",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 6,
+    "code": "ABSTRACT_TYPE",
+    "id": "R195"
+  },
+  {
+    "path": "misc/projects/Issue9010/ChildFields-fail.hxml",
+    "root": "misc/projects/Issue9010",
+    "main": "ChildFields",
+    "reject": true,
+    "file": "ChildFields.hx",
+    "line": 4,
+    "code": "OVERRIDE",
+    "id": "R196"
+  },
+  {
+    "path": "misc/projects/Issue9010/InterfaceFields-fail.hxml",
+    "root": "misc/projects/Issue9010",
+    "main": "InterfaceFields",
+    "reject": true,
+    "file": "InterfaceFields.hx",
+    "line": 1,
+    "code": "MISSING_FIELD",
+    "id": "R197"
+  },
+  {
+    "path": "misc/projects/Issue9010/InvalidOverride-fail.hxml",
+    "root": "misc/projects/Issue9010",
+    "main": "InvalidOverride",
+    "reject": true,
+    "file": "InvalidOverride.hx",
+    "line": 4,
+    "code": "INVALID_MODIFIER",
+    "id": "R198"
+  },
+  {
+    "path": "misc/projects/Issue9010/NativeMeta-fail.hxml",
+    "root": "misc/projects/Issue9010",
+    "main": "NativeMeta",
+    "reject": true,
+    "file": "NativeMeta.hx",
+    "line": 4,
+    "code": "INVALID_DECLARATION",
+    "id": "R199"
+  },
+  {
+    "path": "misc/projects/Issue9014/compile-fail.hxml",
+    "root": "misc/projects/Issue9014",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 3,
+    "code": "INVALID_MODIFIER",
+    "id": "R200"
+  },
+  {
+    "path": "misc/projects/Issue9015/compile-fail.hxml",
+    "root": "misc/projects/Issue9015",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 3,
+    "code": "INLINE",
+    "id": "R201"
+  },
+  {
+    "path": "misc/projects/Issue9017/compile-fail.hxml",
+    "root": "misc/projects/Issue9017",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 8,
+    "code": "METADATA",
+    "id": "R202"
+  },
+  {
+    "path": "misc/projects/Issue9067/compile-fail.hxml",
+    "root": "misc/projects/Issue9067",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 18,
+    "code": "ABSTRACT_TYPE",
+    "id": "R203"
+  },
+  {
+    "path": "misc/projects/Issue9163/compile-fail.hxml",
+    "root": "misc/projects/Issue9163",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 8,
+    "code": "PATTERN",
+    "id": "R204"
+  },
+  {
+    "path": "misc/projects/Issue9245/compile-fail.hxml",
+    "root": "misc/projects/Issue9245",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 4,
+    "code": "NOT_ITERABLE",
+    "id": "R205"
+  },
+  {
+    "path": "misc/projects/Issue9294/compile-fail.hxml",
+    "root": "misc/projects/Issue9294",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 5,
+    "code": "PARSE_IDENTIFIER",
+    "id": "R206"
+  },
+  {
+    "path": "misc/projects/Issue9295/compile-fail.hxml",
+    "root": "misc/projects/Issue9295",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 9,
+    "code": "ABSTRACT_TYPE",
+    "id": "R207"
+  },
+  {
+    "path": "misc/projects/Issue9347/compile-fail.hxml",
+    "root": "misc/projects/Issue9347",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 5,
+    "code": "NOT_INDEXABLE",
+    "id": "R208"
+  },
+  {
+    "path": "misc/projects/Issue9368/compile-fail.hxml",
+    "root": "misc/projects/Issue9368",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 3,
+    "code": "DUPLICATE_FIELD",
+    "id": "R209"
+  },
+  {
+    "path": "misc/projects/Issue9378/compile-fail.hxml",
+    "root": "misc/projects/Issue9378",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 10,
+    "code": "READ_ONLY",
+    "id": "R210"
+  },
+  {
+    "path": "misc/projects/Issue9389/compile-fail.hxml",
+    "root": "misc/projects/Issue9389",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 3,
+    "code": "MACRO_CONTEXT",
+    "id": "R211"
+  },
+  {
+    "path": "misc/projects/Issue9391/compile-fail.hxml",
+    "root": "misc/projects/Issue9391",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 9,
+    "code": "MACRO_CONTEXT",
+    "id": "R212"
+  },
+  {
+    "path": "misc/projects/Issue9417/compile-fail.hxml",
+    "root": "misc/projects/Issue9417",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 12,
+    "code": "FIELD_NOT_FOUND",
+    "id": "R213"
+  },
+  {
+    "path": "misc/projects/Issue9619/abstract-dynamic/compile-fail.hxml",
+    "root": "misc/projects/Issue9619/abstract-dynamic",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 2,
+    "code": "INVALID_MODIFIER",
+    "id": "R214"
+  },
+  {
+    "path": "misc/projects/Issue9619/abstract-expression-inline/compile-fail.hxml",
+    "root": "misc/projects/Issue9619/abstract-expression-inline",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 8,
+    "code": "INLINE",
+    "id": "R215"
+  },
+  {
+    "path": "misc/projects/Issue9619/abstract-final/compile-fail.hxml",
+    "root": "misc/projects/Issue9619/abstract-final",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 2,
+    "code": "INVALID_MODIFIER",
+    "id": "R216"
+  },
+  {
+    "path": "misc/projects/Issue9619/abstract-final-class/compile-fail.hxml",
+    "root": "misc/projects/Issue9619/abstract-final-class",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 1,
+    "code": "INVALID_MODIFIER",
+    "id": "R217"
+  },
+  {
+    "path": "misc/projects/Issue9619/abstract-inline/compile-fail.hxml",
+    "root": "misc/projects/Issue9619/abstract-inline",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 2,
+    "code": "INVALID_MODIFIER",
+    "id": "R218"
+  },
+  {
+    "path": "misc/projects/Issue9619/abstract-interface/compile-fail.hxml",
+    "root": "misc/projects/Issue9619/abstract-interface",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 1,
+    "code": "INVALID_MODIFIER",
+    "id": "R219"
+  },
+  {
+    "path": "misc/projects/Issue9619/abstract-static/compile-fail.hxml",
+    "root": "misc/projects/Issue9619/abstract-static",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 2,
+    "code": "INVALID_MODIFIER",
+    "id": "R220"
+  },
+  {
+    "path": "misc/projects/Issue9619/abstract-with-expression/compile-fail.hxml",
+    "root": "misc/projects/Issue9619/abstract-with-expression",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 2,
+    "code": "INVALID_MODIFIER",
+    "id": "R221"
+  },
+  {
+    "path": "misc/projects/Issue9619/constructing-abstract/compile-fail.hxml",
+    "root": "misc/projects/Issue9619/constructing-abstract",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 10,
+    "code": "CONSTRUCTOR",
+    "id": "R222"
+  },
+  {
+    "path": "misc/projects/Issue9619/missing-abstract-on-class/compile-fail.hxml",
+    "root": "misc/projects/Issue9619/missing-abstract-on-class",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 1,
+    "code": "INVALID_MODIFIER",
+    "id": "R223"
+  },
+  {
+    "path": "misc/projects/Issue9619/missing-implementation/compile-fail.hxml",
+    "root": "misc/projects/Issue9619/missing-implementation",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 6,
+    "code": "MISSING_FIELD",
+    "id": "R224"
+  },
+  {
+    "path": "misc/projects/Issue9619/super-abstract/compile-fail.hxml",
+    "root": "misc/projects/Issue9619/super-abstract",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 11,
+    "code": "INVALID_ACCESS",
+    "id": "R225"
+  },
+  {
+    "path": "misc/projects/Issue9631/compile-fields-fail.hxml",
+    "root": "misc/projects/Issue9631",
+    "main": "Fields",
+    "reject": true,
+    "file": "Fields.hx",
+    "line": 5,
+    "code": "DUPLICATE_FIELD",
+    "id": "R226"
+  },
+  {
+    "path": "misc/projects/Issue9631/compile-types-fail.hxml",
+    "root": "misc/projects/Issue9631",
+    "main": "Types",
+    "reject": true,
+    "file": "Types.hx",
+    "line": 7,
+    "code": "DUPLICATE_NAME",
+    "id": "R227"
+  },
+  {
+    "path": "misc/projects/Issue9676/compile1-fail.hxml",
+    "root": "misc/projects/Issue9676",
+    "main": "MainField",
+    "reject": true,
+    "file": "MainField.hx",
+    "line": 2,
+    "code": "INVALID_MODIFIER",
+    "id": "R228"
+  },
+  {
+    "path": "misc/projects/Issue9676/compile2-fail.hxml",
+    "root": "misc/projects/Issue9676",
+    "main": "MainExpr",
+    "reject": true,
+    "file": "MainExpr.hx",
+    "line": 2,
+    "code": "INVALID_MODIFIER",
+    "id": "R229"
+  },
+  {
+    "path": "misc/projects/Issue9676/compile3-fail.hxml",
+    "root": "misc/projects/Issue9676",
+    "main": "MainMacro",
+    "reject": true,
+    "file": "MainMacro.hx",
+    "line": 2,
+    "code": "INVALID_MODIFIER",
+    "id": "R230"
+  },
+  {
+    "path": "misc/projects/Issue9769/compile.hxml",
+    "root": "misc/projects/Issue9769",
+    "main": "Main",
+    "reject": false,
+    "id": "R231"
+  },
+  {
+    "path": "misc/projects/Issue9811/compile.hxml",
+    "root": "misc/projects/Issue9811",
+    "main": "Main",
+    "reject": false,
+    "id": "R232"
+  },
+  {
+    "path": "misc/projects/Issue9971/compile-fail.hxml",
+    "root": "misc/projects/Issue9971",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 3,
+    "code": "MISSING_FIELD",
+    "id": "R233"
+  },
+  {
+    "path": "misc/projects/_semver/compile-fail.hxml",
+    "root": "misc/projects/_semver",
+    "main": "InvalidVersion",
+    "reject": true,
+    "file": "InvalidVersion.hx",
+    "line": 3,
+    "code": "BAD_DIRECTIVE",
+    "id": "R234"
+  },
+  {
+    "path": "misc/projects/_semver/compile.hxml",
+    "root": "misc/projects/_semver",
+    "main": "Main",
+    "reject": false,
+    "id": "R235"
+  },
+  {
+    "path": "misc/projects/default_type_params/compile-ctor-fail.hxml",
+    "root": "misc/projects/default_type_params",
+    "main": "Ctor",
+    "reject": true,
+    "file": "Ctor.hx",
+    "line": 2,
+    "code": "INVALID_DECLARATION",
+    "id": "R236"
+  },
+  {
+    "path": "misc/projects/default_type_params/compile-enum-ctor-fail.hxml",
+    "root": "misc/projects/default_type_params",
+    "main": "EnumCtor",
+    "reject": true,
+    "file": "EnumCtor.hx",
+    "line": 2,
+    "code": "INVALID_DECLARATION",
+    "id": "R237"
+  },
+  {
+    "path": "misc/projects/default_type_params/compile-method-fail.hxml",
+    "root": "misc/projects/default_type_params",
+    "main": "Method",
+    "reject": true,
+    "file": "Method.hx",
+    "line": 1,
+    "code": "INVALID_DECLARATION",
+    "id": "R238"
+  },
+  {
+    "path": "misc/projects/extern-overloads/ambiguous-static/compile-fail.hxml",
+    "root": "misc/projects/extern-overloads/ambiguous-static",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 2,
+    "code": "OVERLOAD",
+    "id": "R239"
+  },
+  {
+    "path": "misc/projects/extern-overloads/amgiuous-call-site/compile-fail.hxml",
+    "root": "misc/projects/extern-overloads/amgiuous-call-site",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 10,
+    "code": "OVERLOAD",
+    "id": "R240"
+  },
+  {
+    "path": "misc/projects/extern-overloads/not-not-extern/compile-fail.hxml",
+    "root": "misc/projects/extern-overloads/not-not-extern",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 2,
+    "code": "INVALID_MODIFIER",
+    "id": "R241"
+  },
+  {
+    "path": "misc/projects/extern-overloads/not-on-constructor/compile-fail.hxml",
+    "root": "misc/projects/extern-overloads/not-on-constructor",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 2,
+    "code": "INVALID_MODIFIER",
+    "id": "R242"
+  },
+  {
+    "path": "misc/projects/issue5002/compile-fail.hxml",
+    "root": "misc/projects/issue5002",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 1,
+    "code": "PARSE_IDENTIFIER",
+    "id": "R243"
+  },
+  {
+    "path": "misc/projects/issue5002/compile2-fail.hxml",
+    "root": "misc/projects/issue5002",
+    "main": "Main2",
+    "reject": true,
+    "file": "Main2.hx",
+    "line": 6,
+    "code": "PARSE_IDENTIFIER",
+    "id": "R244"
+  },
+  {
+    "path": "misc/projects/issue5002/compile4-fail.hxml",
+    "root": "misc/projects/issue5002",
+    "main": "Main4",
+    "reject": true,
+    "file": "Main4.hx",
+    "line": 3,
+    "code": "PARSE_IDENTIFIER",
+    "id": "R245"
+  },
+  {
+    "path": "misc/projects/local-static/Break/compile-fail.hxml",
+    "root": "misc/projects/local-static/Break",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 4,
+    "code": "LOOP_CONTROL",
+    "id": "R246"
+  },
+  {
+    "path": "misc/projects/local-static/Continue/compile-fail.hxml",
+    "root": "misc/projects/local-static/Continue",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 4,
+    "code": "LOOP_CONTROL",
+    "id": "R247"
+  },
+  {
+    "path": "misc/projects/local-static/Function/compile-fail.hxml",
+    "root": "misc/projects/local-static/Function",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 4,
+    "code": "STATIC_INIT",
+    "id": "R248"
+  },
+  {
+    "path": "misc/projects/local-static/Local/compile-fail.hxml",
+    "root": "misc/projects/local-static/Local",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 4,
+    "code": "STATIC_INIT",
+    "id": "R249"
+  },
+  {
+    "path": "misc/projects/local-static/LocalVsLocal/compile-fail.hxml",
+    "root": "misc/projects/local-static/LocalVsLocal",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 4,
+    "code": "DUPLICATE_NAME",
+    "id": "R250"
+  },
+  {
+    "path": "misc/projects/local-static/LocalVsStatic/compile-fail.hxml",
+    "root": "misc/projects/local-static/LocalVsStatic",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 4,
+    "code": "DUPLICATE_NAME",
+    "id": "R251"
+  },
+  {
+    "path": "misc/projects/local-static/Return/compile-fail.hxml",
+    "root": "misc/projects/local-static/Return",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 3,
+    "code": "STATIC_INIT",
+    "id": "R252"
+  },
+  {
+    "path": "misc/projects/local-static/This/compile-fail.hxml",
+    "root": "misc/projects/local-static/This",
+    "main": "Main",
+    "reject": true,
+    "file": "Main.hx",
+    "line": 9,
+    "code": "STATIC_INIT",
+    "id": "R253"
+  },
+  {
+    "path": "misc/projects/trailing-commas/compile1.hxml",
+    "root": "misc/projects/trailing-commas",
+    "main": "Main",
+    "reject": false,
+    "id": "R254"
+  },
+  {
+    "path": "misc/projects/trailing-commas/compile2-fail.hxml",
+    "root": "misc/projects/trailing-commas",
+    "main": "Main2",
+    "reject": true,
+    "file": "Main2.hx",
+    "line": 2,
+    "code": "PARSE_UNEXPECTED",
+    "id": "R255"
+  },
+  {
+    "path": "misc/projects/trailing-commas/compile3-fail.hxml",
+    "root": "misc/projects/trailing-commas",
+    "main": "Main3",
+    "reject": true,
+    "file": "Main3.hx",
+    "line": 3,
+    "code": "PARSE_EXPR",
+    "id": "R256"
+  }
+]

@@ -1,0 +1,111 @@
+Main.hx:2: n + 0,null
+Main.hx:2: 0 + n,null
+Main.hx:2: n - 0,null
+Main.hx:2: 0 - n,! Invalid operation: 0 - null
+Main.hx:2: n * 1,null
+Main.hx:2: 1 * n,null
+Main.hx:2: n / 1,! Invalid operation: null / 1
+Main.hx:2: n + 0.0,! Invalid operation: null + 0
+Main.hx:2: 0.0 + n,! Invalid operation: 0 + null
+Main.hx:2: n - 0.0,! Invalid operation: null - 0
+Main.hx:2: n * 1.0,! Invalid operation: null * 1
+Main.hx:2: 1.0 * n,! Invalid operation: 1 * null
+Main.hx:2: n / 1.0,! Invalid operation: null / 1
+Main.hx:2: n % 1,! Invalid operation: null % 1
+Main.hx:2: n * 0,! Invalid operation: null * 0
+Main.hx:2: 0 * n,! Invalid operation: 0 * null
+Main.hx:2: n + -0.0,! Invalid operation: null + -0
+Main.hx:2: -0.0 + n,! Invalid operation: -0 + null
+Main.hx:2: n - 0 - 0,null
+Main.hx:2: -n,! Invalid operation
+Main.hx:2: - -n,! Invalid operation
+Main.hx:2: n + 0 + 0,null
+Main.hx:2: n >> 0,null
+Main.hx:2: n << 0,null
+Main.hx:2: n >>> 0,! Invalid operation: null >>> 0
+Main.hx:2: n | 0,! Invalid operation: null | 0
+Main.hx:2: n & -1,! Invalid operation: null & -1
+Main.hx:2: n ^ 0,! Invalid operation: null ^ 0
+Main.hx:2: 0 | n,! Invalid operation: 0 | null
+Main.hx:2: ~ ~n,! Invalid operation: -1 - null
+Main.hx:2: 0 >> n,! Invalid operation: 0 >> null
+Main.hx:2: d + 0,null
+Main.hx:2: 0 + d,null
+Main.hx:2: d - 0,null
+Main.hx:2: 0 - d,! Invalid operation: 0 - null
+Main.hx:2: d * 1,null
+Main.hx:2: 1 * d,null
+Main.hx:2: d / 1,! Invalid operation: null / 1
+Main.hx:2: d + 0.0,null
+Main.hx:2: 0.0 + d,null
+Main.hx:2: d - 0.0,null
+Main.hx:2: d * 1.0,null
+Main.hx:2: 1.0 * d,null
+Main.hx:2: d / 1.0,! Invalid operation: null / 1
+Main.hx:2: d % 1,! Invalid operation: null % 1
+Main.hx:2: d * 0,! Invalid operation: null * 0
+Main.hx:2: 0 * d,! Invalid operation: 0 * null
+Main.hx:2: d + -0.0,null
+Main.hx:2: -0.0 + d,null
+Main.hx:2: d - 0 - 0,null
+Main.hx:2: -d,! Invalid operation
+Main.hx:2: - -d,! Invalid operation
+Main.hx:2: d + 0 + 0,null
+Main.hx:2: m + 0,infinity
+Main.hx:2: 0 + m,infinity
+Main.hx:2: m - 0,infinity
+Main.hx:2: 0 - m,neg_infinity
+Main.hx:2: m * 1,infinity
+Main.hx:2: 1 * m,infinity
+Main.hx:2: m / 1,infinity
+Main.hx:2: m + 0.0,infinity
+Main.hx:2: 0.0 + m,infinity
+Main.hx:2: m - 0.0,infinity
+Main.hx:2: m * 1.0,infinity
+Main.hx:2: 1.0 * m,infinity
+Main.hx:2: m / 1.0,infinity
+Main.hx:2: m % 1,nan
+Main.hx:2: m * 0,nan
+Main.hx:2: 0 * m,nan
+Main.hx:2: m + -0.0,infinity
+Main.hx:2: -0.0 + m,infinity
+Main.hx:2: m - 0 - 0,infinity
+Main.hx:2: -m,neg_infinity
+Main.hx:2: - -m,infinity
+Main.hx:2: m + 0 + 0,infinity
+Main.hx:2: z + 0,-0
+Main.hx:2: 0 + z,-0
+Main.hx:2: z - 0,-0
+Main.hx:2: 0 - z,0
+Main.hx:2: z * 1,-0
+Main.hx:2: 1 * z,-0
+Main.hx:2: z / 1,-0
+Main.hx:2: z + 0.0,-0
+Main.hx:2: 0.0 + z,-0
+Main.hx:2: z - 0.0,-0
+Main.hx:2: z * 1.0,-0
+Main.hx:2: 1.0 * z,-0
+Main.hx:2: z / 1.0,-0
+Main.hx:2: z % 1,-0
+Main.hx:2: z * 0,-0
+Main.hx:2: 0 * z,-0
+Main.hx:2: z + -0.0,-0
+Main.hx:2: -0.0 + z,-0
+Main.hx:2: z - 0 - 0,-0
+Main.hx:2: -z,0
+Main.hx:2: - -z,-0
+Main.hx:2: z + 0 + 0,-0
+Main.hx:2: s + 0,! Invalid operation: null + 0
+Main.hx:2: 0 + s,! Invalid operation: 0 + null
+Main.hx:2: s + 0.0,! Invalid operation: null + 0
+Main.hx:2: 0.0 + s,! Invalid operation: 0 + null
+Main.hx:2: s + '',null
+Main.hx:2: '' + s,null
+Main.hx:2: y + 0,! Invalid operation: null + 0
+Main.hx:2: 0 + y,! Invalid operation: 0 + null
+Main.hx:2: y * 1,null
+Main.hx:2: 1 * y,null
+Main.hx:2: y - 0,null
+Main.hx:2: y + 0.0,! Invalid operation: null + 0
+Main.hx:2: 1.0 * y,! Invalid operation: 1 * null
+Main.hx:2: y >> 0,null

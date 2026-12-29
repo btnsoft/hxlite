@@ -1,0 +1,37 @@
+Main.hx:9: true,true
+Main.hx:10: true,true
+Main.hx:5: absolute,true
+Main.hx:5: absolute slash,true
+Main.hx:5: absolute root,/a/../b
+Main.hx:5: absolute null,ERR field access on null
+Main.hx:5: create out/a/b,true
+Main.hx:5: create out/a/b,true
+Main.hx:5: create out/c/,true
+Main.hx:5: create out//d//e,true
+Main.hx:5: create out/../out/f,true
+Main.hx:5: create out/g\h,false
+Main.hx:5: create .,true
+Main.hx:5: create ,false
+Main.hx:5: create in a file,ERR Not a directory(mkdir, out/file/x)
+Main.hx:5: list,[a,c,d,f,file,g]
+Main.hx:5: list slash,[b]
+Main.hx:5: list empty,0
+Main.hx:5: list nope,ERR nope: No such file or directory
+Main.hx:5: full nope,ERR Failure("get_full_path")
+Main.hx:5: stat nope,ERR No such file or directory(stat, nope)
+Main.hx:5: list nope/,ERR nope: No such file or directory
+Main.hx:5: full nope/,ERR Failure("get_full_path")
+Main.hx:5: stat nope/,ERR No such file or directory(stat, nope)
+Main.hx:5: list out/file,ERR No such directory
+Main.hx:5: full out/file,true
+Main.hx:5: stat out/file,5
+Main.hx:5: list ,ERR : No such file or directory
+Main.hx:5: full ,ERR Failure("get_full_path")
+Main.hx:5: stat ,ERR No such file or directory(stat, )
+Main.hx:29: 5,1,Date,true,gid ino atime ctime size nlink uid mode mtime rdev dev
+Main.hx:30: 448
+Main.hx:5: null list,ERR Null Access
+Main.hx:5: null stat,ERR Null Access
+Main.hx:5: null full,ERR EvalContext.RunTimeException(_, _, _)
+Main.hx:5: null create,ERR Null Access
+Main.hx:39: false

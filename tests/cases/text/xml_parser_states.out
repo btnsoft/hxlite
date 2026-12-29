@@ -1,0 +1,104 @@
+"" ""
+"" ""
+" " " "
+" " " "
+"<a/>&#65;" "<a/>"
+"<a/>&#65;" "<a/>"
+"&#65;" "A"
+"&#65;" "A"
+"<a/>&#65;b" "<a/>Ab"
+"<a/>&#65;b" "<a/>Ab"
+"<a>x&amp;</a>" "<a>x&amp;</a>"
+"<a>x&amp;</a>" "<a>x&amp;</a>"
+"<a>&amp;" EXC haxe.xml.XmlParserException: Unclosed node <a> at line 1 char 8 8
+"<a>&amp;" EXC haxe.xml.XmlParserException: Unclosed node <a> at line 1 char 8 8
+"<a/>&am" "<a/>&amp;am"
+"<a/>&am" EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 7 7
+"&" "&amp;"
+"&" EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 1 1
+"< a/>" "<a/>"
+"< a/>" "<a/>"
+"<\n a >x</ a >" EXC haxe.xml.XmlParserException: Expected </a> at line 2 char 9 11
+"<\n a >x</ a >" EXC haxe.xml.XmlParserException: Expected </a> at line 2 char 9 11
+"</a>" EXC haxe.xml.XmlParserException: Unexpected </a>, tag is not open at line 1 char 3 3
+"</a>" EXC haxe.xml.XmlParserException: Unexpected </a>, tag is not open at line 1 char 3 3
+"< / a>" EXC haxe.xml.XmlParserException: Unexpected </ a>, tag is not open at line 1 char 5 5
+"< / a>" EXC haxe.xml.XmlParserException: Unexpected </ a>, tag is not open at line 1 char 5 5
+"<" EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 1 1
+"<" EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 1 1
+"< " EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 2 2
+"< " EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 2 2
+"<a" EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 2 2
+"<a" EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 2 2
+"<a " EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 3 3
+"<a " EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 3 3
+"<a b" EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 4 4
+"<a b" EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 4 4
+"<a b=" EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 5 5
+"<a b=" EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 5 5
+"<a b='" EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 6 6
+"<a b='" EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 6 6
+"<a b='1'" EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 8 8
+"<a b='1'" EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 8 8
+"<a b='&" EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 7 7
+"<a b='&" EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 7 7
+"<a b='1' b='2'/>" EXC haxe.xml.XmlParserException: Duplicate attribute [b] at line 1 char 10 10
+"<a b='1' b='2'/>" EXC haxe.xml.XmlParserException: Duplicate attribute [b] at line 1 char 10 10
+"<a></b>" EXC haxe.xml.XmlParserException: Expected </a> at line 1 char 6 6
+"<a></b>" EXC haxe.xml.XmlParserException: Expected </a> at line 1 char 6 6
+"<a></a" EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 6 6
+"<a></a" EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 6 6
+"<a></" EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 5 5
+"<a></" EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 5 5
+"<a/" EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 3 3
+"<a/" EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 3 3
+"<a/ >" EXC haxe.xml.XmlParserException: Expected > at line 1 char 3 3
+"<a/ >" EXC haxe.xml.XmlParserException: Expected > at line 1 char 3 3
+"<!DOCTYPE" EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 10 10
+"<!DOCTYPE" EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 10 10
+"<!DOCTYPE>" EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 10 10
+"<!DOCTYPE>" EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 10 10
+"<!DOCTYPE a>" "<!DOCTYPE a>"
+"<!DOCTYPE a>" "<!DOCTYPE a>"
+"<!doctype a [<!b>]>" "<!DOCTYPE a [<!b>]>"
+"<!doctype a [<!b>]>" "<!DOCTYPE a [<!b>]>"
+"<!DOCTYPE a [" EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 13 13
+"<!DOCTYPE a [" EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 13 13
+"<!DOC>" EXC haxe.xml.XmlParserException: Expected <!DOCTYPE at line 1 char 1 1
+"<!DOC>" EXC haxe.xml.XmlParserException: Expected <!DOCTYPE at line 1 char 1 1
+"<![CDATA[" EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 9 9
+"<![CDATA[" EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 9 9
+"<![CDATA[x]]>" "<![CDATA[x]]>"
+"<![CDATA[x]]>" "<![CDATA[x]]>"
+"<![CDAT" EXC haxe.xml.XmlParserException: Expected <![CDATA[ at line 1 char 3 3
+"<![CDAT" EXC haxe.xml.XmlParserException: Expected <![CDATA[ at line 1 char 3 3
+"<![cdata[]]>" "<![CDATA[]]>"
+"<![cdata[]]>" "<![CDATA[]]>"
+"<!--" EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 4 4
+"<!--" EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 4 4
+"<!-- a -->" "<!-- a -->"
+"<!-- a -->" "<!-- a -->"
+"<!-a>" EXC haxe.xml.XmlParserException: Expected <!-- at line 1 char 1 1
+"<!-a>" EXC haxe.xml.XmlParserException: Expected <!-- at line 1 char 1 1
+"<!" EXC haxe.xml.XmlParserException: Expected <!-- at line 1 char 1 1
+"<!" EXC haxe.xml.XmlParserException: Expected <!-- at line 1 char 1 1
+"<?" EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 2 2
+"<?" EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 2 2
+"<?a?>" "<?a?>"
+"<?a?>" "<?a?>"
+"<?a" EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 3 3
+"<?a" EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 3 3
+"a<b>c</b>d" "a<b>c</b>d"
+"a<b>c</b>d" "a<b>c</b>d"
+"<a>\n<b/></a>\n" "<a>\n<b/></a>\n"
+"<a>\n<b/></a>\n" "<a>\n<b/></a>\n"
+"<é/>" EXC haxe.xml.XmlParserException: Expected node name at line 1 char 1 1
+"<é/>" EXC haxe.xml.XmlParserException: Expected node name at line 1 char 1 1
+"<a é='1'/>" EXC haxe.xml.XmlParserException: Expected attribute name at line 1 char 3 3
+"<a é='1'/>" EXC haxe.xml.XmlParserException: Expected attribute name at line 1 char 3 3
+"&lt;&foo;&#x41;" "&lt;&amp;foo;A"
+"&lt;&foo;&#x41;" EXC haxe.xml.XmlParserException: Undefined entity: foo at line 1 char 8 8
+"<a b=\"<>&quot;'\"/>" "<a b=\"&lt;&gt;&quot;&#039;\"/>"
+"<a b=\"<>&quot;'\"/>" EXC haxe.xml.XmlParserException: Invalid unescaped < in attribute value at line 1 char 6 6
+Main.hx:12: <a><b/><c/><y/><z/></a>
+Main.hx:13: Bad node type, expected Element or Document but found PCData

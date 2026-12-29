@@ -1,0 +1,4 @@
+# Run from the hxlite project root with build/hxl tests/cli/hello.hxml
+-cp tests/cli
+--main Main
+--interp

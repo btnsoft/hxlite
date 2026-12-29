@@ -1,0 +1,27 @@
+# Yerel derlemeler ve CMake çıktıları
+/build/
+/build-*/
+/cmake-build-*/
+/out/
+/CMakeCache.txt
+/CMakeFiles/
+/Testing/
+/cmake_install.cmake
+/CTestTestfile.cmake
+/DartConfiguration.tcl
+/compile_commands.json
+*.o
+*.obj
+*.dSYM/
+
+# Araç önbellekleri ve yerel ayarlar
+.cache/
+__pycache__/
+*.pyc
+.claude/settings.local.json
+.DS_Store
+Thumbs.db
+*.orig
+*.rej
+*.swp
+*~

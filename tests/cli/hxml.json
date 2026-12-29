@@ -1,0 +1,324 @@
+{
+  "files": {
+    "Args.hx": "class Args { static function main() Sys.println(Sys.args()); }",
+    "Main.hx": "class Main { static function main() { Sys.println(\"hello\"); } }",
+    "build.hxml": "-m Main\n--interp"
+  },
+  "cases": {
+    "editor": {
+      "hxml": "-cp tests/cli\n--main Main\n--interp\n--no-output\n",
+      "files": {
+        "tests/cli/Main.hx": "class Main { static function main() { Sys.println(\"hello\"); } }"
+      }
+    },
+    "interp": {
+      "hxml": "--main Main\n--interp",
+      "stdout": "hello\n"
+    },
+    "check_without_target": {
+      "hxml": "-m Main"
+    },
+    "no_output": {
+      "hxml": "-main Main\n--interp\n--no-output"
+    },
+    "forced_check": {
+      "hxml": "-main Main\n--interp",
+      "args": [
+        "check",
+        "build.hxml"
+      ]
+    },
+    "forced_run": {
+      "hxml": "-main Main\n--no-output",
+      "args": [
+        "run",
+        "build.hxml"
+      ],
+      "stdout": "hello\n"
+    },
+    "implicit_module": {
+      "hxml": "Main\n--interp"
+    },
+    "extra_module": {
+      "hxml": "Extra\n-m Main\n--interp",
+      "files": {
+        "Extra.hx": "class Extra {}"
+      },
+      "stdout": "hello\n"
+    },
+    "bad_extra_module": {
+      "hxml": "Extra\n-m Main\n--interp",
+      "files": {
+        "Extra.hx": "class Extra { public static var n:Int = \"x\"; }"
+      },
+      "exit": 1,
+      "stderr": "Extra.hx:1:15: error[TYPE_MISMATCH] String should be Int\n"
+    },
+    "missing_main": {
+      "hxml": "-m Empty\n--no-output",
+      "files": {
+        "Empty.hx": "class Empty {}"
+      },
+      "exit": 1,
+      "stderr": "Empty.hx:1:7: error[NO_MAIN] Invalid -main : Empty does not have static function main\n"
+    },
+    "quotes": {
+      "hxml": "# comment\r\n  -cp \"project files\"\r\n-m pkg.Hello\r\n--interp\r\n",
+      "files": {
+        "project files/pkg/Hello.hx": "package pkg; class Hello {static function main() Sys.print(\"ok\");}"
+      },
+      "stdout": "ok"
+    },
+    "class_path_order": {
+      "hxml": "-cp first\n--class-path second\n-m Main\n--interp",
+      "files": {
+        "first/Main.hx": "class Main { static function main() { Sys.println(\"hello\"); } }",
+        "second/Main.hx": "class Main { static function main() { Sys.println(\"second\"); } }"
+      },
+      "stdout": "second\n"
+    },
+    "bom_and_tabs": {
+      "files": {
+        "build.hxml": {
+          "fixture": "bom.hxml"
+        }
+      },
+      "stdout": "hello\n"
+    },
+    "include": {
+      "hxml": "options.hxml\n\"nested file.hxml\"",
+      "files": {
+        "base.hxml": "--debug",
+        "nested file.hxml": "-m Args\n--interp",
+        "options.hxml": "base.hxml\n-D foo"
+      },
+      "stdout": "[--debug,-D,foo,-m,Args,--interp]\n"
+    },
+    "directory": {
+      "hxml": "--cwd src\nother.hxml",
+      "files": {
+        "src/Args.hx": "class Args { static function main() Sys.println(Sys.args()); }",
+        "src/other.hxml": "-m Args\n--interp"
+      },
+      "stdout": "[--cwd,src,-m,Args,--interp]\n"
+    },
+    "config": {
+      "hxml": "--macro Boot.config()\n-p .\n--debug\n--no-opt\n--dce std\n-m Main\n--interp",
+      "files": {
+        "Boot.hx": "class Boot {\n    public static function config() {\n        var c = haxe.macro.Compiler.getConfiguration();\n        Sys.println(c.mainClass);\n        Sys.println(c.args);\n        Sys.println([c.debug, c.foptimize]);\n    }\n}"
+      },
+      "stdout": "{name: Main, pack: []}\n[--macro,Boot.config(),-p,.,--debug,--no-opt,--dce,std,-m,Main,--interp]\n[true,false]\nhello\n"
+    },
+    "empty_map_in_macro": {
+      "hxml": "--macro Boot.init()",
+      "files": {
+        "Boot.hx": "class Boot { static function init() { static var m:Map<Int,String> = []; Sys.println(m); } }"
+      },
+      "stdout": "[]\n"
+    },
+    "nonempty_map_in_static": {
+      "hxml": "--macro Boot.init()",
+      "files": {
+        "Boot.hx": "class Boot { static function init() { static var m:Map<Int,String> = [1 => \"v\"]; } }"
+      },
+      "exit": 1,
+      "stderr": "Boot.hx:1:70: error[STATIC_INIT] Accessing local variables in static initialization is not allowed\n"
+    },
+    "module_level_extension": {
+      "files": {
+        "Main.hx": "@:using(Main) typedef T = {n:Int}; function value(t:T) return t.n; function main() {var x:T = {n:7}; Sys.println(x.value());}"
+      },
+      "stdout": "7\n"
+    },
+    "package_extension": {
+      "files": {
+        "Main.hx": "@:using(ext.More) typedef T = {n:Int}; function main() {var x:T = {n:7}; Sys.println(x.value());}",
+        "ext/More.hx": "package ext; function value(t:Main.T) return t.n;"
+      },
+      "stdout": "7\n"
+    },
+    "unknown_extension": {
+      "files": {
+        "Main.hx": "@:using(Nonexistent) typedef T = {n:Int}; function main() {}"
+      },
+      "exit": 1,
+      "stderr": "Main.hx:1:9: error[TYPE_NOT_FOUND] Type not found : Nonexistent\n"
+    },
+    "macro_only": {
+      "hxml": "--macro Boot.config()",
+      "files": {
+        "Boot.hx": "class Boot {\n    public static function config() {\n        var c = haxe.macro.Compiler.getConfiguration();\n        Sys.println(c.mainClass);\n        Sys.println(c.args);\n        Sys.println([c.debug, c.foptimize]);\n    }\n}"
+      },
+      "stdout": "null\n[--macro,Boot.config()]\n[false,true]\n"
+    },
+    "macro_only_before_main": {
+      "hxml": "--macro Boot.config()\n--next\n-m Main\n--interp",
+      "files": {
+        "Boot.hx": "class Boot {\n    public static function config() {\n        var c = haxe.macro.Compiler.getConfiguration();\n        Sys.println(c.mainClass);\n        Sys.println(c.args);\n        Sys.println([c.debug, c.foptimize]);\n    }\n}"
+      },
+      "stdout": "null\n[--macro,Boot.config()]\n[false,true]\nhello\n"
+    },
+    "config_no_main": {
+      "hxml": "--macro Boot.config()\nMain\n--no-output",
+      "files": {
+        "Boot.hx": "class Boot {\n    public static function config() {\n        var c = haxe.macro.Compiler.getConfiguration();\n        Sys.println(c.mainClass);\n        Sys.println(c.args);\n        Sys.println([c.debug, c.foptimize]);\n    }\n}"
+      },
+      "stdout": "null\n[--macro,Boot.config(),Main,--no-output]\n[false,true]\n"
+    },
+    "run_arguments": {
+      "hxml": "--macro Boot.config()\n--run Args\n\"a b\"\nfile.hxml\n--next\n-D value",
+      "files": {
+        "Boot.hx": "class Boot {\n    public static function config() {\n        var c = haxe.macro.Compiler.getConfiguration();\n        Sys.println(c.mainClass);\n        Sys.println(c.args);\n        Sys.println([c.debug, c.foptimize]);\n    }\n}"
+      },
+      "stdout": "{name: Args, pack: []}\n[--macro,Boot.config(),-x,Args]\n[false,true]\n[a b,file.hxml,--next,-D,value]\n"
+    },
+    "cli_arguments": {
+      "hxml": "-m Args\n--interp",
+      "args": [
+        "run",
+        "build.hxml",
+        "one",
+        "two words"
+      ],
+      "stdout": "[one,two words]\n"
+    },
+    "delimiter": {
+      "hxml": "-m Args\n--interp",
+      "args": [
+        "build.hxml",
+        "--",
+        "-s",
+        "other.hxml"
+      ],
+      "stdout": "[-s,other.hxml]\n"
+    },
+    "existing_hx": {
+      "hxml": "bad.hxml",
+      "args": [
+        "run",
+        "Args.hx",
+        "build.hxml"
+      ],
+      "stdout": "[build.hxml]\n"
+    },
+    "options_around_file": {
+      "hxml": "-m Args\n--interp",
+      "args": [
+        "-D",
+        "test",
+        "build.hxml",
+        "--debug"
+      ],
+      "stdout": "[-D,test,-m,Args,--interp,--debug]\n"
+    },
+    "resource": {
+      "hxml": "-r \"hello file.txt@words\"\n-main Main\n--interp",
+      "files": {
+        "Main.hx": "class Main {static function main() Sys.print(haxe.Resource.getString(\"words\"));}",
+        "hello file.txt": "hello world"
+      },
+      "stdout": "hello world"
+    },
+    "each_and_next": {
+      "hxml": "-p .\n--each\n-D first\n-x Args\n--next\n-x Args\n--next",
+      "stdout": "[-p,.,-D,first,-x,Args]\n[-p,.,-x,Args]\n"
+    },
+    "separate_defines": {
+      "hxml": "--each\n-D foo\n-main Main\n--interp\n--next\n-main Main\n--interp",
+      "files": {
+        "Main.hx": "class Main {static function main() Sys.println(#if foo \"a\" #else \"b\" #end);}"
+      },
+      "stdout": "a\nb\n"
+    },
+    "multiple_files": {
+      "hxml": "-m Args",
+      "files": {
+        "target.hxml": "--interp"
+      },
+      "args": [
+        "build.hxml",
+        "target.hxml"
+      ],
+      "stdout": "[-m,Args,--interp]\n"
+    },
+    "no_traces": {
+      "hxml": "-m Main\n-D no-traces\n--interp",
+      "files": {
+        "Main.hx": "class Main { static function main() { trace(\"hello\"); } }"
+      }
+    },
+    "circular_include": {
+      "hxml": "child.hxml",
+      "files": {
+        "child.hxml": "./build.hxml"
+      },
+      "exit": 1,
+      "stderr": "child.hxml:1: circular HXML include: ./build.hxml\n"
+    },
+    "unknown_option": {
+      "hxml": "-m Main\n--interp\n--cmd echo invalid",
+      "exit": 1,
+      "stderr": "build.hxml:3: unsupported HXML option --cmd\n"
+    },
+    "other_target": {
+      "hxml": "-m Main\n-js out.js",
+      "exit": 1,
+      "stderr": "build.hxml:2: unsupported HXML option -js\n"
+    },
+    "missing_file": {
+      "hxml": "absent.hxml",
+      "exit": 1,
+      "stderr": "build.hxml:1: cannot read HXML file: absent.hxml\n"
+    },
+    "bad_data": {
+      "files": {
+        "build.hxml": {
+          "fixture": "nul.hxml"
+        }
+      },
+      "exit": 1,
+      "stderr": "hxl: invalid HXML text: build.hxml\n"
+    },
+    "missing_option_value": {
+      "hxml": "-m Main\n--macro",
+      "exit": 1,
+      "stderr": "hxl: missing value for --macro\n"
+    },
+    "duplicate_main": {
+      "hxml": "-m Main\n-m Main\n--interp",
+      "exit": 1,
+      "stderr": "hxl: multiple --main classes specified\n"
+    },
+    "duplicate_target": {
+      "hxml": "-m Main\n--interp\n--interp",
+      "exit": 1,
+      "stderr": "hxl: multiple targets\n"
+    },
+    "missing_path": {
+      "hxml": "--cwd nonexistent\n-m Main",
+      "exit": 1,
+      "stderr": "build.hxml:1: invalid directory: nonexistent\n"
+    },
+    "unknown_library": {
+      "hxml": "-lib absent\n--main Main",
+      "files": {
+        ".haxelib/other/.current": "1.0.0"
+      },
+      "exit": 1,
+      "stderr": "build.hxml:1: absent: LibraryPaths.hx:55: Uncaught exception Library absent not found at @work@/.haxelib/absent/haxelib.json\n"
+    },
+    "installed_libraries": {
+      "hxml": "-lib example\n-L example\n--main Main\n--interp",
+      "files": {
+        ".haxelib/example/.current": "1.2.0\n",
+        ".haxelib/example/1,2,0/extraParams.hxml": "-D fromExtra",
+        ".haxelib/example/1,2,0/haxelib.json": "{\"version\":\"1.2.0\",\"classPath\":\"src\",\"dependencies\":{\"nested\":\"1.0.0\"}}",
+        ".haxelib/example/1,2,0/src/Feature.hx": "class Feature {public static function text() return Nested.value;}",
+        ".haxelib/nested/1,0,0/Nested.hx": "class Nested {public static var value = \"found\";}",
+        ".haxelib/nested/1,0,0/haxelib.json": "{\"version\":\"1.0.0\"}",
+        "Main.hx": "class Main {static function main() Sys.print(#if (example && nested && fromExtra) Feature.text() #else \"bad\" #end);}"
+      },
+      "stdout": "found"
+    }
+  }
+}

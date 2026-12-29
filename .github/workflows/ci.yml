@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Configure
+        if: runner.os != 'Windows'
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+
+      - name: Configure with ClangCL
+        if: runner.os == 'Windows'
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -T ClangCL -DBUILD_TESTING=ON
+
+      - name: Build
+        run: cmake --build build --config Release --parallel 4
+
+      - name: Run all tests
+        if: runner.os != 'Windows'
+        run: ctest --test-dir build --parallel 4 --no-tests=error --output-on-failure
+
+      # Some language tests invoke a POSIX shell.
+      - name: Check the Windows CLI and C embedding examples
+        if: runner.os == 'Windows'
+        run: >-
+          ctest --test-dir build -C Release --no-tests=error --output-on-failure
+          -R '^(cli[.](hello|editor)|embed|contract_(embed|game))$'
+
+      - name: Test the bundled library without OS extensions
+        if: runner.os != 'Windows'
+        run: |
+          cc -std=c17 -DHXL_NO_OS -Idist tests/api/embed.c dist/libhxl.c -lm -o build/embed-no-os
+          build/embed-no-os
+
+  package:
+    name: Package libhxl
+    needs: test
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned Haxe compiler
+        run: cmake -DHXL_COMPILER_ONLY=ON -P tests/compare/Setup.cmake
+
+      - name: Generate and test the distribution
+        run: |
+          export HAXE_STD_PATH="$PWD/build/reference/osx/std"
+          build/reference/osx/haxe --run tools.Main amalgamate
+          build/reference/osx/haxe --run tools.Main dist_test
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: libhxl-${{ github.sha }}
+          path: |
+            dist/libhxl.c
+            dist/libhxl.h
+          if-no-files-found: error

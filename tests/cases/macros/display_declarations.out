@@ -1,0 +1,403 @@
+haxe.display.Diagnostic Diagnostic<[T]> = {args:haxe.display.Diagnostic.T, kind:haxe.display.DiagnosticKind<haxe.display.Diagnostic.T>, range:haxe.display.Range, relatedInformation:Array<haxe.display.DiagnosticRelatedInformation>, severity:haxe.display.DiagnosticSeverity}
+haxe.display.Diagnostic DiagnosticRelatedInformation<[]> = {depth:Int, location:haxe.display.Location, message:String}
+haxe.display.Diagnostic MissingField<[]> = {field:haxe.display.JsonClassField, type:haxe.display.JsonType<Dynamic>, unique:Bool}
+haxe.display.Diagnostic MissingFieldCause<[T]> = {args:haxe.display.MissingFieldCause.T, kind:haxe.display.MissingFieldCauseKind<haxe.display.MissingFieldCause.T>}
+haxe.display.Diagnostic MissingFieldDiagnostic<[]> = {cause:haxe.display.MissingFieldCause<Dynamic>, fields:Array<haxe.display.MissingField>}
+haxe.display.Diagnostic MissingFieldDiagnostics<[]> = {entries:Array<haxe.display.MissingFieldDiagnostic>, moduleFile:String, moduleType:haxe.display.JsonModuleType<Dynamic>}
+haxe.display.Diagnostic abstract DiagnosticKind<[T]>(Int) from [Int] to [Int] [DKUnusedImport:haxe.display.DiagnosticKind<Void> true,DKUnresolvedIdentifier:haxe.display.DiagnosticKind<Array<{ name : String, kind : haxe.display.UnresolvedIdentifierSuggestion }>> true,DKCompilerError:haxe.display.DiagnosticKind<String> true,DKRemovableCode:haxe.display.DiagnosticKind<{ range : haxe.display.Range, description : String }> true,DKParserError:haxe.display.DiagnosticKind<String> true,DeprecationWarning:haxe.display.DiagnosticKind<String> true,InactiveBlock:haxe.display.DiagnosticKind<Void> true,MissingFields:haxe.display.DiagnosticKind<haxe.display.MissingFieldDiagnostics> true]
+haxe.display.Diagnostic abstract DiagnosticSeverity<[]>(Int) from [] to [] [Error:haxe.display.DiagnosticSeverity true,Warning:haxe.display.DiagnosticSeverity true,Information:haxe.display.DiagnosticSeverity true,Hint:haxe.display.DiagnosticSeverity true]
+haxe.display.Diagnostic abstract MissingFieldCauseKind<[T]>(String) from [] to [] [AbstractParent:haxe.display.MissingFieldCauseKind<{ parent : haxe.display.JsonTypePathWithParams }> true,ImplementedInterface:haxe.display.MissingFieldCauseKind<{ parent : haxe.display.JsonTypePathWithParams }> true,PropertyAccessor:haxe.display.MissingFieldCauseKind<{ property : haxe.display.JsonClassField, isGetter : Bool }> true,FieldAccess:haxe.display.MissingFieldCauseKind<{ }> true,FinalFields:haxe.display.MissingFieldCauseKind<{ fields : Array<haxe.display.JsonClassField> }> true]
+haxe.display.Diagnostic abstract UnresolvedIdentifierSuggestion<[]>(Int) from [] to [] [UISImport:haxe.display.UnresolvedIdentifierSuggestion true,UISTypo:haxe.display.UnresolvedIdentifierSuggestion true]
+haxe.display.Display ClassFieldOccurrence<[T]> = {field:haxe.display.JsonClassField, origin:Null<haxe.display.ClassFieldOrigin<haxe.display.ClassFieldOccurrence.T>>?, resolution:haxe.display.FieldResolution}
+haxe.display.Display ClassFieldOrigin<[T]> = {args:Null<haxe.display.ClassFieldOrigin.T>?, kind:haxe.display.ClassFieldOriginKind<haxe.display.ClassFieldOrigin.T>}
+haxe.display.Display CompletionItemResolveParams<[]> = {index:Int}
+haxe.display.Display CompletionItemResolveResult<[]> = haxe.display.Response<{ item : haxe.display.DisplayItem<Dynamic> }>
+haxe.display.Display CompletionMode<[T]> = {args:Null<haxe.display.CompletionMode.T>?, kind:haxe.display.CompletionModeKind<haxe.display.CompletionMode.T>}
+haxe.display.Display CompletionParams<[]> = {contents:Null<String>?, file:haxe.display.FsPath, meta:Null<Array<String>>?, offset:Int, wasAutoTriggered:Bool}
+haxe.display.Display CompletionResponse<[T1,T2]> = {filterString:Null<String>?, isIncomplete:Null<Bool>?, items:Array<haxe.display.DisplayItem<haxe.display.CompletionResponse.T1>>, mode:haxe.display.CompletionMode<haxe.display.CompletionResponse.T2>, replaceRange:Null<haxe.display.Range>?}
+haxe.display.Display CompletionResult<[]> = haxe.display.Response<Null<haxe.display.CompletionResponse<Dynamic, Dynamic>>>
+haxe.display.Display Define<[]> = {deprecated:Null<String>?, doc:haxe.display.JsonDoc, links:Array<String>, name:String, origin:Null<String>?, parameters:Array<String>, platforms:Array<haxe.display.Platform>, value:Null<String>}
+haxe.display.Display DefinesParams<[]> = {compiler:Bool, user:Bool}
+haxe.display.Display DefinesResult<[]> = haxe.display.Response<Array<haxe.display.Define>>
+haxe.display.Display DeterminePackageResult<[]> = haxe.display.Response<Array<String>>
+haxe.display.Display DiagnosticsParams<[]> = {contents:Null<String>?, file:Null<haxe.display.FsPath>?, fileContents:Null<Array<{ file : haxe.display.FsPath, ?contents : Null<String> }>>?}
+haxe.display.Display DiagnosticsResult<[]> = haxe.display.Response<haxe.ds.ReadOnlyArray<{ file : haxe.display.FsPath, diagnostics : haxe.ds.ReadOnlyArray<haxe.display.Diagnostic<Any>> }>>
+haxe.display.Display DisplayItem<[T]> = {args:haxe.display.DisplayItem.T, index:Null<Int>?, kind:haxe.display.DisplayItemKind<haxe.display.DisplayItem.T>, type:Null<haxe.display.JsonType<Dynamic>>?}
+haxe.display.Display DisplayItemOccurrence<[T]> = {item:haxe.display.DisplayItem<haxe.display.DisplayItemOccurrence.T>, moduleType:Null<haxe.display.JsonModuleType<Dynamic>>?, moduleTypeFollowed:Null<haxe.display.JsonModuleType<Dynamic>>?, range:haxe.display.Range}
+haxe.display.Display DisplayLiteral<[T]> = {name:String}
+haxe.display.Display DisplayLocal<[T]> = {capture:Bool, extra:Null<{ params : Array<haxe.display.JsonTypeParameter>, expr : haxe.display.JsonExpr }>?, id:Int, isFinal:Bool, isInline:Bool, meta:haxe.display.JsonMetadata, name:String, origin:haxe.display.LocalOrigin, pos:haxe.display.JsonPos, type:haxe.display.JsonType<haxe.display.DisplayLocal.T>}
+haxe.display.Display DisplayModuleType<[]> = {doc:haxe.display.JsonDoc, isAbstract:Bool, isExtern:Bool, isFinal:Bool, isPrivate:Bool, kind:haxe.display.DisplayModuleTypeKind, meta:haxe.display.JsonMetadata, params:Array<haxe.display.DisplayModuleTypeParameter>, path:haxe.display.JsonTypePath, pos:haxe.display.JsonPos}
+haxe.display.Display DisplayModuleTypeParameter<[]> = {constraints:Array<haxe.display.JsonType<Dynamic>>, meta:haxe.display.JsonMetadata, name:String}
+haxe.display.Display EnumFieldOccurrence<[T]> = {field:haxe.display.JsonEnumField, origin:Null<haxe.display.EnumFieldOrigin<haxe.display.EnumFieldOccurrence.T>>?, resolution:haxe.display.FieldResolution}
+haxe.display.Display EnumFieldOrigin<[T]> = {args:Null<haxe.display.EnumFieldOrigin.T>?, kind:haxe.display.EnumFieldOriginKind<haxe.display.EnumFieldOrigin.T>}
+haxe.display.Display FieldCompletionSubject<[T]> = {item:haxe.display.DisplayItem<haxe.display.FieldCompletionSubject.T>, iterator:Null<{ type : haxe.display.JsonType<Dynamic> }>?, keyValueIterator:Null<{ value : haxe.display.JsonType<Dynamic>, key : haxe.display.JsonType<Dynamic> }>?, moduleType:Null<haxe.display.JsonModuleType<Dynamic>>?, moduleTypeFollowed:Null<haxe.display.JsonModuleType<Dynamic>>?, range:haxe.display.Range}
+haxe.display.Display FieldResolution<[]> = {isQualified:Bool, qualifier:String}
+haxe.display.Display FindReferencesParams<[]> = {contents:Null<String>?, file:haxe.display.FsPath, kind:Null<haxe.display.FindReferencesKind>?, offset:Int}
+haxe.display.Display GotoDefinitionResult<[]> = haxe.display.Response<Array<haxe.display.Location>>
+haxe.display.Display GotoTypeDefinitionResult<[]> = haxe.display.Response<Array<haxe.display.Location>>
+haxe.display.Display HoverDisplayItemOccurence<[T]> = {expected:Null<{ ?type : Null<haxe.display.JsonType<Dynamic>>, ?name : Null<{ name : String, kind : haxe.display.HoverExpectedNameKind, ?doc : Null<String> }> }>?, item:haxe.display.DisplayItem<haxe.display.HoverDisplayItemOccurence.T>, moduleType:Null<haxe.display.JsonModuleType<Dynamic>>?, moduleTypeFollowed:Null<haxe.display.JsonModuleType<Dynamic>>?, range:haxe.display.Range}
+haxe.display.Display HoverResult<[]> = haxe.display.Response<Null<haxe.display.HoverDisplayItemOccurence<Dynamic>>>
+haxe.display.Display Keyword<[]> = {name:haxe.display.KeywordKind}
+haxe.display.Display Metadata<[]> = {doc:haxe.display.JsonDoc, internal:Bool, links:Null<Array<String>>?, name:String, origin:Null<String>?, parameters:Array<String>, platforms:Array<haxe.display.Platform>, targets:Array<haxe.display.MetadataTarget>}
+haxe.display.Display MetadataParams<[]> = {compiler:Bool, user:Bool}
+haxe.display.Display MetadataResult<[]> = haxe.display.Response<Array<haxe.display.Metadata>>
+haxe.display.Display Module<[]> = {path:haxe.display.JsonModulePath}
+haxe.display.Display Package<[]> = {path:haxe.display.JsonPackagePath}
+haxe.display.Display PatternCompletion<[T]> = {compatibleTypes:Null<Array<haxe.display.JsonType<Dynamic>>>?, expectedType:Null<haxe.display.JsonType<haxe.display.PatternCompletion.T>>?, expectedTypeFollowed:Null<haxe.display.JsonType<haxe.display.PatternCompletion.T>>?, isOutermostPattern:Bool}
+haxe.display.Display PositionParams<[]> = {contents:Null<String>?, file:haxe.display.FsPath, offset:Int}
+haxe.display.Display SignatureHelpParams<[]> = {contents:Null<String>?, file:haxe.display.FsPath, offset:Int, wasAutoTriggered:Bool}
+haxe.display.Display SignatureHelpResult<[]> = haxe.display.Response<Null<haxe.display.SignatureItem>>
+haxe.display.Display SignatureInformation<[]> = {args:Array<haxe.display.JsonFunctionArgument>, documentation:Null<String>?, ret:haxe.display.JsonType<Dynamic>}
+haxe.display.Display SignatureItem<[]> = {activeParameter:Int, activeSignature:Int, kind:haxe.display.SignatureItemKind, signatures:Array<haxe.display.SignatureInformation>}
+haxe.display.Display StructExtensionCompletion<[]> = {isIntersectionType:Bool}
+haxe.display.Display ToplevelCompletion<[T]> = {compatibleTypes:Null<Array<haxe.display.JsonType<Dynamic>>>?, expectedType:Null<haxe.display.JsonType<haxe.display.ToplevelCompletion.T>>?, expectedTypeFollowed:Null<haxe.display.JsonType<haxe.display.ToplevelCompletion.T>>?}
+haxe.display.Display abstract ClassFieldOriginKind<[T]>(Int) from [] to [] [Self:haxe.display.ClassFieldOriginKind<haxe.display.JsonModuleType<haxe.display.ClassFieldOriginKind.T>> true,StaticImport:haxe.display.ClassFieldOriginKind<haxe.display.JsonModuleType<haxe.display.ClassFieldOriginKind.T>> true,Parent:haxe.display.ClassFieldOriginKind<haxe.display.JsonModuleType<haxe.display.ClassFieldOriginKind.T>> true,StaticExtension:haxe.display.ClassFieldOriginKind<haxe.display.JsonModuleType<haxe.display.ClassFieldOriginKind.T>> true,AnonymousStructure:haxe.display.ClassFieldOriginKind<haxe.display.JsonAnon> true,BuiltIn:haxe.display.ClassFieldOriginKind<haxe.display.NoData> true,Unknown:haxe.display.ClassFieldOriginKind<haxe.display.NoData> true]
+haxe.display.Display abstract CompletionModeKind<[T]>(Int) from [] to [] [Field:haxe.display.CompletionModeKind<haxe.display.FieldCompletionSubject<Dynamic>> true,StructureField:haxe.display.CompletionModeKind<haxe.display.CompletionModeKind.T> true,Toplevel:haxe.display.CompletionModeKind<haxe.display.ToplevelCompletion<Dynamic>> true,Metadata:haxe.display.CompletionModeKind<haxe.display.CompletionModeKind.T> true,TypeHint:haxe.display.CompletionModeKind<haxe.display.CompletionModeKind.T> true,Extends:haxe.display.CompletionModeKind<haxe.display.CompletionModeKind.T> true,Implements:haxe.display.CompletionModeKind<haxe.display.CompletionModeKind.T> true,StructExtension:haxe.display.CompletionModeKind<haxe.display.StructExtensionCompletion> true,Import:haxe.display.CompletionModeKind<haxe.display.CompletionModeKind.T> true,Using:haxe.display.CompletionModeKind<haxe.display.CompletionModeKind.T> true,New:haxe.display.CompletionModeKind<haxe.display.CompletionModeKind.T> true,Pattern:haxe.display.CompletionModeKind<haxe.display.PatternCompletion<Dynamic>> true,Override:haxe.display.CompletionModeKind<haxe.display.CompletionModeKind.T> true,TypeRelation:haxe.display.CompletionModeKind<haxe.display.CompletionModeKind.T> true,TypeDeclaration:haxe.display.CompletionModeKind<haxe.display.CompletionModeKind.T> true]
+haxe.display.Display abstract DisplayItemKind<[T]>(String) from [] to [] [Local:haxe.display.DisplayItemKind<haxe.display.DisplayLocal<Dynamic>> true,ClassField:haxe.display.DisplayItemKind<haxe.display.ClassFieldOccurrence<Dynamic>> true,EnumField:haxe.display.DisplayItemKind<haxe.display.EnumFieldOccurrence<Dynamic>> true,EnumAbstractField:haxe.display.DisplayItemKind<haxe.display.ClassFieldOccurrence<Dynamic>> true,Type:haxe.display.DisplayItemKind<haxe.display.DisplayModuleType> true,Package:haxe.display.DisplayItemKind<haxe.display.Package> true,Module:haxe.display.DisplayItemKind<haxe.display.Module> true,Literal:haxe.display.DisplayItemKind<haxe.display.DisplayLiteral<Dynamic>> true,Metadata:haxe.display.DisplayItemKind<haxe.display.Metadata> true,Keyword:haxe.display.DisplayItemKind<haxe.display.Keyword> true,AnonymousStructure:haxe.display.DisplayItemKind<haxe.display.JsonAnon> true,Expression:haxe.display.DisplayItemKind<haxe.display.JsonTExpr> true,TypeParameter:haxe.display.DisplayItemKind<haxe.display.DisplayModuleTypeParameter> true,Define:haxe.display.DisplayItemKind<haxe.display.Define> true]
+haxe.display.Display abstract DisplayModuleTypeKind<[]>(Int) from [] to [] [Class:haxe.display.DisplayModuleTypeKind true,Interface:haxe.display.DisplayModuleTypeKind true,Enum:haxe.display.DisplayModuleTypeKind true,Abstract:haxe.display.DisplayModuleTypeKind true,EnumAbstract:haxe.display.DisplayModuleTypeKind true,TypeAlias:haxe.display.DisplayModuleTypeKind true,Struct:haxe.display.DisplayModuleTypeKind true]
+haxe.display.Display abstract EnumFieldOriginKind<[T]>(Int) from [] to [] [Self:haxe.display.EnumFieldOriginKind<haxe.display.JsonModuleType<haxe.display.EnumFieldOriginKind.T>> true,StaticImport:haxe.display.EnumFieldOriginKind<haxe.display.JsonModuleType<haxe.display.EnumFieldOriginKind.T>> true]
+haxe.display.Display abstract FindReferencesKind<[]>(String) from [] to [String] [Direct:haxe.display.FindReferencesKind true,WithBaseAndDescendants:haxe.display.FindReferencesKind true,WithDescendants:haxe.display.FindReferencesKind true]
+haxe.display.Display abstract HoverExpectedNameKind<[]>(Int) from [] to [] [FunctionArgument:haxe.display.HoverExpectedNameKind true,StructureField:haxe.display.HoverExpectedNameKind true]
+haxe.display.Display abstract KeywordKind<[]>(String) from [] to [String] [Implements:haxe.display.KeywordKind true,Extends:haxe.display.KeywordKind true,Function:haxe.display.KeywordKind true,Var:haxe.display.KeywordKind true,If:haxe.display.KeywordKind true,Else:haxe.display.KeywordKind true,While:haxe.display.KeywordKind true,Do:haxe.display.KeywordKind true,For:haxe.display.KeywordKind true,Break:haxe.display.KeywordKind true,Return:haxe.display.KeywordKind true,Continue:haxe.display.KeywordKind true,Switch:haxe.display.KeywordKind true,Case:haxe.display.KeywordKind true,Default:haxe.display.KeywordKind true,Try:haxe.display.KeywordKind true,Catch:haxe.display.KeywordKind true,New:haxe.display.KeywordKind true,Throw:haxe.display.KeywordKind true,Untyped:haxe.display.KeywordKind true,Cast:haxe.display.KeywordKind true,Macro:haxe.display.KeywordKind true,Package:haxe.display.KeywordKind true,Import:haxe.display.KeywordKind true,Using:haxe.display.KeywordKind true,Public:haxe.display.KeywordKind true,Private:haxe.display.KeywordKind true,Static:haxe.display.KeywordKind true,Extern:haxe.display.KeywordKind true,Dynamic:haxe.display.KeywordKind true,Override:haxe.display.KeywordKind true,Overload:haxe.display.KeywordKind true,Class:haxe.display.KeywordKind true,Interface:haxe.display.KeywordKind true,Enum:haxe.display.KeywordKind true,Abstract:haxe.display.KeywordKind true,Typedef:haxe.display.KeywordKind true,Final:haxe.display.KeywordKind true,Inline:haxe.display.KeywordKind true]
+haxe.display.Display abstract Literal<[]>(String) from [] to [] [Null:haxe.display.Literal true,True:haxe.display.Literal true,False:haxe.display.Literal true,This:haxe.display.Literal true,Trace:haxe.display.Literal true]
+haxe.display.Display abstract LocalOrigin<[]>(Int) from [] to [] [LocalVariable:haxe.display.LocalOrigin true,Argument:haxe.display.LocalOrigin true,ForVariable:haxe.display.LocalOrigin true,PatternVariable:haxe.display.LocalOrigin true,CatchVariable:haxe.display.LocalOrigin true,LocalFunction:haxe.display.LocalOrigin true]
+haxe.display.Display abstract MetadataTarget<[]>(String) from [] to [] [Class:haxe.display.MetadataTarget true,ClassField:haxe.display.MetadataTarget true,Abstract:haxe.display.MetadataTarget true,AbstractField:haxe.display.MetadataTarget true,Enum:haxe.display.MetadataTarget true,Typedef:haxe.display.MetadataTarget true,AnyField:haxe.display.MetadataTarget true,Expr:haxe.display.MetadataTarget true,TypeParameter:haxe.display.MetadataTarget true]
+haxe.display.Display abstract Platform<[]>(String) from [] to [] [Cross:haxe.display.Platform true,Js:haxe.display.Platform true,Lua:haxe.display.Platform true,Neko:haxe.display.Platform true,Flash:haxe.display.Platform true,Php:haxe.display.Platform true,Cpp:haxe.display.Platform true,Cs:haxe.display.Platform true,Java:haxe.display.Platform true,Python:haxe.display.Platform true,Hl:haxe.display.Platform true,Eval:haxe.display.Platform true]
+haxe.display.Display abstract SignatureItemKind<[]>(Int) from [] to [] [Call:haxe.display.SignatureItemKind true,ArrayAccess:haxe.display.SignatureItemKind true]
+haxe.display.Display class DisplayMethods [Diagnostics:haxe.display.HaxeRequestMethod<haxe.display.DiagnosticsParams, haxe.display.DiagnosticsResult> FVar(AccInline,AccNever) true,Completion:haxe.display.HaxeRequestMethod<haxe.display.CompletionParams, haxe.display.CompletionResult> FVar(AccInline,AccNever) true,CompletionItemResolve:haxe.display.HaxeRequestMethod<haxe.display.CompletionItemResolveParams, haxe.display.CompletionItemResolveResult> FVar(AccInline,AccNever) true,FindReferences:haxe.display.HaxeRequestMethod<haxe.display.FindReferencesParams, haxe.display.GotoDefinitionResult> FVar(AccInline,AccNever) true,GotoDefinition:haxe.display.HaxeRequestMethod<haxe.display.PositionParams, haxe.display.GotoDefinitionResult> FVar(AccInline,AccNever) true,GotoImplementation:haxe.display.HaxeRequestMethod<haxe.display.PositionParams, haxe.display.GotoDefinitionResult> FVar(AccInline,AccNever) true,GotoTypeDefinition:haxe.display.HaxeRequestMethod<haxe.display.PositionParams, haxe.display.GotoTypeDefinitionResult> FVar(AccInline,AccNever) true,Hover:haxe.display.HaxeRequestMethod<haxe.display.PositionParams, haxe.display.HoverResult> FVar(AccInline,AccNever) true,DeterminePackage:haxe.display.HaxeRequestMethod<haxe.display.FileParams, haxe.display.DeterminePackageResult> FVar(AccInline,AccNever) true,SignatureHelp:haxe.display.HaxeRequestMethod<haxe.display.SignatureHelpParams, haxe.display.SignatureHelpResult> FVar(AccInline,AccNever) true,Metadata:haxe.display.HaxeRequestMethod<haxe.display.MetadataParams, haxe.display.MetadataResult> FVar(AccInline,AccNever) true,Defines:haxe.display.HaxeRequestMethod<haxe.display.DefinesParams, haxe.display.DefinesResult> FVar(AccInline,AccNever) true]
+haxe.display.FsPath abstract FsPath<[]>(String) from [] to [] [_new:(path : String) -> haxe.display.FsPath true,toString:(this : String) -> String true]
+haxe.display.JsonModuleTypes JsonAbstract<[]> = {array:haxe.display.JsonClassFields, binops:Array<haxe.display.JsonAbstractBinop>, from:Array<haxe.display.JsonAbstractCast>, impl:Null<haxe.display.JsonClass>, resolve:Null<haxe.display.JsonClassFieldReference>, to:Array<haxe.display.JsonAbstractCast>, type:haxe.display.JsonType<Dynamic>, unops:Array<haxe.display.JsonAbstractUnop>}
+haxe.display.JsonModuleTypes JsonAbstractBinop<[]> = {field:haxe.display.JsonClassFieldReference, op:haxe.display.JsonBinop<Dynamic>}
+haxe.display.JsonModuleTypes JsonAbstractCast<[]> = {field:haxe.display.JsonClassFieldReference, t:haxe.display.JsonType<Dynamic>}
+haxe.display.JsonModuleTypes JsonAbstractUnop<[]> = {field:haxe.display.JsonClassFieldReference, op:haxe.display.JsonUnop, postFix:Bool}
+haxe.display.JsonModuleTypes JsonAnon<[]> = {fields:haxe.display.JsonClassFields, status:haxe.display.JsonAnonStatus<Dynamic>}
+haxe.display.JsonModuleTypes JsonAnonStatus<[T]> = {args:haxe.display.JsonAnonStatus.T, kind:haxe.display.JsonAnonStatusKind<haxe.display.JsonAnonStatus.T>}
+haxe.display.JsonModuleTypes JsonBinop<[T]> = {args:haxe.display.JsonBinop.T, kind:haxe.display.JsonBinopKind<haxe.display.JsonBinop.T>}
+haxe.display.JsonModuleTypes JsonClass<[]> = {constructor:Null<haxe.display.JsonClassField>, fields:haxe.display.JsonClassFields, init:Null<haxe.display.JsonTExpr>, interfaces:Array<haxe.display.JsonTypePathWithParams>, isAbstract:Bool, isExtern:Bool, isFinal:Bool, isInterface:Bool, kind:haxe.display.JsonClassKind<Dynamic>, overrides:Array<haxe.display.JsonClassFieldReference>, statics:haxe.display.JsonClassFields, superClass:Null<haxe.display.JsonTypePathWithParams>}
+haxe.display.JsonModuleTypes JsonClassField<[]> = {doc:haxe.display.JsonDoc, expr:Null<{ string : String }>?, isAbstract:Bool, isFinal:Bool, isPublic:Bool, kind:haxe.display.JsonFieldKind<Dynamic>, meta:haxe.display.JsonMetadata, name:String, overloads:haxe.display.JsonClassFields, params:haxe.display.JsonTypeParameters, pos:haxe.display.JsonPos, scope:haxe.display.JsonClassFieldScope, type:haxe.display.JsonType<Dynamic>}
+haxe.display.JsonModuleTypes JsonClassFieldReference<[]> = String
+haxe.display.JsonModuleTypes JsonClassFields<[]> = Array<haxe.display.JsonClassField>
+haxe.display.JsonModuleTypes JsonClassKind<[T]> = {args:haxe.display.JsonClassKind.T, kind:haxe.display.JsonClassKindKind<haxe.display.JsonClassKind.T>}
+haxe.display.JsonModuleTypes JsonDoc<[]> = Null<String>
+haxe.display.JsonModuleTypes JsonEnum<[]> = {constructors:haxe.display.JsonEnumFields, isExtern:Bool}
+haxe.display.JsonModuleTypes JsonEnumField<[]> = {doc:haxe.display.JsonDoc, index:Int, meta:haxe.display.JsonMetadata, name:String, params:haxe.display.JsonTypeParameters, pos:haxe.display.JsonPos, type:haxe.display.JsonType<Dynamic>}
+haxe.display.JsonModuleTypes JsonEnumFields<[]> = Array<haxe.display.JsonEnumField>
+haxe.display.JsonModuleTypes JsonExpr<[]> = haxe.display.JsonTodo
+haxe.display.JsonModuleTypes JsonFieldKind<[T]> = {args:haxe.display.JsonFieldKind.T, kind:haxe.display.JsonFieldKindKind<haxe.display.JsonFieldKind.T>}
+haxe.display.JsonModuleTypes JsonFunctionArgument<[]> = {name:String, opt:Bool, t:haxe.display.JsonType<Dynamic>, value:Null<{ string : String }>?}
+haxe.display.JsonModuleTypes JsonFunctionSignature<[]> = {args:Array<haxe.display.JsonFunctionArgument>, ret:haxe.display.JsonType<Dynamic>}
+haxe.display.JsonModuleTypes JsonMetadata<[]> = Array<haxe.display.JsonMetadataEntry>
+haxe.display.JsonModuleTypes JsonMetadataEntry<[]> = {args:Array<haxe.display.JsonExpr>, name:String, pos:haxe.display.JsonPos}
+haxe.display.JsonModuleTypes JsonModulePath<[]> = {importStatus:Null<haxe.display.ImportStatus>?, moduleName:String, pack:Array<String>}
+haxe.display.JsonModuleTypes JsonModuleType<[T]> = {args:haxe.display.JsonModuleType.T, doc:haxe.display.JsonDoc, isPrivate:Bool, kind:haxe.display.JsonModuleTypeKind<haxe.display.JsonModuleType.T>, meta:haxe.display.JsonMetadata, moduleName:String, name:String, pack:Array<String>, params:haxe.display.JsonTypeParameters, pos:haxe.display.JsonPos}
+haxe.display.JsonModuleTypes JsonModuleTypes<[]> = Array<haxe.display.JsonModuleType<Dynamic>>
+haxe.display.JsonModuleTypes JsonPackagePath<[]> = {pack:Array<String>}
+haxe.display.JsonModuleTypes JsonPos<[]> = {file:String, max:Int, min:Int}
+haxe.display.JsonModuleTypes JsonStaticFieldPath<[]> = {fieldName:String, importStatus:Null<haxe.display.ImportStatus>?, moduleName:String, pack:Array<String>, typeName:String}
+haxe.display.JsonModuleTypes JsonTConstant<[T]> = {args:haxe.display.JsonTConstant.T, kind:haxe.display.JsonTConstantKind<haxe.display.JsonTConstant.T>}
+haxe.display.JsonModuleTypes JsonTExpr<[]> = haxe.display.JsonTodo
+haxe.display.JsonModuleTypes JsonTodo<[]> = Dynamic
+haxe.display.JsonModuleTypes JsonType<[T]> = {args:haxe.display.JsonType.T, kind:haxe.display.JsonTypeKind<haxe.display.JsonType.T>}
+haxe.display.JsonModuleTypes JsonTypeParameter<[]> = {constraints:haxe.display.JsonTypes, name:String}
+haxe.display.JsonModuleTypes JsonTypeParameters<[]> = Array<haxe.display.JsonTypeParameter>
+haxe.display.JsonModuleTypes JsonTypePath<[]> = {importStatus:Null<haxe.display.ImportStatus>?, moduleName:String, pack:Array<String>, typeName:String}
+haxe.display.JsonModuleTypes JsonTypePathWithParams<[]> = {params:haxe.display.JsonTypes, path:haxe.display.JsonTypePath}
+haxe.display.JsonModuleTypes JsonTypedef<[]> = {type:haxe.display.JsonType<Dynamic>}
+haxe.display.JsonModuleTypes JsonTypes<[]> = Array<haxe.display.JsonType<Dynamic>>
+haxe.display.JsonModuleTypes JsonVarAccess<[T]> = {args:haxe.display.JsonVarAccess.T, kind:haxe.display.JsonVarAccessKind<haxe.display.JsonVarAccess.T>}
+haxe.display.JsonModuleTypes abstract ImportStatus<[]>(Int) from [] to [] [Imported:haxe.display.ImportStatus true,Unimported:haxe.display.ImportStatus true,Shadowed:haxe.display.ImportStatus true]
+haxe.display.JsonModuleTypes abstract JsonAnonStatusKind<[T]>(String) from [] to [] [AClosed:haxe.display.JsonAnonStatusKind<haxe.display.JsonAnonStatusKind.T> true,AOpened:haxe.display.JsonAnonStatusKind<haxe.display.JsonAnonStatusKind.T> true,AConst:haxe.display.JsonAnonStatusKind<haxe.display.JsonAnonStatusKind.T> true,AExtend:haxe.display.JsonAnonStatusKind<haxe.display.JsonTypes> true,AClassStatics:haxe.display.JsonAnonStatusKind<haxe.display.JsonTypePath> true,AEnumStatics:haxe.display.JsonAnonStatusKind<haxe.display.JsonTypePath> true,AAbstractStatics:haxe.display.JsonAnonStatusKind<haxe.display.JsonTypePath> true]
+haxe.display.JsonModuleTypes abstract JsonBinopKind<[T]>(String) from [] to [] [OpAdd:haxe.display.JsonBinopKind<haxe.display.JsonBinopKind.T> true,OpMult:haxe.display.JsonBinopKind<haxe.display.JsonBinopKind.T> true,OpDiv:haxe.display.JsonBinopKind<haxe.display.JsonBinopKind.T> true,OpSub:haxe.display.JsonBinopKind<haxe.display.JsonBinopKind.T> true,OpAssign:haxe.display.JsonBinopKind<haxe.display.JsonBinopKind.T> true,OpEq:haxe.display.JsonBinopKind<haxe.display.JsonBinopKind.T> true,OpNotEq:haxe.display.JsonBinopKind<haxe.display.JsonBinopKind.T> true,OpGt:haxe.display.JsonBinopKind<haxe.display.JsonBinopKind.T> true,OpGte:haxe.display.JsonBinopKind<haxe.display.JsonBinopKind.T> true,OpLt:haxe.display.JsonBinopKind<haxe.display.JsonBinopKind.T> true,OpLte:haxe.display.JsonBinopKind<haxe.display.JsonBinopKind.T> true,OpAnd:haxe.display.JsonBinopKind<haxe.display.JsonBinopKind.T> true,OpOr:haxe.display.JsonBinopKind<haxe.display.JsonBinopKind.T> true,OpXor:haxe.display.JsonBinopKind<haxe.display.JsonBinopKind.T> true,OpBoolAnd:haxe.display.JsonBinopKind<haxe.display.JsonBinopKind.T> true,OpBoolOr:haxe.display.JsonBinopKind<haxe.display.JsonBinopKind.T> true,OpShl:haxe.display.JsonBinopKind<haxe.display.JsonBinopKind.T> true,OpShr:haxe.display.JsonBinopKind<haxe.display.JsonBinopKind.T> true,OpUShr:haxe.display.JsonBinopKind<haxe.display.JsonBinopKind.T> true,OpMod:haxe.display.JsonBinopKind<haxe.display.JsonBinopKind.T> true,OpAssignOp:haxe.display.JsonBinopKind<haxe.display.JsonBinop<Dynamic>> true,OpInterval:haxe.display.JsonBinopKind<haxe.display.JsonBinopKind.T> true,OpArrow:haxe.display.JsonBinopKind<haxe.display.JsonBinopKind.T> true,OpIn:haxe.display.JsonBinopKind<haxe.display.JsonBinopKind.T> true,OpNullCoal:haxe.display.JsonBinopKind<haxe.display.JsonBinopKind.T> true]
+haxe.display.JsonModuleTypes abstract JsonClassFieldScope<[]>(Int) from [] to [] [Static:haxe.display.JsonClassFieldScope true,Member:haxe.display.JsonClassFieldScope true,Constructor:haxe.display.JsonClassFieldScope true]
+haxe.display.JsonModuleTypes abstract JsonClassKindKind<[T]>(String) from [] to [] [KNormal:haxe.display.JsonClassKindKind<haxe.display.JsonClassKindKind.T> true,KTypeParameter:haxe.display.JsonClassKindKind<haxe.display.JsonTypes> true,KExtension:haxe.display.JsonClassKindKind<haxe.display.JsonTypePathWithParams> true,KExpr:haxe.display.JsonClassKindKind<haxe.display.JsonExpr> true,KGeneric:haxe.display.JsonClassKindKind<haxe.display.JsonClassKindKind.T> true,KGenericInstance:haxe.display.JsonClassKindKind<haxe.display.JsonTypePathWithParams> true,KMacroType:haxe.display.JsonClassKindKind<haxe.display.JsonClassKindKind.T> true,KAbstractImpl:haxe.display.JsonClassKindKind<haxe.display.JsonTypePath> true,KGenericBuild:haxe.display.JsonClassKindKind<haxe.display.JsonClassKindKind.T> true,KModuleFields:haxe.display.JsonClassKindKind<haxe.display.JsonModulePath> true]
+haxe.display.JsonModuleTypes abstract JsonFieldKindKind<[T]>(String) from [] to [] [FVar:haxe.display.JsonFieldKindKind<{ write : haxe.display.JsonVarAccess<Dynamic>, read : haxe.display.JsonVarAccess<Dynamic> }> true,FMethod:haxe.display.JsonFieldKindKind<haxe.display.JsonMethodKind> true]
+haxe.display.JsonModuleTypes abstract JsonMethodKind<[]>(String) from [] to [] [MethNormal:haxe.display.JsonMethodKind true,MethInline:haxe.display.JsonMethodKind true,MethDynamic:haxe.display.JsonMethodKind true,MethMacro:haxe.display.JsonMethodKind true]
+haxe.display.JsonModuleTypes abstract JsonModuleTypeKind<[T]>(String) from [] to [] [Class:haxe.display.JsonModuleTypeKind<haxe.display.JsonClass> true,Enum:haxe.display.JsonModuleTypeKind<haxe.display.JsonEnum> true,Typedef:haxe.display.JsonModuleTypeKind<haxe.display.JsonTypedef> true,Abstract:haxe.display.JsonModuleTypeKind<haxe.display.JsonAbstract> true]
+haxe.display.JsonModuleTypes abstract JsonTConstantKind<[T]>(String) from [] to [] [TInt:haxe.display.JsonTConstantKind<String> true,TFloat:haxe.display.JsonTConstantKind<String> true,TString:haxe.display.JsonTConstantKind<String> true,TBool:haxe.display.JsonTConstantKind<Bool> true,TNull:haxe.display.JsonTConstantKind<haxe.display.JsonTConstantKind.T> true,TThis:haxe.display.JsonTConstantKind<haxe.display.JsonTConstantKind.T> true,TSuper:haxe.display.JsonTConstantKind<haxe.display.JsonTConstantKind.T> true]
+haxe.display.JsonModuleTypes abstract JsonTypeKind<[T]>(String) from [] to [] [TMono:haxe.display.JsonTypeKind<haxe.display.JsonTypeKind.T> true,TInst:haxe.display.JsonTypeKind<haxe.display.JsonTypePathWithParams> true,TEnum:haxe.display.JsonTypeKind<haxe.display.JsonTypePathWithParams> true,TType:haxe.display.JsonTypeKind<haxe.display.JsonTypePathWithParams> true,TAbstract:haxe.display.JsonTypeKind<haxe.display.JsonTypePathWithParams> true,TFun:haxe.display.JsonTypeKind<haxe.display.JsonFunctionSignature> true,TAnonymous:haxe.display.JsonTypeKind<haxe.display.JsonAnon> true,TDynamic:haxe.display.JsonTypeKind<Null<haxe.display.JsonType<Dynamic>>> true]
+haxe.display.JsonModuleTypes abstract JsonUnop<[]>(String) from [] to [] [OpIncrement:haxe.display.JsonUnop true,OpDecrement:haxe.display.JsonUnop true,OpNot:haxe.display.JsonUnop true,OpNeg:haxe.display.JsonUnop true,OpNegBits:haxe.display.JsonUnop true]
+haxe.display.JsonModuleTypes abstract JsonVarAccessKind<[T]>(String) from [] to [] [AccNormal:haxe.display.JsonVarAccessKind<haxe.display.JsonVarAccessKind.T> true,AccNo:haxe.display.JsonVarAccessKind<haxe.display.JsonVarAccessKind.T> true,AccNever:haxe.display.JsonVarAccessKind<haxe.display.JsonVarAccessKind.T> true,AccResolve:haxe.display.JsonVarAccessKind<haxe.display.JsonVarAccessKind.T> true,AccCall:haxe.display.JsonVarAccessKind<haxe.display.JsonVarAccessKind.T> true,AccInline:haxe.display.JsonVarAccessKind<haxe.display.JsonVarAccessKind.T> true,AccRequire:haxe.display.JsonVarAccessKind<{ require : String, message : Null<String> }> true,AccCtor:haxe.display.JsonVarAccessKind<haxe.display.JsonVarAccessKind.T> true]
+haxe.display.Position Location<[]> = {file:haxe.display.FsPath, range:haxe.display.Range}
+haxe.display.Position Position<[]> = {character:Int, line:Int}
+haxe.display.Position Range<[]> = {end:haxe.display.Position, start:haxe.display.Position}
+haxe.display.Protocol FileParams<[]> = {file:haxe.display.FsPath}
+haxe.display.Protocol HaxeResponseErrorData<[]> = Array<{ severity : haxe.display.HaxeResponseErrorSeverity, message : String, ?location : Null<haxe.display.Location> }>
+haxe.display.Protocol InitializeParams<[]> = {exclude:Null<Array<String>>? final, maxCompletionItems:Null<Int>? final, supportsResolve:Null<Bool>? final}
+haxe.display.Protocol InitializeResult<[]> = haxe.display.Response<{ protocolVersion : haxe.display.Version, methods : Array<String>, haxeVersion : haxe.display.Version }>
+haxe.display.Protocol Response<[T]> = {result:Null<haxe.display.Response.T>? final, timers:Null<haxe.display.Timer>? final, timestamp:Null<Float>? final}
+haxe.display.Protocol Timer<[]> = {calls:Null<Int>? final, children:Null<Array<haxe.display.Timer>>? final, info:Null<String>? final, name:String final, path:Null<String>? final, percentParent:Null<Float>? final, percentTotal:Null<Float>? final, time:Float final}
+haxe.display.Protocol Version<[]> = {build:Null<String>? final, major:Int final, minor:Int final, patch:Int final, pre:Null<String>? final}
+haxe.display.Protocol abstract HaxeNotificationMethod<[TParams]>(String) from [] to [String] [_new:(method : String) -> haxe.display.HaxeNotificationMethod<haxe.display.HaxeNotificationMethod.TParams> true]
+haxe.display.Protocol abstract HaxeRequestMethod<[TParams,TResponse]>(String) from [] to [String] [_new:(method : String) -> haxe.display.HaxeRequestMethod<haxe.display.HaxeRequestMethod.TParams, haxe.display.HaxeRequestMethod.TResponse> true]
+haxe.display.Protocol abstract HaxeResponseErrorSeverity<[]>(Int) from [] to [] [Error:haxe.display.HaxeResponseErrorSeverity true,Warning:haxe.display.HaxeResponseErrorSeverity true,Hint:haxe.display.HaxeResponseErrorSeverity true]
+haxe.display.Protocol class Methods [Initialize:haxe.display.HaxeRequestMethod<haxe.display.InitializeParams, haxe.display.InitializeResult> FVar(AccInline,AccNever) true]
+haxe.display.Protocol enum NoData []
+haxe.display.Server ConfigureParams<[]> = {legacyCompletion:Null<Bool>? final, noModuleChecks:Null<Bool>? final, print:Null<haxe.display.ConfigurePrintParams>? final}
+haxe.display.Server ConfigurePrintParams<[]> = {addedDirectory:Null<Bool>?, arguments:Null<Bool>?, cachedModules:Null<Bool>?, changedDirectories:Null<Bool>?, completion:Null<Bool>?, defines:Null<Bool>?, displayPosition:Null<Bool>?, foundDirectories:Null<Bool>?, message:Null<Bool>?, modulePathChanged:Null<Bool>?, newContext:Null<Bool>?, notCached:Null<Bool>?, parsed:Null<Bool>?, removedDirectory:Null<Bool>?, reusing:Null<Bool>?, signature:Null<Bool>?, skippingDep:Null<Bool>?, socketMessage:Null<Bool>?, stats:Null<Bool>?, uncaughtError:Null<Bool>?, unchangedContent:Null<Bool>?}
+haxe.display.Server ContextParams<[]> = {signature:String final}
+haxe.display.Server HaxeContextMemoryResult<[]> = {leaks:Null<Array<{ path : String, leaks : Array<{ path : String }> }>>? final, moduleCache:{list:Array<{ size : Int, path : String, hasTypes : Bool }> final, size:Int final} final, syntaxCache:{size:Int final} final}
+haxe.display.Server HaxeMemoryResult<[]> = {contexts:Array<{ size : Int, context : haxe.display.HaxeServerContext }> final, memory:{additionalSizes:Null<Array<{ size : Int, name : String }>>? final, contextCache:Int final, directoryCache:Int final, haxelibCache:Int final, nativeLibCache:Int final, totalCache:Int final} final}
+haxe.display.Server HaxeModuleMemoryResult<[]> = {moduleExtra:Int final, types:Array<{ size : Int, ?pos : Null<haxe.display.Location>, name : String, fields : Array<{ size : Int, ?pos : Null<haxe.display.Location>, name : String }> }> final}
+haxe.display.Server HaxeServerContext<[]> = {classPaths:Array<String> final, defines:Array<{ value : String, key : String }> final, desc:String final, index:Int final, platform:String final, signature:String final}
+haxe.display.Server JsonModule<[]> = {dependencies:Array<haxe.display.ModuleId> final, dependents:Array<haxe.display.ModuleId> final, dirty:Null<String> final, file:String final, id:Int final, path:haxe.display.JsonModulePath final, sign:String final, types:Array<haxe.display.JsonTypePath> final}
+haxe.display.Server JsonServerFile<[]> = {file:String final, moduleName:Null<String> final, pack:String final, time:Float final}
+haxe.display.Server ModuleId<[]> = {path:String final, sign:String final}
+haxe.display.Server ModuleParams<[]> = {path:String final, signature:String final}
+haxe.display.Server TypeParams<[]> = {modulePath:String final, signature:String final, typeName:String final}
+haxe.display.Server class ServerMethods [ReadClassPaths:haxe.display.HaxeRequestMethod<haxe.display.NoData, haxe.display.Response<{ ?files : Null<Int> }>> FVar(AccInline,AccNever) true,Configure:haxe.display.HaxeRequestMethod<haxe.display.ConfigureParams, haxe.display.Response<haxe.display.NoData>> FVar(AccInline,AccNever) true,Invalidate:haxe.display.HaxeRequestMethod<haxe.display.FileParams, haxe.display.Response<haxe.display.NoData>> FVar(AccInline,AccNever) true,Contexts:haxe.display.HaxeRequestMethod<haxe.display.NoData, haxe.display.Response<Array<haxe.display.HaxeServerContext>>> FVar(AccInline,AccNever) true,Memory:haxe.display.HaxeRequestMethod<haxe.display.NoData, haxe.display.Response<haxe.display.HaxeMemoryResult>> FVar(AccInline,AccNever) true,ContextMemory:haxe.display.HaxeRequestMethod<haxe.display.ContextParams, haxe.display.Response<haxe.display.HaxeContextMemoryResult>> FVar(AccInline,AccNever) true,ModuleMemory:haxe.display.HaxeRequestMethod<haxe.display.ModuleParams, haxe.display.Response<haxe.display.HaxeModuleMemoryResult>> FVar(AccInline,AccNever) true,Modules:haxe.display.HaxeRequestMethod<haxe.display.ContextParams, haxe.display.Response<Array<String>>> FVar(AccInline,AccNever) true,Module:haxe.display.HaxeRequestMethod<haxe.display.ModuleParams, haxe.display.Response<haxe.display.JsonModule>> FVar(AccInline,AccNever) true,Type:haxe.display.HaxeRequestMethod<haxe.display.TypeParams, haxe.display.Response<haxe.display.JsonModuleType<Any>>> FVar(AccInline,AccNever) true,Files:haxe.display.HaxeRequestMethod<haxe.display.ContextParams, haxe.display.Response<Array<haxe.display.JsonServerFile>>> FVar(AccInline,AccNever) true,ModuleCreated:haxe.display.HaxeRequestMethod<haxe.display.FileParams, haxe.display.Response<haxe.display.NoData>> FVar(AccInline,AccNever) true]
+JsonModuleTypes.ImportStatus.Imported 0
+JsonModuleTypes.ImportStatus.Unimported 1
+JsonModuleTypes.ImportStatus.Shadowed 2
+JsonModuleTypes.JsonAnonStatusKind.AClosed AClosed
+JsonModuleTypes.JsonAnonStatusKind.AOpened AOpened
+JsonModuleTypes.JsonAnonStatusKind.AConst AConst
+JsonModuleTypes.JsonAnonStatusKind.AExtend AExtend
+JsonModuleTypes.JsonAnonStatusKind.AClassStatics AClassStatics
+JsonModuleTypes.JsonAnonStatusKind.AEnumStatics AEnumStatics
+JsonModuleTypes.JsonAnonStatusKind.AAbstractStatics AAbstractStatics
+JsonModuleTypes.JsonTypeKind.TMono TMono
+JsonModuleTypes.JsonTypeKind.TInst TInst
+JsonModuleTypes.JsonTypeKind.TEnum TEnum
+JsonModuleTypes.JsonTypeKind.TType TType
+JsonModuleTypes.JsonTypeKind.TAbstract TAbstract
+JsonModuleTypes.JsonTypeKind.TFun TFun
+JsonModuleTypes.JsonTypeKind.TAnonymous TAnonymous
+JsonModuleTypes.JsonTypeKind.TDynamic TDynamic
+JsonModuleTypes.JsonBinopKind.OpAdd OpAdd
+JsonModuleTypes.JsonBinopKind.OpMult OpMult
+JsonModuleTypes.JsonBinopKind.OpDiv OpDiv
+JsonModuleTypes.JsonBinopKind.OpSub OpSub
+JsonModuleTypes.JsonBinopKind.OpAssign OpAssign
+JsonModuleTypes.JsonBinopKind.OpEq OpEq
+JsonModuleTypes.JsonBinopKind.OpNotEq OpNotEq
+JsonModuleTypes.JsonBinopKind.OpGt OpGt
+JsonModuleTypes.JsonBinopKind.OpGte OpGte
+JsonModuleTypes.JsonBinopKind.OpLt OpLt
+JsonModuleTypes.JsonBinopKind.OpLte OpLte
+JsonModuleTypes.JsonBinopKind.OpAnd OpAnd
+JsonModuleTypes.JsonBinopKind.OpOr OpOr
+JsonModuleTypes.JsonBinopKind.OpXor OpXor
+JsonModuleTypes.JsonBinopKind.OpBoolAnd OpBoolAnd
+JsonModuleTypes.JsonBinopKind.OpBoolOr OpBoolOr
+JsonModuleTypes.JsonBinopKind.OpShl OpShl
+JsonModuleTypes.JsonBinopKind.OpShr OpShr
+JsonModuleTypes.JsonBinopKind.OpUShr OpUShr
+JsonModuleTypes.JsonBinopKind.OpMod OpMod
+JsonModuleTypes.JsonBinopKind.OpAssignOp OpAssignOp
+JsonModuleTypes.JsonBinopKind.OpInterval OpInterval
+JsonModuleTypes.JsonBinopKind.OpArrow OpArrow
+JsonModuleTypes.JsonBinopKind.OpIn OpIn
+JsonModuleTypes.JsonBinopKind.OpNullCoal OpNullCoal
+JsonModuleTypes.JsonUnop.OpIncrement OpIncrement
+JsonModuleTypes.JsonUnop.OpDecrement OpDecrement
+JsonModuleTypes.JsonUnop.OpNot OpNot
+JsonModuleTypes.JsonUnop.OpNeg OpNeg
+JsonModuleTypes.JsonUnop.OpNegBits OpNegBits
+JsonModuleTypes.JsonTConstantKind.TInt TInt
+JsonModuleTypes.JsonTConstantKind.TFloat TFloat
+JsonModuleTypes.JsonTConstantKind.TString TString
+JsonModuleTypes.JsonTConstantKind.TBool TBool
+JsonModuleTypes.JsonTConstantKind.TNull TNull
+JsonModuleTypes.JsonTConstantKind.TThis TThis
+JsonModuleTypes.JsonTConstantKind.TSuper TSuper
+JsonModuleTypes.JsonVarAccessKind.AccNormal AccNormal
+JsonModuleTypes.JsonVarAccessKind.AccNo AccNo
+JsonModuleTypes.JsonVarAccessKind.AccNever AccNever
+JsonModuleTypes.JsonVarAccessKind.AccResolve AccResolve
+JsonModuleTypes.JsonVarAccessKind.AccCall AccCall
+JsonModuleTypes.JsonVarAccessKind.AccInline AccInline
+JsonModuleTypes.JsonVarAccessKind.AccRequire AccRequire
+JsonModuleTypes.JsonVarAccessKind.AccCtor AccCtor
+JsonModuleTypes.JsonMethodKind.MethNormal MethNormal
+JsonModuleTypes.JsonMethodKind.MethInline MethInline
+JsonModuleTypes.JsonMethodKind.MethDynamic MethDynamic
+JsonModuleTypes.JsonMethodKind.MethMacro MethMacro
+JsonModuleTypes.JsonFieldKindKind.FVar FVar
+JsonModuleTypes.JsonFieldKindKind.FMethod FMethod
+JsonModuleTypes.JsonClassFieldScope.Static 0
+JsonModuleTypes.JsonClassFieldScope.Member 1
+JsonModuleTypes.JsonClassFieldScope.Constructor 2
+JsonModuleTypes.JsonClassKindKind.KNormal KNormal
+JsonModuleTypes.JsonClassKindKind.KTypeParameter KTypeParameter
+JsonModuleTypes.JsonClassKindKind.KExtension KExtension
+JsonModuleTypes.JsonClassKindKind.KExpr KExpr
+JsonModuleTypes.JsonClassKindKind.KGeneric KGeneric
+JsonModuleTypes.JsonClassKindKind.KGenericInstance KGenericInstance
+JsonModuleTypes.JsonClassKindKind.KMacroType KMacroType
+JsonModuleTypes.JsonClassKindKind.KAbstractImpl KAbstractImpl
+JsonModuleTypes.JsonClassKindKind.KGenericBuild KGenericBuild
+JsonModuleTypes.JsonClassKindKind.KModuleFields KModuleFields
+JsonModuleTypes.JsonModuleTypeKind.Class class
+JsonModuleTypes.JsonModuleTypeKind.Enum enum
+JsonModuleTypes.JsonModuleTypeKind.Typedef typedef
+JsonModuleTypes.JsonModuleTypeKind.Abstract abstract
+Display.LocalOrigin.LocalVariable 0
+Display.LocalOrigin.Argument 1
+Display.LocalOrigin.ForVariable 2
+Display.LocalOrigin.PatternVariable 3
+Display.LocalOrigin.CatchVariable 4
+Display.LocalOrigin.LocalFunction 5
+Display.ClassFieldOriginKind.Self 0
+Display.ClassFieldOriginKind.StaticImport 1
+Display.ClassFieldOriginKind.Parent 2
+Display.ClassFieldOriginKind.StaticExtension 3
+Display.ClassFieldOriginKind.AnonymousStructure 4
+Display.ClassFieldOriginKind.BuiltIn 5
+Display.ClassFieldOriginKind.Unknown 6
+Display.EnumFieldOriginKind.Self 0
+Display.EnumFieldOriginKind.StaticImport 1
+Display.Literal.Null null
+Display.Literal.True true
+Display.Literal.False false
+Display.Literal.This this
+Display.Literal.Trace trace
+Display.DisplayModuleTypeKind.Class 0
+Display.DisplayModuleTypeKind.Interface 1
+Display.DisplayModuleTypeKind.Enum 2
+Display.DisplayModuleTypeKind.Abstract 3
+Display.DisplayModuleTypeKind.EnumAbstract 4
+Display.DisplayModuleTypeKind.TypeAlias 5
+Display.DisplayModuleTypeKind.Struct 6
+Display.MetadataTarget.Class TClass
+Display.MetadataTarget.ClassField TClassField
+Display.MetadataTarget.Abstract TAbstract
+Display.MetadataTarget.AbstractField TAbstractField
+Display.MetadataTarget.Enum TEnum
+Display.MetadataTarget.Typedef TTypedef
+Display.MetadataTarget.AnyField TAnyField
+Display.MetadataTarget.Expr TExpr
+Display.MetadataTarget.TypeParameter TTypeParameter
+Display.Platform.Cross cross
+Display.Platform.Js js
+Display.Platform.Lua lua
+Display.Platform.Neko neko
+Display.Platform.Flash flash
+Display.Platform.Php php
+Display.Platform.Cpp cpp
+Display.Platform.Cs cs
+Display.Platform.Java java
+Display.Platform.Python python
+Display.Platform.Hl hl
+Display.Platform.Eval eval
+Display.KeywordKind.Implements implements
+Display.KeywordKind.Extends extends
+Display.KeywordKind.Function function
+Display.KeywordKind.Var var
+Display.KeywordKind.If if
+Display.KeywordKind.Else else
+Display.KeywordKind.While while
+Display.KeywordKind.Do do
+Display.KeywordKind.For for
+Display.KeywordKind.Break break
+Display.KeywordKind.Return return
+Display.KeywordKind.Continue continue
+Display.KeywordKind.Switch switch
+Display.KeywordKind.Case case
+Display.KeywordKind.Default default
+Display.KeywordKind.Try try
+Display.KeywordKind.Catch catch
+Display.KeywordKind.New new
+Display.KeywordKind.Throw throw
+Display.KeywordKind.Untyped untyped
+Display.KeywordKind.Cast cast
+Display.KeywordKind.Macro macro
+Display.KeywordKind.Package package
+Display.KeywordKind.Import import
+Display.KeywordKind.Using using
+Display.KeywordKind.Public public
+Display.KeywordKind.Private private
+Display.KeywordKind.Static static
+Display.KeywordKind.Extern extern
+Display.KeywordKind.Dynamic dynamic
+Display.KeywordKind.Override override
+Display.KeywordKind.Overload overload
+Display.KeywordKind.Class class
+Display.KeywordKind.Interface interface
+Display.KeywordKind.Enum enum
+Display.KeywordKind.Abstract abstract
+Display.KeywordKind.Typedef typedef
+Display.KeywordKind.Final final
+Display.KeywordKind.Inline inline
+Display.DisplayItemKind.Local Local
+Display.DisplayItemKind.ClassField ClassField
+Display.DisplayItemKind.EnumField EnumField
+Display.DisplayItemKind.EnumAbstractField EnumAbstractField
+Display.DisplayItemKind.Type Type
+Display.DisplayItemKind.Package Package
+Display.DisplayItemKind.Module Module
+Display.DisplayItemKind.Literal Literal
+Display.DisplayItemKind.Metadata Metadata
+Display.DisplayItemKind.Keyword Keyword
+Display.DisplayItemKind.AnonymousStructure AnonymousStructure
+Display.DisplayItemKind.Expression Expression
+Display.DisplayItemKind.TypeParameter TypeParameter
+Display.DisplayItemKind.Define Define
+Display.CompletionModeKind.Field 0
+Display.CompletionModeKind.StructureField 1
+Display.CompletionModeKind.Toplevel 2
+Display.CompletionModeKind.Metadata 3
+Display.CompletionModeKind.TypeHint 4
+Display.CompletionModeKind.Extends 5
+Display.CompletionModeKind.Implements 6
+Display.CompletionModeKind.StructExtension 7
+Display.CompletionModeKind.Import 8
+Display.CompletionModeKind.Using 9
+Display.CompletionModeKind.New 10
+Display.CompletionModeKind.Pattern 11
+Display.CompletionModeKind.Override 12
+Display.CompletionModeKind.TypeRelation 13
+Display.CompletionModeKind.TypeDeclaration 14
+Display.FindReferencesKind.Direct direct
+Display.FindReferencesKind.WithBaseAndDescendants withBaseAndDescendants
+Display.FindReferencesKind.WithDescendants withDescendants
+Display.HoverExpectedNameKind.FunctionArgument 0
+Display.HoverExpectedNameKind.StructureField 1
+Display.SignatureItemKind.Call 0
+Display.SignatureItemKind.ArrayAccess 1
+Protocol.HaxeResponseErrorSeverity.Error 1
+Protocol.HaxeResponseErrorSeverity.Warning 2
+Protocol.HaxeResponseErrorSeverity.Hint 3
+Diagnostic.UnresolvedIdentifierSuggestion.UISImport 0
+Diagnostic.UnresolvedIdentifierSuggestion.UISTypo 1
+Diagnostic.MissingFieldCauseKind.AbstractParent AbstractParent
+Diagnostic.MissingFieldCauseKind.ImplementedInterface ImplementedInterface
+Diagnostic.MissingFieldCauseKind.PropertyAccessor PropertyAccessor
+Diagnostic.MissingFieldCauseKind.FieldAccess FieldAccess
+Diagnostic.MissingFieldCauseKind.FinalFields FinalFields
+Diagnostic.DiagnosticKind.DKUnusedImport 0
+Diagnostic.DiagnosticKind.DKUnresolvedIdentifier 1
+Diagnostic.DiagnosticKind.DKCompilerError 2
+Diagnostic.DiagnosticKind.DKRemovableCode 3
+Diagnostic.DiagnosticKind.DKParserError 4
+Diagnostic.DiagnosticKind.DeprecationWarning 5
+Diagnostic.DiagnosticKind.InactiveBlock 6
+Diagnostic.DiagnosticKind.MissingFields 7
+Diagnostic.DiagnosticSeverity.Error 1
+Diagnostic.DiagnosticSeverity.Warning 2
+Diagnostic.DiagnosticSeverity.Information 3
+Diagnostic.DiagnosticSeverity.Hint 4
+Display.DisplayMethods.Diagnostics display/diagnostics
+Display.DisplayMethods.Completion display/completion
+Display.DisplayMethods.CompletionItemResolve display/completionItem/resolve
+Display.DisplayMethods.FindReferences display/references
+Display.DisplayMethods.GotoDefinition display/definition
+Display.DisplayMethods.GotoImplementation display/implementation
+Display.DisplayMethods.GotoTypeDefinition display/typeDefinition
+Display.DisplayMethods.Hover display/hover
+Display.DisplayMethods.DeterminePackage display/package
+Display.DisplayMethods.SignatureHelp display/signatureHelp
+Display.DisplayMethods.Metadata display/metadata
+Display.DisplayMethods.Defines display/defines
+Protocol.Methods.Initialize initialize
+Server.ServerMethods.ReadClassPaths server/readClassPaths
+Server.ServerMethods.Configure server/configure
+Server.ServerMethods.Invalidate server/invalidate
+Server.ServerMethods.Contexts server/contexts
+Server.ServerMethods.Memory server/memory
+Server.ServerMethods.ContextMemory server/memory/context
+Server.ServerMethods.ModuleMemory server/memory/module
+Server.ServerMethods.Modules server/modules
+Server.ServerMethods.Module server/module
+Server.ServerMethods.Type server/type
+Server.ServerMethods.Files server/files
+Server.ServerMethods.ModuleCreated server/moduleCreated

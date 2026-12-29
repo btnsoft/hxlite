@@ -1,0 +1,104 @@
+{
+  "base64_decode_null": {"edge": true, "stdout": "EXC Null Access\n"},
+  "bytes_alloc_dynamic_string": {"edge": true, "stdout": "EXC Unexpected value VString(a), expected int\n1\nEXC Unexpected value VString(a), expected int\nEXC Unexpected value VString(a), expected int\nEXC Unexpected value VArray([1]), expected int\nEXC Unexpected value VTrue(true), expected int\n"},
+  "bytes_buffer_null_inputs": {"edge": true, "stdout": "Main.hx:1: Null Access\nMain.hx:1: Null Access\nMain.hx:1: Null Access\nMain.hx:1: Null Access\nMain.hx:1: Null Access\nMain.hx:2: 0\n"},
+  "bytes_buffer_null_int32": {"edge": true, "stdout": "Main.hx:1: Null Access\nMain.hx:1: 0\nMain.hx:1: \n"},
+  "bytes_buffer_null_int64": {"edge": true, "stdout": "Main.hx:1: Null Access\nMain.hx:1: Null Access\nMain.hx:1: Null Access\nMain.hx:1: 0\n"},
+  "bytes_ofhex_nonascii": {"edge": true, "stdout": "EXC Not a hex string (odd number of digits)\n"},
+  "compress_bytes": {
+    "edge": true,
+    "stdout": "789c4b4c4a86a314200600341e0623\n",
+    "intentional": {
+      "reason": "At level 6 both interpreters read both streams and recover the original bytes.",
+      "haxe_stdout": "789c4b4c4a4e84a114200600341e0623\n"
+    }
+  },
+  "crc32_update_range": {"edge": true, "stdout": "ok\n"},
+  "ereg_byte_range": {"source": "unit/src/unit/TestEReg.hx", "line": 78, "stdout": "true\n1,2,éa,é\ntrue\naé,a\nfalse\naé\n"},
+  "ereg_eval_references": {"source": "unit/src/unitstd/EReg.unit.hx", "line": 69, "stdout": "Main.hx:5: true,true\nMain.hx:6: true\nMain.hx:7: $0aaa\n"},
+  "ereg_group_bounds": {"source": "unit/src/unit/TestEReg.hx", "line": 11, "stdout": "Null Access\nNull Access\nx\nInvalid group\nInvalid group\nInvalid group\n"},
+  "ereg_map_null": {"edge": true, "stdout": "EXC Null Access\n"},
+  "ereg_match_sub_offset": {"stdout": "Main.hx:1: true\nMain.hx:1: {pos: 1, len: 1}\nMain.hx:1: false\n"},
+  "ereg_matchedleft_nomatch": {"edge": true, "stdout": "EXC Invalid regex operation because no match was made\n"},
+  "ereg_matchsub_nonascii": {"edge": true, "stdout": "{pos: 1, len: 2}\n{pos: 0, len: 2}\n0\n"},
+  "ereg_middle_byte_range": {"source": "unit/src/unit/TestEReg.hx", "line": 1, "stdout": "Main.hx:5: true,f0\nMain.hx:5: true,9f\nMain.hx:5: true,98\nMain.hx:5: true,80\nMain.hx:8: 1,1,a\nMain.hx:9: xy\nMain.hx:10: Invalid regex operation because no match was made\n"},
+  "ereg_null": {"edge": true, "stdout": "Main.hx:1: Invalid regex operation because no match was made\nMain.hx:1: Null Access\nMain.hx:1: Invalid group\nMain.hx:2: null\nMain.hx:1: ok\nMain.hx:1: Invalid group\nMain.hx:1: Null Access\nMain.hx:1: Null Access\nMain.hx:1: Null Access\nMain.hx:1: Null Access\nMain.hx:1: Null Access\nMain.hx:2: true\nMain.hx:1: ok\nMain.hx:1: Cannot call null\nMain.hx:1: Null Access\nMain.hx:1: Null Access\n"},
+  "ereg_replace_dollar0": {"edge": true, "stdout": "true\n"},
+  "ereg_result_errors": {"source": "unit/src/unit/TestEReg.hx", "line": 63, "stdout": "Invalid regex operation because no match was made\nNull Access\nccc\n"},
+  "ereg_sugg": {"edge": true, "error": {"code": "FIELD_NOT_FOUND", "line": 1}},
+  "ereg_zero_utf8_bytes": {"source": "unit/src/unit/TestEReg.hx", "line": 1, "stdout": "Main.hx:7: [,],3c3e613c3e\nMain.hx:7: [,c3,],3c3ec33c3ea93c3e\nMain.hx:7: [,c3,a9,],3c3ec33c3ea93c3e613c3e\nMain.hx:7: [,e6,97,a5,e6,9c,],3c3ee63c3e973c3ea53c3ee63c3e9c3c3eac3c3e\nMain.hx:7: [,,e6,97,a5,],3c3e3c3ee63c3e973c3ea53c3e613c3e\nMain.hx:7: [,f0,9f,98,80,],3c3ef03c3e9f3c3e983c3e803c3e613c3e\nMain.hx:9: [,é],starté\n"},
+  "eval_extended_codepoint": {"source": "unit/src/unitstd/String.unit.hx", "line": 1, "stdout": "Main.hx:7: 1,127,true,1,7f\nMain.hx:7: 1,128,true,1,c280\nMain.hx:7: 1,65535,true,1,efbfbf\nMain.hx:7: 1,65536,true,1,f0908080\nMain.hx:7: 1,1114111,true,1,f48fbfbf\nMain.hx:7: 1,1114112,true,1,f4908080\nMain.hx:7: 1,2097151,true,1,f7bfbfbf\nMain.hx:7: 1,2097152,true,1,f888808080\nMain.hx:7: 1,67108863,true,1,fbbfbfbfbf\nMain.hx:7: 1,67108864,true,1,fc8480808080\nMain.hx:7: 1,2147483647,true,1,fdbfbfbfbfbf\n"},
+  "float_from_max": {"source": "unit/src/unit/TestBasetypes.hx", "line": 1, "stdout": "Main.hx:4: 2147483648,2147483648,2147483648,2147483648\nMain.hx:6: false,false,false,true,false,true\n"},
+  "fromcharcode_above_max": {"edge": true, "stdout": "1\n"},
+  "inflate_bad_adler": {"edge": true, "stdout": "EXC Invalid CRC\n"},
+  "int64_null_halves": {"source": "unit/src/unit/TestInt64.hx", "line": 1, "stdout": "Main.hx:2: ! Invalid operation: -1 - null\nMain.hx:4: ! Invalid operation: 1073741824 - null\nMain.hx:5: ! Invalid operation: 0 - null\nMain.hx:6: ! Invalid operation: 0 - null\nMain.hx:7: 5\nMain.hx:7: [5]\nMain.hx:7: 5\nMain.hx:8: 7\nMain.hx:8: 0,7\nMain.hx:8: 7\nMain.hx:8: haxe._Int64.___Int64\nMain.hx:9: false\nMain.hx:9: true\n"},
+  "int64_order": {"source": "unit/src/unit/TestInt64.hx", "line": 1, "output": "int64_order.out"},
+  "int_types": {"source": "unit/src/unit/TestMisc.hx", "line": 1, "output": "int_types.out"},
+  "json_all": {"source": "unit/src/unit/TestMisc.hx", "line": 1, "output": "json_all.out"},
+  "json_self_compare": {"edge": true, "stdout": "Main.hx:7: true\n"},
+  "math_rounding_constants": {"source": "unit/src/unit/TestBasetypes.hx", "line": 146, "stdout": "Main.hx:13: -2147483648,2147483647,-2147483648,-2147483648\nMain.hx:14: -2147483648,0,0\nMain.hx:15: -1,-2147483648,-2147483648\nMain.hx:16: 0,0,0\nMain.hx:17: [0,0,0],[-2147483648,-2147483648,-2147483648],[0,-1,0],[-2147483647,0,0]\nMain.hx:20: 0,0,0\nMain.hx:21: 0,1\nMain.hx:22: 0,0,0\n"},
+  "math_rounding_nonconstant": {"source": "unit/src/unit/TestBasetypes.hx", "line": 140, "error": {"code": "INLINE", "line": 2, "haxe": "Inline variable initialization must be a constant value"}},
+  "named_nan_bits": {"source": "unit/src/unit/TestBytes.hx", "line": 1, "stdout": "Main.hx:9: 010000000000f87f,000000000000f87f,010000000000f87f,010000000000f87f,010000000000f87f,000000000000f87f,010000000000f87f,010000000000f87f\n"},
+  "parse_float_whole": {"source": "unit/src/unitstd/Std.unit.hx", "line": 1, "stdout": "Main.hx:4: 1.2.3 nan\nMain.hx:4: 192.168.0.1 nan\nMain.hx:4: 1-1 nan\nMain.hx:4: 1.5abc 1.5\nMain.hx:4: 1e5.5 nan\nMain.hx:4:  12 12\nMain.hx:4: -3. -3\nMain.hx:4: .5 0.5\nMain.hx:4: +2 2\nMain.hx:4: 1e nan\nMain.hx:4: 1e+ nan\nMain.hx:4: --1 nan\nMain.hx:4:  nan\nMain.hx:4: e5 nan\nMain.hx:4: 7 8 7\nMain.hx:4: \t\n9.25x 9.25\n"},
+  "regex_group_reopened": {"source": "unit/src/unit/TestMisc.hx", "line": 1, "stdout": "Main.hx:3: true\nMain.hx:3: abac,ba\nMain.hx:4: <1><c><x>\nMain.hx:4: -\n"},
+  "regex_long_texts": {"source": "unit/src/unitstd/EReg.unit.hx", "line": 1, "stdout": "false\nfalse\nfalse\nfalse\ntrue\nfalse\nfalse\nfalse\nfalse\nfalse\n"},
+  "regex_random_4": {"source": "unit/src/unit/TestMisc.hx", "line": 1, "output": "regex_random_4.out"},
+  "regex_random_8": {"source": "unit/src/unit/TestMisc.hx", "line": 1, "output": "regex_random_8.out"},
+  "regex_split_last": {"source": "unit/src/unit/TestMisc.hx", "line": 1, "stdout": "Main.hx:1: [,é],[é,],[é],[é]\nMain.hx:1: [,aé],[aé,],[aé],[aé]\nMain.hx:1: [,éa],[éa,],[éa],[éa]\nMain.hx:1: [,],[a,],[a],[a]\nMain.hx:1: [],[],[],[]\nMain.hx:1: [,é,é],[é,é,],[é,é],[é,é]\nMain.hx:1: 2\n"},
+  "regex_templates": {"source": "unit/src/unitstd/EReg.unit.hx", "line": 1, "stdout": "$1 => abdbé\n$2 => acdé\n$01 => abdbé\n$1x => abxdbxé\n$$ => a$d$é\n$$1 => a$1d$1é\n$& => abcdbé\n[$`] => a[a]d[abcd]é\n[$'] => a[dbé]d[é]é\n$+ => acdbé\n$!1 => a1d1é\n$x => axdxé\n$ => a$d$é\na$ => aa$da$é\n$ 1 => a 1d 1é\né$1é => aébédébéé\n$2$1 => acbdbé\n$1$ => ab$db$é\n$é => aédéé\na$$b$$ => aa$b$da$b$é\n$+$ => ac$db$é\n => adé\n$$ => a$cd$$\n$& => abcdbé\n[$`] => a[a]cd[abcd][abcdb]\n[$'] => a[cdbé]cd[é][]\n$x => axcdxx\n$ => a$cd$$\né$é => aéécdéééé\nx$ => ax$cdx$x$\n$10$1 => jak\n$&x$' => xabab\n"},
+  "serialized_forms": {"source": "unit/src/unit/TestSerialize.hx", "line": 1, "output": "serialized_forms.out"},
+  "serialized_names": {"source": "unit/src/unit/TestMisc.hx", "line": 1, "stdout": "Main.hx:4: cy20:haxe.ds.EnumValueMapy4:rootcy16:haxe.ds.TreeNodey4:leftny5:rightcR2R3nR4ny3:keywy1:Ey1:B:1i2y7:_heighti1y5:valuei3gR5wR6y1:A:0R8i2R9i1gg\nMain.hx:4: {\"root\":{\"left\":null,\"right\":{\"left\":null,\"right\":null,\"key\":1,\"_height\":1,\"value\":3},\"key\":0,\"_height\":2,\"value\":1}}\nMain.hx:4: cy20:haxe._Int64.___Int64y4:highi1y3:lowi2g\nMain.hx:5: 3,[A => 1, B(2) => 3]\nMain.hx:6: 4294967298\n"},
+  "sha224_make_high_bytes": {
+    "edge": true,
+    "stdout": "c59633bc479e7da3318d9f603afb1c494195e5e11630cac0e36d3758\n45f5a4a5d2f3ea7e9c9d6ec8069171774c8bc96fe8086351643c3b9a\n",
+    "intentional": {
+      "reason": "SHA-224 accepts arbitrary bytes (HaxeFoundation/haxe#13301).",
+      "haxe_stdout": "EXC Invalid string\nEXC Invalid string\n"
+    }
+  },
+  "sha256_encode_nonascii": {
+    "edge": true,
+    "stdout": "4a99557e4033c3539de2eb65472017cad5f9557f7a0625a09f1c3f6e2ba69c4c\n33dd9448e5538d16ddc6df32dd7f16240cac6cb5238c1c22cb33ae66\n",
+    "intentional": {
+      "reason": "SHA-256 and SHA-224 use the UTF-8 bytes of the string (HaxeFoundation/haxe#7009).",
+      "haxe_stdout": "b220751278c2bda0a627aacdecbf65fbffb010c8abd37f529c65a8573a4314ff\nc04ab00098897882933d4899f4ba593024f14943bb25e98b018cd994\n"
+    }
+  },
+  "sha256_nonascii": {
+    "edge": true,
+    "stdout": "Main.hx:1: 4a99557e4033c3539de2eb65472017cad5f9557f7a0625a09f1c3f6e2ba69c4c\nMain.hx:1: 33dd9448e5538d16ddc6df32dd7f16240cac6cb5238c1c22cb33ae66\n",
+    "intentional": {
+      "reason": "SHA-256 and SHA-224 use the UTF-8 bytes of the string (HaxeFoundation/haxe#7009).",
+      "haxe_stdout": "Main.hx:1: b220751278c2bda0a627aacdecbf65fbffb010c8abd37f529c65a8573a4314ff\nMain.hx:1: c04ab00098897882933d4899f4ba593024f14943bb25e98b018cd994\n"
+    }
+  },
+  "sha_text_and_bytes": {"output": "sha_text_and_bytes.out"},
+  "shadow_haxe_single_line": {"edge": true, "error": {"code": "FIELD_NOT_FOUND", "line": 1}},
+  "string_walks_not_ascii": {"source": "unit/src/unit/TestType.hx", "line": 8, "stdout": "Main.hx:12: 0,993791,ßé😀zzaßé😀zza\nMain.hx:12: 1000,800659,a日aßßa日éé😀ß日\nMain.hx:12: 2000,446156,éßßß😀日日aéß日\nMain.hx:12: 3000,988321,日😀日日aéß日日😀日日\nMain.hx:12: 4000,642008,ééa😀zaaßé😀ß日\nMain.hx:12: 5000,355752,日😀日日aé日😀日日aé\nMain.hx:14: 816384\nMain.hx:14: 日😀日日aéß日éßßß日日aéßßzaßza日日日z日日ßzéßa日😀za😀a\n"},
+  "stringbuf_addsub_negative_len": {"edge": true, "stdout": "[]\n[]\n"},
+  "stringbuf_negative_length": {"source": "unit/src/unit/TestMisc.hx", "line": 524, "stdout": "üç\n"},
+  "template_empty": {"source": "unit/src/unitstd/haxe/Template.unit.hx", "line": 1, "stdout": "Unexpected '<eof>' in \nUnexpected '<eof>' in \nx\nz\n"},
+  "template_expressions": {"source": "unit/src/unitstd/haxe/Template.unit.hx", "line": 1, "stdout": "Main.hx:1: null\nMain.hx:1: null\nMain.hx:1: EXC Unexpected 'Invalid regex operation because no match was made' in (x y)\nMain.hx:1: EXC Unexpected 'Invalid regex operation because no match was made' in (x + \" \" + x)\nMain.hx:1: EXC Unexpected 'Invalid regex operation because no match was made' in (x + \" a\")\n"},
+  "tpl_dynstatic": {
+    "edge": true, "stdout": "", "exit": 1,
+    "stderr": "haxe/Template.hx:71: Uncaught exception Null Access\nhaxe/Template.hx:39: Called from here\nhaxe/Template.hx:34: Called from here\nMain.hx:1: Called from here\n",
+    "intentional": {
+      "reason": "The Template implementation has different line numbers and one extra internal call.",
+      "haxe_stderr": "haxe/Template.hx:139: characters 10-18 : Uncaught exception Null Access\nhaxe/Template.hx:90: characters 16-32 : Called from here\nMain.hx:1: characters 54-122 : Called from here\n"
+    }
+  },
+  "tpl_null": {
+    "edge": true, "stdout": "", "exit": 1,
+    "stderr": "haxe/io/Path.hx:16: Uncaught exception Null Access\nhaxe/io/Path.hx:34: Called from here\nMain.hx:2: Called from here\n",
+    "intentional": {
+      "reason": "Path.withoutDirectory and the Path constructor have different source lines.",
+      "haxe_stderr": "haxe/io/Path.hx:83: characters 12-16 : Uncaught exception Null Access\nhaxe/io/Path.hx:135: characters 11-25 : Called from here\nMain.hx:2: characters 2-37 : Called from here\n"
+    }
+  },
+  "unexpected_suffixed_number": {"source": "unit/src/unit/TestNumericSuffixes.hx", "line": 1, "error": {"code": "PARSE_UNEXPECTED", "line": 2, "haxe": "Unexpected 1_000i64"}},
+  "unicode_text_index": {"stdout": "Main.hx:1: 4\nMain.hx:1: 2\nMain.hx:1: [éa,]\nMain.hx:1: true\n"},
+  "unsigned_numbers": {"source": "unit/src/unit/TestNumericSuffixes.hx", "line": 1, "stdout": "Main.hx:3: 4294967295\nMain.hx:4: true\nMain.hx:6: -1\nMain.hx:8: 4294967295\nMain.hx:9: true\nMain.hx:10: 1410065408\nMain.hx:11: 0\nMain.hx:12: 3\nMain.hx:13: -2\nMain.hx:14: 15\n"},
+  "url_decode_malformed": {"source": "unit/src/unitstd/StringTools.unit.hx", "line": 1, "stdout": "Main.hx:4: 100% 100\nMain.hx:4: a%zz azz\nMain.hx:4: %4 4\nMain.hx:4: %41% A\nMain.hx:4: %E9 EXC Malformed\nMain.hx:4: %C3x EXC Malformed\nMain.hx:4: %C3%A9 é\nMain.hx:4: %E2%82%AC €\nMain.hx:4: %F0%9F%98%80 😀\nMain.hx:4: %E2%82 EXC Malformed\nMain.hx:4: a+b%20c a b c\nMain.hx:4: %%41 A\n"},
+  "xml_all": {"source": "unit/src/unit/TestMisc.hx", "line": 1, "output": "xml_all.out"},
+  "xml_parser_states": {"source": "unit/src/unit/TestXML.hx", "line": 1, "output": "xml_parser_states.out"}
+}

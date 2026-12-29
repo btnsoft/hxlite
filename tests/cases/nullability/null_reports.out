@@ -1,0 +1,51 @@
+Main.hx:4: a,null
+Main.hx:4: b E Null Access
+Main.hx:4: c E Invalid operation: null + 1
+Main.hx:4: d,null
+Main.hx:4: e E Null Access
+Main.hx:4: f E Null Access
+Main.hx:4: g E field access on null
+Main.hx:4: h E Invalid operation: null + 1
+Main.hx:4: i E field access on null
+Main.hx:4: j E Null Access
+Main.hx:4: k E field access on null
+Main.hx:4: l E Null Access
+Main.hx:4: m,null
+Main.hx:4: n E Null Access
+Main.hx:4: o,null
+Main.hx:4: p E field access on null
+Main.hx:4: q E field access on null
+Main.hx:4: r E Null Access
+Main.hx:4: s,null
+Main.hx:4: t E Null Access
+Main.hx:4: u E Null Access
+Main.hx:4: v E Null Access
+Main.hx:4: w E Null Access
+Main.hx:4: x E Null Access
+Main.hx:4: y E Null Access
+Main.hx:4: z,null
+Main.hx:4: A E Null Access
+Main.hx:4: B E Null Access
+Main.hx:4: C E Null Access
+Main.hx:4: E E Null Access
+Main.hx:4: F E Invalid operation
+Main.hx:4: G E Invalid operation: null + 1
+Main.hx:4: H,nulla
+Main.hx:4: I E Invalid operation: null * 2
+Main.hx:4: J,false
+Main.hx:4: K E Invalid operation: null + 1
+Main.hx:4: L E Null Access
+Main.hx:4: M,false
+Main.hx:4: N E Invalid operation: -1 - null
+Main.hx:4: O,true
+Main.hx:4: P,2
+Main.hx:4: Q E null
+Main.hx:4: R,false
+Main.hx:4: S E Invalid operation: null & 1
+Main.hx:4: T E Invalid operation: null % 1
+Main.hx:4: U E Cannot call null
+Main.hx:4: V E field access on null
+Main.hx:4: W E field access on null
+Main.hx:4: X E Null Access
+Main.hx:4: Y E Null Access
+Main.hx:4: Z E Null Access

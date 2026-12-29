@@ -1,0 +1,451 @@
+{
+  "files": {
+    "late/Pick.hx": "class Pick { public static function name() return \"late\"; }\n",
+    "late/other/O.hx": "package other;\nclass O { static function __init__() trace(\"O\"); }\n",
+    "lib/Pick.hx": "class Pick { public static function name() return \"lib\"; }\n",
+    "lib/app/A.hx": "package app;\nclass A { static function __init__() trace(\"lib A\"); }\n",
+    "lib/app/note.txt": "lib note\n",
+    "lib/app/ui/E.hx": "package app.ui;\nclass E extends app.A { static function __init__() trace(\"E\"); }\n",
+    "plat/Pick.eval.hx": "class Pick { public static function name() return \"eval\"; }\n",
+    "src/Main.hx": "class Main { static function main() { trace(\"main\"); trace(Pick.name()); } }\n",
+    "src/Pick.hx": "class Pick { public static function name() return \"src\"; }\n",
+    "src/app/A.hx": "package app;\nclass A { static function __init__() trace(\"src A\"); }\n",
+    "src/app/B.js.hx": "package app;\nthis is never read\n",
+    "src/app/import.hx": "import haxe.ds.StringMap;\n",
+    "src/app/net/C.hx": "package app.net;\nclass C { static function __init__() trace(\"C\"); }\nclass Second {}\n",
+    "src/app/net/deep/D.hx": "package app.net.deep;\nclass D { static function __init__() trace(\"D\"); }\n",
+    "src/app/note.txt": "src note\n",
+    "tool/Tool.hx": "import haxe.macro.Compiler;\nimport haxe.macro.Context;\nclass Tool {\n\tstatic function types() Context.onGenerate(all -> {\n\t\tvar names = [for (t in all) haxe.macro.TypeTools.toString(t)];\n\t\tSys.println(names.filter(s -> ~/^(app|other)\\./.match(s)).join(\" \"));\n\t});\n\tstatic function find(names:Array<String>) for (n in names)\n\t\tSys.println(n + \" -> \" + try Context.resolvePath(n) catch (e:Dynamic) \"no: \" + e);\n\tstatic function note() Sys.print(sys.io.File.getContent(Context.resolvePath(\"app/note.txt\")));\n\tstatic function paths() Sys.println([for (p in Context.getClassPath()) if (p.indexOf(\"/std/\") < 0) p].join(\"|\"));\n\tstatic function late() Context.onAfterInitMacros(() -> {\n\t\tCompiler.addClassPath(\"late\");\n\t\tCompiler.include(\"other\");\n\t});\n}\n"
+  },
+  "cases": {
+    "last": {
+      "args": [
+        "run",
+        "-cp",
+        "tool",
+        "-cp",
+        "src",
+        "-cp",
+        "lib",
+        "src/Main.hx"
+      ],
+      "stdout": "src/Main.hx:1: main\nsrc/Main.hx:1: lib\n"
+    },
+    "reverse": {
+      "args": [
+        "run",
+        "-cp",
+        "tool",
+        "-cp",
+        "lib",
+        "-cp",
+        "src",
+        "src/Main.hx"
+      ],
+      "stdout": "src/Main.hx:1: main\nsrc/Main.hx:1: src\n"
+    },
+    "relative": {
+      "args": [
+        "run",
+        "-cp",
+        "./src",
+        "-cp",
+        "tool",
+        "src/Main.hx"
+      ],
+      "stdout": "./src/Main.hx:1: main\n./src/Main.hx:1: src\n"
+    },
+    "slash": {
+      "args": [
+        "run",
+        "-cp",
+        "src/",
+        "-cp",
+        "tool",
+        "src/Main.hx"
+      ],
+      "stdout": "src/Main.hx:1: main\nsrc/Main.hx:1: src\n"
+    },
+    "dot": {
+      "args": [
+        "run",
+        "-cp",
+        ".",
+        "-cp",
+        "tool",
+        "-cp",
+        "src",
+        "-cp",
+        "lib",
+        "src/Main.hx"
+      ],
+      "stdout": "src/Main.hx:1: main\nsrc/Main.hx:1: lib\n"
+    },
+    "platform": {
+      "args": [
+        "run",
+        "-cp",
+        "tool",
+        "-cp",
+        "src",
+        "-cp",
+        "lib",
+        "-cp",
+        "plat",
+        "src/Main.hx"
+      ],
+      "stdout": "src/Main.hx:1: main\nsrc/Main.hx:1: eval\n"
+    },
+    "platform_order": {
+      "args": [
+        "run",
+        "-cp",
+        "plat",
+        "-cp",
+        "tool",
+        "-cp",
+        "src",
+        "-cp",
+        "lib",
+        "src/Main.hx"
+      ],
+      "stdout": "src/Main.hx:1: main\nsrc/Main.hx:1: eval\n"
+    },
+    "add_path": {
+      "args": [
+        "run",
+        "-cp",
+        "tool",
+        "-cp",
+        "src",
+        "-cp",
+        "lib",
+        "--macro",
+        "addClassPath('late')",
+        "--macro",
+        "Tool.paths()",
+        "src/Main.hx"
+      ],
+      "stdout": "late/|lib/|src/|tool/|\nsrc/Main.hx:1: main\nsrc/Main.hx:1: late\n"
+    },
+    "note": {
+      "args": [
+        "run",
+        "-cp",
+        "tool",
+        "-cp",
+        "src",
+        "-cp",
+        "lib",
+        "--macro",
+        "Tool.note()",
+        "src/Main.hx"
+      ],
+      "stdout": "lib note\nsrc/Main.hx:1: main\nsrc/Main.hx:1: lib\n"
+    },
+    "note_order": {
+      "args": [
+        "run",
+        "-cp",
+        "tool",
+        "-cp",
+        "lib",
+        "-cp",
+        "src",
+        "--macro",
+        "Tool.note()",
+        "src/Main.hx"
+      ],
+      "stdout": "src note\nsrc/Main.hx:1: main\nsrc/Main.hx:1: src\n"
+    },
+    "resolve_paths": {
+      "args": [
+        "run",
+        "-cp",
+        "tool",
+        "-cp",
+        "src",
+        "-cp",
+        "lib",
+        "--macro",
+        "Tool.find(['app', 'app/net', 'app/ui', 'app/A.hx', 'Pick.hx', 'other', 'app/', 'src', './app', '../none', '/none', 'src/app'])",
+        "src/Main.hx"
+      ],
+      "stdout": "app -> lib/app\napp/net -> src/app/net\napp/ui -> lib/app/ui\napp/A.hx -> lib/app/A.hx\nPick.hx -> lib/Pick.hx\nother -> no: File not found 'other'\napp/ -> no: File not found 'app/'\nsrc -> src\n./app -> no: File not found './app'\n../none -> no: File not found '../none'\n/none -> /none\nsrc/app -> src/app\nsrc/Main.hx:1: main\nsrc/Main.hx:1: lib\n"
+    },
+    "resolve_platform": {
+      "args": [
+        "run",
+        "-cp",
+        "plat",
+        "-cp",
+        "tool",
+        "-cp",
+        "src",
+        "-cp",
+        "lib",
+        "--macro",
+        "Tool.find(['Pick.hx', 'Pick.eval.hx', 'app/B.hx', 'app/B.js.hx'])",
+        "src/Main.hx"
+      ],
+      "stdout": "Pick.hx -> plat/Pick.eval.hx\nPick.eval.hx -> no: File not found 'Pick.eval.hx'\napp/B.hx -> no: File not found 'app/B.hx'\napp/B.js.hx -> src/app/B.js.hx\nsrc/Main.hx:1: main\nsrc/Main.hx:1: eval\n"
+    },
+    "resolve_relative": {
+      "args": [
+        "run",
+        "-cp",
+        "tool/",
+        "-cp",
+        "./src",
+        "-cp",
+        "lib/",
+        "--macro",
+        "Tool.find(['app/A.hx', 'app/net', 'src'])",
+        "src/Main.hx"
+      ],
+      "stdout": "app/A.hx -> lib/app/A.hx\napp/net -> ./src/app/net\nsrc -> src\n./src/Main.hx:1: main\n./src/Main.hx:1: lib\n"
+    },
+    "include": {
+      "args": [
+        "run",
+        "-cp",
+        "tool",
+        "-cp",
+        "src",
+        "-cp",
+        "lib",
+        "--macro",
+        "include('app')",
+        "--macro",
+        "Tool.types()",
+        "src/Main.hx"
+      ],
+      "stdout": "app.A app.net.C app.net.Second app.net.deep.D app.ui.E\nlib/app/A.hx:2: lib A\nsrc/app/net/C.hx:2: C\nsrc/app/net/deep/D.hx:2: D\nlib/app/ui/E.hx:2: E\nsrc/Main.hx:1: main\nsrc/Main.hx:1: lib\n"
+    },
+    "include_order": {
+      "args": [
+        "run",
+        "-cp",
+        "tool",
+        "-cp",
+        "lib",
+        "-cp",
+        "src",
+        "--macro",
+        "include('app')",
+        "--macro",
+        "Tool.types()",
+        "src/Main.hx"
+      ],
+      "stdout": "app.A app.net.C app.net.Second app.net.deep.D app.ui.E\nsrc/app/A.hx:2: src A\nsrc/app/net/C.hx:2: C\nsrc/app/net/deep/D.hx:2: D\nlib/app/ui/E.hx:2: E\nsrc/Main.hx:1: main\nsrc/Main.hx:1: src\n"
+    },
+    "shallow": {
+      "args": [
+        "run",
+        "-cp",
+        "tool",
+        "-cp",
+        "src",
+        "-cp",
+        "lib",
+        "--macro",
+        "include('app', false)",
+        "--macro",
+        "Tool.types()",
+        "src/Main.hx"
+      ],
+      "stdout": "app.A\nlib/app/A.hx:2: lib A\nsrc/Main.hx:1: main\nsrc/Main.hx:1: lib\n"
+    },
+    "skip_ui": {
+      "args": [
+        "run",
+        "-cp",
+        "tool",
+        "-cp",
+        "src",
+        "-cp",
+        "lib",
+        "--macro",
+        "include('app', true, ['app.ui.*'])",
+        "--macro",
+        "Tool.types()",
+        "src/Main.hx"
+      ],
+      "stdout": "app.A app.net.C app.net.Second app.net.deep.D\nlib/app/A.hx:2: lib A\nsrc/app/net/C.hx:2: C\nsrc/app/net/deep/D.hx:2: D\nsrc/Main.hx:1: main\nsrc/Main.hx:1: lib\n"
+    },
+    "skip_net": {
+      "args": [
+        "run",
+        "-cp",
+        "tool",
+        "-cp",
+        "src",
+        "-cp",
+        "lib",
+        "--macro",
+        "include('app', true, ['app.net'])",
+        "--macro",
+        "Tool.types()",
+        "src/Main.hx"
+      ],
+      "stdout": "app.A app.ui.E\nlib/app/A.hx:2: lib A\nlib/app/ui/E.hx:2: E\nsrc/Main.hx:1: main\nsrc/Main.hx:1: lib\n"
+    },
+    "skip_types": {
+      "args": [
+        "run",
+        "-cp",
+        "tool",
+        "-cp",
+        "src",
+        "-cp",
+        "lib",
+        "--macro",
+        "include('app', true, ['app.A', 'app.net.d*'])",
+        "--macro",
+        "Tool.types()",
+        "src/Main.hx"
+      ],
+      "stdout": "app.A app.net.C app.net.Second app.ui.E\nlib/app/A.hx:2: lib A\nsrc/app/net/C.hx:2: C\nlib/app/ui/E.hx:2: E\nsrc/Main.hx:1: main\nsrc/Main.hx:1: lib\n"
+    },
+    "restrict": {
+      "args": [
+        "run",
+        "-cp",
+        "tool",
+        "-cp",
+        "src",
+        "-cp",
+        "lib",
+        "--macro",
+        "include('app', true, null, ['src'])",
+        "--macro",
+        "Tool.types()",
+        "src/Main.hx"
+      ],
+      "stdout": "app.A app.net.C app.net.Second app.net.deep.D\nlib/app/A.hx:2: lib A\nsrc/app/net/C.hx:2: C\nsrc/app/net/deep/D.hx:2: D\nsrc/Main.hx:1: main\nsrc/Main.hx:1: lib\n"
+    },
+    "nested": {
+      "args": [
+        "run",
+        "-cp",
+        "tool",
+        "-cp",
+        "src",
+        "-cp",
+        "lib",
+        "--macro",
+        "include('app.net')",
+        "--macro",
+        "Tool.types()",
+        "src/Main.hx"
+      ],
+      "stdout": "app.net.C app.net.Second app.net.deep.D\nsrc/app/net/C.hx:2: C\nsrc/app/net/deep/D.hx:2: D\nsrc/Main.hx:1: main\nsrc/Main.hx:1: lib\n"
+    },
+    "single": {
+      "args": [
+        "run",
+        "-cp",
+        "tool",
+        "-cp",
+        "src",
+        "-cp",
+        "lib",
+        "--macro",
+        "include('app.A')",
+        "--macro",
+        "Tool.types()",
+        "src/Main.hx"
+      ],
+      "stdout": "\nsrc/Main.hx:1: main\nsrc/Main.hx:1: lib\n"
+    },
+    "missing": {
+      "args": [
+        "run",
+        "-cp",
+        "tool",
+        "-cp",
+        "src",
+        "-cp",
+        "lib",
+        "--macro",
+        "include('nope')",
+        "--macro",
+        "Tool.types()",
+        "src/Main.hx"
+      ],
+      "stdout": "\nsrc/Main.hx:1: main\nsrc/Main.hx:1: lib\n"
+    },
+    "strict": {
+      "args": [
+        "run",
+        "-cp",
+        "tool",
+        "-cp",
+        "src",
+        "-cp",
+        "lib",
+        "--macro",
+        "include('nope', true, null, null, true)",
+        "--macro",
+        "Tool.types()",
+        "src/Main.hx"
+      ],
+      "exit": 1,
+      "stderr": "Main.hx:1:1: error[MACRO_CONTEXT] Package \"nope\" was not found in any of class paths\n"
+    },
+    "existing": {
+      "args": [
+        "run",
+        "-cp",
+        "tool",
+        "-cp",
+        "src",
+        "-cp",
+        "lib",
+        "--macro",
+        "include('haxe.crypto', true, null, null, true)",
+        "--macro",
+        "Tool.types()",
+        "src/Main.hx"
+      ],
+      "stdout": "\nsrc/Main.hx:1: main\nsrc/Main.hx:1: lib\n"
+    },
+    "late": {
+      "args": [
+        "run",
+        "-cp",
+        "tool",
+        "-cp",
+        "src",
+        "-cp",
+        "lib",
+        "--macro",
+        "include('other')",
+        "--macro",
+        "Tool.types()",
+        "--macro",
+        "addClassPath('late')",
+        "src/Main.hx"
+      ],
+      "stdout": "other.O\nlate/other/O.hx:2: O\nsrc/Main.hx:1: main\nsrc/Main.hx:1: late\n"
+    },
+    "delayed": {
+      "args": [
+        "run",
+        "-cp",
+        "tool",
+        "-cp",
+        "src",
+        "-cp",
+        "lib",
+        "--macro",
+        "Tool.late()",
+        "--macro",
+        "Tool.types()",
+        "src/Main.hx"
+      ],
+      "stdout": "other.O\nlate/other/O.hx:2: O\nsrc/Main.hx:1: main\nsrc/Main.hx:1: late\n",
+      "stderr": "tool/Tool.hx:13:3: warning This API should only be used from initialization macros.\ntool/Tool.hx:14:3: warning This API should only be used from initialization macros.\n"
+    }
+  }
+}

@@ -1,0 +1,90 @@
+{
+  "files": {
+    "deep/a/b/Main.hx": "/* package no; */ // package no;\n package a . b;\nclass Main { static function main() { trace(new Q().v()); throw \"z\"; } }",
+    "deep/a/b/Q.hx": "package a.b; class Q { public function new() {} public function v() { trace(\"in\"); return 1; } }",
+    "deep/import.hx": "using StringTools;",
+    "flat/Main.hx": "class Main { static function main() { trace(1); trace(Other.where()); } }",
+    "flat/Other.hx": "class Other { public static macro function where() { return macro $v{haxe.macro.Context.getPosInfos(haxe.macro.Context.currentPos()).file}; } }",
+    "wrong/a/Main.hx": "package other;\nclass Main { static function main() {} }"
+  },
+  "cases": {
+    "local": {
+      "args": [
+        "run",
+        "flat/Main.hx"
+      ],
+      "stdout": "flat/Main.hx:1: 1\nflat/Main.hx:1: flat/Main.hx\n"
+    },
+    "relative": {
+      "args": [
+        "run",
+        "./flat/Main.hx"
+      ],
+      "stdout": "flat/Main.hx:1: 1\nflat/Main.hx:1: flat/Main.hx\n"
+    },
+    "class_path": {
+      "args": [
+        "run",
+        "-cp",
+        "flat",
+        "Main.hx"
+      ],
+      "stdout": "flat/Main.hx:1: 1\nflat/Main.hx:1: flat/Main.hx\n"
+    },
+    "package": {
+      "args": [
+        "run",
+        "deep/a/b/Main.hx"
+      ],
+      "exit": 1,
+      "stdout": "deep/a/b/Q.hx:1: in\ndeep/a/b/Main.hx:3: 1\n",
+      "stderr": "deep/a/b/Main.hx:3: Uncaught exception z\n"
+    },
+    "package_path": {
+      "args": [
+        "run",
+        "-cp",
+        "deep",
+        "a/b/Main.hx"
+      ],
+      "exit": 1,
+      "stdout": "deep/a/b/Q.hx:1: in\ndeep/a/b/Main.hx:3: 1\n",
+      "stderr": "deep/a/b/Main.hx:3: Uncaught exception z\n"
+    },
+    "fallback": {
+      "args": [
+        "run",
+        "-cp",
+        "flat",
+        "deep/a/b/Main.hx"
+      ],
+      "exit": 1,
+      "stdout": "deep/a/b/Q.hx:1: in\ndeep/a/b/Main.hx:3: 1\n",
+      "stderr": "deep/a/b/Main.hx:3: Uncaught exception z\n"
+    },
+    "absolute": {
+      "args": [
+        "run",
+        "@work@/flat/Main.hx"
+      ],
+      "stdout": "Main.hx:1: 1\nMain.hx:1: @work@/flat/Main.hx\n"
+    },
+    "absolute_package": {
+      "args": [
+        "run",
+        "@work@/deep/a/b/Main.hx"
+      ],
+      "exit": 1,
+      "stdout": "a/b/Q.hx:1: in\na/b/Main.hx:3: 1\n",
+      "stderr": "@work@/deep/a/b/Main.hx:3: Uncaught exception z\n"
+    },
+    "wrong_package": {
+      "args": [
+        "run",
+        "wrong/a/Main.hx"
+      ],
+      "exit": 1,
+      "stderr": "wrong/a/Main.hx:1:1: error[PACKAGE] Unexpected package other, expected wrong.a\n"
+    }
+  }
+}

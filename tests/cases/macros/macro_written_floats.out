@@ -1,0 +1,26 @@
+Main.hx:2: A:Float:TConst(TFloat(1.50))|1.50
+Main.hx:2: B:Float:TBinop(OpDiv,{t: TAbstract(Float,[]), , expr: TConst(TFloat(|1.0 / 2.0
+Main.hx:2: c1:Float:TConst(TFloat(1e3))|1e3
+Main.hx:2: c2:Float:TConst(TFloat(.5))|.5
+Main.hx:2: c3:Float:TConst(TFloat(1.))|1.
+Main.hx:2: c4:Float:TConst(TFloat(1_000.25))|1_000.25
+Main.hx:2: c5:Int:TConst(TInt(16))|16
+Main.hx:2: c6:Float:TConst(TFloat(-2.0))|-2.0
+Main.hx:2: c7:Float:TConst(TFloat(3))|3
+Main.hx:2: c8:Float:TBinop(OpMult,{t: TAbstract(Float,[]), , expr: TConst(TFloat|2.0 * 3
+Main.hx:2: c9:Float:TConst(TFloat(100000000000000000000.0))|100000000000000000000.0
+Main.hx:2: d1:Float:TConst(TFloat(1.0))|1.0
+Main.hx:2: d2:Float:TConst(TFloat(-1.0))|-1.0
+Main.hx:2: d3:Float:TBinop(OpDiv,{t: TAbstract(Int,[]), , expr: TConst(TInt(1))}|1 / 0
+Main.hx:2: d4:String:TBinop(OpAdd,{t: TInst(String,[]), , expr: TConst(TString(a)|"a" + "b"
+Main.hx:2: d5:Int:TConst(TInt(1))|1
+Main.hx:2: d6:Bool:TConst(TBool(true))|true
+Main.hx:2: d7:Float:TConst(TFloat(2.))|2.
+Main.hx:2: d8:Float:TConst(TFloat(3.5))|3.5
+Main.hx:2: d9:String:TConst(TString(x))|"x"
+Main.hx:2: e1:Null<Int>:TConst(TInt(4))|4
+Main.hx:2: e2:Float:TConst(TFloat(1.5e-7))|1.5e-7
+Main.hx:2: e3:Int:TBinop(OpAdd,{t: TAbstract(Int,[]), , expr: TConst(TInt(2147|2147483647 + 1
+Main.hx:2: e4:Float:TBinop(OpMod,{t: TAbstract(Int,[]), , expr: TConst(TInt(7))}|7 % 2.5
+Main.hx:2: f:() -> Float:TFunction({t: TAbstract(Float,[]), expr: {t: TDynamic(null),|function() return 2.50 + C.g(1.10)
+Main.hx:2: g:(x : Float) -> Float:TFunction({t: TAbstract(Float,[]), expr: {t: TDynamic(null),|function(x:Float) return x

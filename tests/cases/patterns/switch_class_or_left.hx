@@ -1,0 +1,1 @@
+class A {} class B {} class Main { static function f(c:Class<Dynamic>,b:Bool) return switch c { case A | B:1; case A:2; case _: 4; } static function main() { trace(f(A,true),f(A,false),f(B,true)); } }

@@ -1,0 +1,90 @@
+meta: [{flag: null},{_: {d: null}, x: {a: null}, f: {c: null}},{s: {b: [2]}},{e: null},{A: {f: null}},{j: null},{}]
+ts: <?xml version="1.0"?><!DOCTYPE a><a c="x&amp;y&quot;" b="1"><!-- c --><d/>t &lt; <![CDATA[<raw>]]><e><f>1</f><f>2</f></e></a>
+pp: <?xml version="1.0"?>
+<!DOCTYPE a>
+<a c="x&amp;y&quot;" b="1">
+	<!-- c -->
+	<d/>
+	t &lt; 
+	<![CDATA[<raw>]]>
+	<e>
+		<f>
+			1
+		</f>
+		<f>
+			2
+		</f>
+	</e>
+</a>
+
+pf: <?xml version="1.0"?><!DOCTYPE a><a c="x&amp;y&quot;" b="1"><!-- c --><d/>t &lt; <![CDATA[<raw>]]><e><f>1</f><f>2</f></e></a>
+at: [a,1,x&y",null,true,[c,b],<a n="&lt;&quot;&#039;&gt;&amp;" c="x&am]
+ch: [Comment: c ,Element:d,PCData:t < ,CData:<raw>,Element:e]
+el: [[d,e],[d],3,d,true,null]
+mod: [<!DOCTYPE dt><r><q k="v"/>a&lt;b&amp;<![CDATA[x]]><!--c--><?pi x?></r>,true,false,null,<!DOCTYPE dt><r>a&lt;b&amp;<![CDATA[x]]><!--c--><?pi x?></r>]
+mv: [<p/>,<q><c/></q>]
+e1: EXC Bad node type, expected Element but found PCData
+e2: EXC Bad node type, unexpected Element
+e3: EXC Bad node type, expected Element but found PCData
+e4: EXC Bad node type, expected Element or Document but found PCData
+e5: EXC Bad node type, expected Element but found Document
+e6: null
+e7: <y/>
+e8: null
+p <a>: EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 3
+s <a>: EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 3
+p <a></b>: EXC haxe.xml.XmlParserException: Expected </a> at line 1 char 6
+s <a></b>: EXC haxe.xml.XmlParserException: Expected </a> at line 1 char 6
+p </a>: EXC haxe.xml.XmlParserException: Unexpected </a>, tag is not open at line 1 char 3
+s </a>: EXC haxe.xml.XmlParserException: Unexpected </a>, tag is not open at line 1 char 3
+p <a b></a>: EXC haxe.xml.XmlParserException: Expected = at line 1 char 4
+s <a b></a>: EXC haxe.xml.XmlParserException: Expected = at line 1 char 4
+p <a b=1/>: EXC haxe.xml.XmlParserException: Expected " at line 1 char 5
+s <a b=1/>: EXC haxe.xml.XmlParserException: Expected " at line 1 char 5
+p <a b='1' b='2'/>: EXC haxe.xml.XmlParserException: Duplicate attribute [b] at line 1 char 10
+s <a b='1' b='2'/>: EXC haxe.xml.XmlParserException: Duplicate attribute [b] at line 1 char 10
+p text: text
+s text: text
+p : 
+s : 
+p <a>&foo;&#65;&#x42;</a>: <a>&amp;foo;AB</a>
+s <a>&foo;&#65;&#x42;</a>: EXC haxe.xml.XmlParserException: Undefined entity: foo at line 1 char 7
+p <a: EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 2
+s <a: EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 2
+p <a/><b/>: <a/><b/>
+s <a/><b/>: <a/><b/>
+p <!-- x: EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 6
+s <!-- x: EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 6
+p <a b='<'/>: <a b="&lt;"/>
+s <a b='<'/>: EXC haxe.xml.XmlParserException: Invalid unescaped < in attribute value at line 1 char 6
+p <?x: EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 3
+s <?x: EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 3
+p <![CDATA[: EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 9
+s <![CDATA[: EXC haxe.xml.XmlParserException: Unexpected end at line 1 char 9
+p <a:b c:d='1'/>: <a:b c:d="1"/>
+s <a:b c:d='1'/>: <a:b c:d="1"/>
+p <a>
+ <b/>
+</a>: <a>
+ <b/>
+</a>
+s <a>
+ <b/>
+</a>: <a>
+ <b/>
+</a>
+acc: [a,1,false,true,[1,2],<f>1</f><f>2</f>,[d,e]]
+ace: EXC a is missing attribute zz
+acn: EXC a is missing element zz
+aci: EXC a does not only have data
+acd: Document
+ach: q
+ck <a b='1'><i>x</i><i>y</i><k/></a>: <a o="true" b="1"><i>x</i><i>y</i><k/></a>
+ck <a b='x'><k/></a>: EXC In a: invalid attribute value for b
+ck <a><k/></a>: EXC In a: missing required attribute b
+ck <a b='1' z='1'><k/></a>: EXC In a: unexpected attribute z
+ck <a b='1'><i>9</i><k/></a>: EXC In a: element i while expected element k
+ck <a b='1'></a>: EXC In a: Missing element k
+ck <a b='1'><j/><m/><q/></a>: EXC In a: Unexpected element q
+ck <b/>: EXC element b while expected element a
+ck <a b='1'><m/><j/></a>: <a o="true" b="1"><m/><j/></a>

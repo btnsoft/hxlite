@@ -1,0 +1,81 @@
+5 [x]
+6 [trace]
+4 [a,b,c]
+8 [i,i]
+4 [y,x]
+8 [x,y,_]
+3 [a,b]
+4 [a]
+3 []
+3 [a]
+2 [a]
+2 [x]
+4 [a,b,c]
+3 [z]
+2 [a]
+3 [a]
+2 [a]
+2 []
+2 [a]
+2 [a]
+2 [a]
+5 [a,b,c]
+1 + 2 * x_
+{
+	var a = 1, b;
+	trace_('a$b');
+}
+if (a_) b_ else c_
+for (i_ in 0 ... 5) {
+	i_;
+}
+do x_++ while (y_)
+switch x_ {
+	case 1, 2 if (y_):{
+		3;
+	};
+	case __:
+}
+try a_ catch(e:Int) b_
+function f(a = 1) return a_
+{ a : 1, b : 2 }
+((a_ : Int))
+cast(a_, Int)
+@:m(1) x_
+a_ ? b_ : c_
+new A(1, z_)
+a_.b
+a_[1]
+-a_
+{
+	return;
+}
+throw a_
+a_ is Int
+untyped a_
+[a_, b_ => c_]
+v0: 1
+v1: -1
+v2: 1.5
+v3: a
+v4: [1,2]
+v5: {a: 1, b: x}
+v6: true
+v7: null
+v8: 7
+v9: a1
+v10: true
+v11: 12
+v12: false
+v13: EXC Unsupported expression: {pos: {min: 1334, max: 1335, file: Main.hx}, expr: EConst(CIdent(x))}
+v14: EXC Unsupported expression: {pos: {min: 1343, max: 1346, file: Main.hx}, expr: ECall({pos: {min: 1343, max: 1344, file: Main.hx}, expr: EConst(CIdent(f))},[])}
+v15: 1
+v16: 1
+v17: 16
+v18: -6
+v19: 0.5
+v20: 8
+v21: true
+v22: 1
+v23: EXC Unsupported expression: {pos: {min: 1473, max: 1479, file: Main.hx}, expr: EBinop(OpArrow,{pos: {min: 1473, max: 1474, file: Main.hx}, expr: EConst(CInt(1,null))},{pos: {min: 1478, max: 1479, file: Main.hx}, expr: EConst(CInt(2,null))})}
+ct: Array<{ var a : Int; }>

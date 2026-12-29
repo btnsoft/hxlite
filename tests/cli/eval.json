@@ -1,0 +1,265 @@
+{
+  "files": {
+    "Main.hx": "@:dce class Item {\n    public function new() {}\n    public function hidden() return 1;\n    @:keep public function kept() return 2;\n}\nclass Main {\n    static function main() {\n        var x:Dynamic = new Item(), l:Dynamic = new List<Int>();\n        trace(#if (dce==\"std\") \"std\" #elseif (dce==\"no\") \"no\" #else \"full\" #end);\n        trace(x.hidden != null, x.kept(), l.first != null, l);\n    }\n}\n"
+  },
+  "cases": {
+    "dce_default": {
+      "args": [
+        "run",
+        "Main.hx"
+      ],
+      "stdout": "Main.hx:9: std\nMain.hx:10: false,2,false,haxe.ds.List\n"
+    },
+    "dce_std": {
+      "args": [
+        "run",
+        "-dce",
+        "std",
+        "Main.hx"
+      ],
+      "stdout": "Main.hx:9: std\nMain.hx:10: false,2,false,haxe.ds.List\n"
+    },
+    "dce_no": {
+      "args": [
+        "run",
+        "-dce",
+        "no",
+        "Main.hx"
+      ],
+      "stdout": "Main.hx:9: no\nMain.hx:10: true,2,true,{}\n"
+    },
+    "dce_full": {
+      "args": [
+        "run",
+        "-dce",
+        "full",
+        "Main.hx"
+      ],
+      "stdout": "Main.hx:9: full\nMain.hx:10: true,2,true,{}\n"
+    },
+    "dce_invalid": {
+      "args": [
+        "run",
+        "-dce",
+        "invalid",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stderr": "Error: : Invalid DCE mode, expected std | full | no.\n"
+    },
+    "long_std": {
+      "args": [
+        "run",
+        "--dce",
+        "std",
+        "Main.hx"
+      ],
+      "stdout": "Main.hx:9: std\nMain.hx:10: false,2,false,haxe.ds.List\n"
+    },
+    "long_no": {
+      "args": [
+        "run",
+        "--dce",
+        "no",
+        "Main.hx"
+      ],
+      "stdout": "Main.hx:9: no\nMain.hx:10: true,2,true,{}\n"
+    },
+    "long_full": {
+      "args": [
+        "run",
+        "--dce",
+        "full",
+        "Main.hx"
+      ],
+      "stdout": "Main.hx:9: full\nMain.hx:10: true,2,true,{}\n"
+    },
+    "long_invalid": {
+      "args": [
+        "run",
+        "--dce",
+        "invalid",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stderr": "Error: : Invalid DCE mode, expected std | full | no.\n"
+    },
+    "blit_overflow": {
+      "files": {
+        "Main.hx": "class Main { static function main() { try { var v = new haxe.ds.Vector<Int>(2); haxe.ds.Vector.blit(v, 1, v, 0, 2); } catch (e:Dynamic) trace(\"caught\", e); } }"
+      },
+      "args": [
+        "run",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stderr": "Invalid_argument(\"Array.blit\")\n"
+    },
+    "blit_end": {
+      "files": {
+        "Main.hx": "class Main { static function main() { try { var v = new haxe.ds.Vector<Int>(2); haxe.ds.Vector.blit(v, 2, v, 0, 1); } catch (e:Dynamic) trace(\"caught\", e); } }"
+      },
+      "args": [
+        "run",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stderr": "Invalid_argument(\"Array.blit\")\n"
+    },
+    "blit_negative": {
+      "files": {
+        "Main.hx": "class Main { static function main() { try { var v = new haxe.ds.Vector<Int>(2); haxe.ds.Vector.blit(v, 0, v, 0, -1); } catch (e:Dynamic) trace(\"caught\", e); } }"
+      },
+      "args": [
+        "run",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stderr": "Invalid_argument(\"Array.blit\")\n"
+    },
+    "group_missing": {
+      "files": {
+        "Main.hx": "class Main { static function main() { try { trace(~/(x)/.replace(\"x\", \"$2\")); } catch (e:Dynamic) trace(\"caught\", e); } }"
+      },
+      "args": [
+        "run",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stderr": "Error: Pcre2.replace_first: backreference denotes nonexistent subpattern\n"
+    },
+    "group_ten": {
+      "files": {
+        "Main.hx": "class Main { static function main() { try { trace(~/(x)/g.replace(\"no match\", \"$10\")); } catch (e:Dynamic) trace(\"caught\", e); } }"
+      },
+      "args": [
+        "run",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stderr": "Error: Pcre2.replace: backreference denotes nonexistent subpattern\n"
+    },
+    "group_plus": {
+      "files": {
+        "Main.hx": "class Main { static function main() { try { trace(~/x/.replace(\"x\", \"$+\")); } catch (e:Dynamic) trace(\"caught\", e); } }"
+      },
+      "args": [
+        "run",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stderr": "Error: Pcre2.replace_first: no backreferences\n"
+    },
+    "group_plus_none": {
+      "files": {
+        "Main.hx": "class Main { static function main() { try { trace(~/x/g.replace(\"abc\", \"$+\")); } catch (e:Dynamic) trace(\"caught\", e); } }"
+      },
+      "args": [
+        "run",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stderr": "Error: Pcre2.replace: no backreferences\n"
+    },
+    "map_utf8": {
+      "files": {
+        "Main.hx": "class Main { static function main() { try { trace(~/b*/g.map(\"日本\", r -> { Sys.println(r.matchedPos().pos); return \"-\"; })); } catch (e:Dynamic) trace(\"caught\", e); } }"
+      },
+      "args": [
+        "run",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stdout": "0\n",
+      "stderr": "Pcre2.Error(2)\n"
+    },
+    "map_empty": {
+      "files": {
+        "Main.hx": "class Main { static function main() { try { trace(~/(?=é)/g.map(\"aé\", r -> r.matched(0))); } catch (e:Dynamic) trace(\"caught\", e); } }"
+      },
+      "args": [
+        "run",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stderr": "Pcre2.Error(2)\n"
+    },
+    "match_negative": {
+      "files": {
+        "Main.hx": "class Main { static function main() { try { trace(~/./.matchSub(\"abc\", -1)); } catch (e:Dynamic) trace(\"caught\", e); } }"
+      },
+      "args": [
+        "run",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stderr": "Invalid_argument(\"Pcre2.pcre2_match_stub: illegal position\")\n"
+    },
+    "match_past_end": {
+      "files": {
+        "Main.hx": "class Main { static function main() { try { trace(~/./.matchSub(\"abc\", 4)); } catch (e:Dynamic) trace(\"caught\", e); } }"
+      },
+      "args": [
+        "run",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stderr": "Invalid_argument(\"Pcre2.pcre2_match_stub: illegal position\")\n"
+    },
+    "match_before_start": {
+      "files": {
+        "Main.hx": "class Main { static function main() { try { trace(~/./.matchSub(\"abc\", -2, 1)); } catch (e:Dynamic) trace(\"caught\", e); } }"
+      },
+      "args": [
+        "run",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stderr": "Invalid_argument(\"String.sub / Bytes.sub\")\n"
+    },
+    "date_infinity": {
+      "files": {
+        "Main.hx": "class Main { static function main() { try { trace(Date.fromTime(Math.POSITIVE_INFINITY).toString()); } catch (e:Dynamic) trace(\"caught\", e); } }"
+      },
+      "args": [
+        "run",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stderr": "Unix.Unix_error(Unix.EINVAL, \"localtime\", \"\")\n"
+    },
+    "date_negative_infinity": {
+      "files": {
+        "Main.hx": "class Main { static function main() { try { trace(Date.fromTime(Math.NEGATIVE_INFINITY).toString()); } catch (e:Dynamic) trace(\"caught\", e); } }"
+      },
+      "args": [
+        "run",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stderr": "Unix.Unix_error(Unix.EINVAL, \"localtime\", \"\")\n"
+    },
+    "group_zero": {
+      "files": {
+        "Main.hx": "class Main { static function main() { Sys.print(~/(a)/g.replace(\"aa\",\"<$00>$1$$0\")); } }"
+      },
+      "args": [
+        "run",
+        "Main.hx"
+      ],
+      "stdout": "<@hxl@>a$0<@hxl@>a$0"
+    },
+    "vector_sort": {
+      "files": {
+        "Main.hx": "class Main { static function main() { var v = haxe.ds.Vector.fromArrayCopy([2,1]); v.sort((x,y) -> x-y); Sys.print(v.toArray()); } }"
+      },
+      "args": [
+        "run",
+        "-D",
+        "hxl_vector_sort",
+        "Main.hx"
+      ],
+      "stdout": "[1,2]"
+    }
+  }
+}

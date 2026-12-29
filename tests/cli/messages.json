@@ -1,0 +1,330 @@
+{
+  "files": {
+    "Main.hx": "class Main { static function main() { Sys.println(\"ran\"); } }\n",
+    "SetMode.hx": "class SetMode {\n    static function change() {\n        haxe.macro.Compiler.define(\"message.reporting\", \"macro\");\n        haxe.macro.Compiler.define(\"message.log-format\", \"other\");\n    }\n}\n"
+  },
+  "cases": {
+    "logmode_fail_hxml": {
+      "files": {
+        "Main.hx": "class Main { static function main() {  } }\n"
+      },
+      "args": [
+        "check",
+        "-D",
+        "message.log-file=error.log",
+        "-D",
+        "message.log-format=awesome",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stderr": "Invalid message reporting mode: \"awesome\", expected classic | pretty | indent (for -D message.log_format).\n"
+    },
+    "reporting_fail_hxml": {
+      "files": {
+        "Main.hx": "class Main { static function main() {  } }\n"
+      },
+      "args": [
+        "check",
+        "-D",
+        "message.reporting=awesome",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stderr": "Invalid message reporting mode: \"awesome\", expected classic | pretty | indent (for -D message.reporting).\n"
+    },
+    "classic_accepted": {
+      "args": [
+        "run",
+        "-D",
+        "message.reporting=classic",
+        "-D",
+        "message.log_format=classic",
+        "Main.hx"
+      ],
+      "stdout": "ran\n"
+    },
+    "indent_accepted": {
+      "args": [
+        "run",
+        "-D",
+        "message.reporting=indent",
+        "-D",
+        "message.log_format=indent",
+        "Main.hx"
+      ],
+      "stdout": "ran\n"
+    },
+    "pretty_accepted": {
+      "args": [
+        "run",
+        "-D",
+        "message.reporting=pretty",
+        "-D",
+        "message.log_format=pretty",
+        "Main.hx"
+      ],
+      "stdout": "ran\n"
+    },
+    "message_reporting": {
+      "args": [
+        "run",
+        "-D",
+        "message.reporting=invalid",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stdout": "ran\n",
+      "stderr": "Invalid message reporting mode: \"invalid\", expected classic | pretty | indent (for -D message.reporting).\n"
+    },
+    "message_log_format": {
+      "args": [
+        "run",
+        "-D",
+        "message.log-format=invalid",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stdout": "ran\n",
+      "stderr": "Invalid message reporting mode: \"invalid\", expected classic | pretty | indent (for -D message.log_format).\n"
+    },
+    "message_log_format_alias": {
+      "args": [
+        "run",
+        "-D",
+        "message.log_format=invalid",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stdout": "ran\n",
+      "stderr": "Invalid message reporting mode: \"invalid\", expected classic | pretty | indent (for -D message.log_format).\n"
+    },
+    "check": {
+      "args": [
+        "check",
+        "-D",
+        "message.log-format=bad",
+        "-D",
+        "message.reporting=unknown",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stderr": "Invalid message reporting mode: \"unknown\", expected classic | pretty | indent (for -D message.reporting).\nInvalid message reporting mode: \"bad\", expected classic | pretty | indent (for -D message.log_format).\n"
+    },
+    "run_inverted_option_order": {
+      "args": [
+        "run",
+        "-D",
+        "message.log-format=bad",
+        "-D",
+        "message.reporting=unknown",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stdout": "ran\n",
+      "stderr": "Invalid message reporting mode: \"unknown\", expected classic | pretty | indent (for -D message.reporting).\nInvalid message reporting mode: \"bad\", expected classic | pretty | indent (for -D message.log_format).\n"
+    },
+    "run_merged_streams": {
+      "args": [
+        "run",
+        "-D",
+        "message.log-format=bad",
+        "-D",
+        "message.reporting=unknown",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "merge": true,
+      "stdout": "ran\nInvalid message reporting mode: \"unknown\", expected classic | pretty | indent (for -D message.reporting).\nInvalid message reporting mode: \"bad\", expected classic | pretty | indent (for -D message.log_format).\n"
+    },
+    "no_explicit_value": {
+      "args": [
+        "run",
+        "--define",
+        "message.log-format",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stdout": "ran\n",
+      "stderr": "Invalid message reporting mode: \"1\", expected classic | pretty | indent (for -D message.log_format).\n"
+    },
+    "empty_value": {
+      "args": [
+        "run",
+        "-D",
+        "message.reporting=",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stdout": "ran\n",
+      "stderr": "Invalid message reporting mode: \"\", expected classic | pretty | indent (for -D message.reporting).\n"
+    },
+    "case_sensitive": {
+      "args": [
+        "run",
+        "-D",
+        "message.reporting=Pretty",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stdout": "ran\n",
+      "stderr": "Invalid message reporting mode: \"Pretty\", expected classic | pretty | indent (for -D message.reporting).\n"
+    },
+    "last_value": {
+      "args": [
+        "run",
+        "-D",
+        "message.reporting=x",
+        "-D",
+        "message.reporting=classic",
+        "Main.hx"
+      ],
+      "stdout": "ran\n"
+    },
+    "last_alias": {
+      "args": [
+        "run",
+        "-D",
+        "message.log_format=bad",
+        "-D",
+        "message.log-format=indent",
+        "Main.hx"
+      ],
+      "stdout": "ran\n"
+    },
+    "overridden_alias": {
+      "args": [
+        "run",
+        "-D",
+        "message.log-format=x",
+        "-D",
+        "message.log_format=y=z",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stdout": "ran\n",
+      "stderr": "Invalid message reporting mode: \"y=z\", expected classic | pretty | indent (for -D message.log_format).\n"
+    },
+    "macro_settings": {
+      "args": [
+        "run",
+        "-D",
+        "message.log-format=bad",
+        "-D",
+        "message.reporting=unknown",
+        "--macro",
+        "SetMode.change()",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stdout": "ran\n",
+      "stderr": "Invalid message reporting mode: \"macro\", expected classic | pretty | indent (for -D message.reporting).\nInvalid message reporting mode: \"other\", expected classic | pretty | indent (for -D message.log_format).\n"
+    },
+    "macro_and_failed_typing": {
+      "files": {
+        "Main.hx": "class Main { static function main() { unknown; } }\n"
+      },
+      "args": [
+        "run",
+        "-D",
+        "message.log-format=bad",
+        "-D",
+        "message.reporting=unknown",
+        "--macro",
+        "SetMode.change()",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stderr": "Main.hx:1:39: error[NAME_UNKNOWN] Unknown identifier : unknown\nInvalid message reporting mode: \"macro\", expected classic | pretty | indent (for -D message.reporting).\nInvalid message reporting mode: \"other\", expected classic | pretty | indent (for -D message.log_format).\n"
+    },
+    "warning": {
+      "files": {
+        "Main.hx": "class Main { static function main() { var n = 1; $type(n); Sys.println(\"ran\"); } }\n"
+      },
+      "args": [
+        "run",
+        "-D",
+        "message.log-format=bad",
+        "-D",
+        "message.reporting=unknown",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stdout": "ran\n",
+      "stderr": "Main.hx:1:56: warning (WInfo) Int\nInvalid message reporting mode: \"unknown\", expected classic | pretty | indent (for -D message.reporting).\nInvalid message reporting mode: \"bad\", expected classic | pretty | indent (for -D message.log_format).\n"
+    },
+    "type_error": {
+      "files": {
+        "Main.hx": "class Main { static function main() { unknown; } }\n"
+      },
+      "args": [
+        "run",
+        "-D",
+        "message.log-format=bad",
+        "-D",
+        "message.reporting=unknown",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stderr": "Main.hx:1:39: error[NAME_UNKNOWN] Unknown identifier : unknown\nInvalid message reporting mode: \"unknown\", expected classic | pretty | indent (for -D message.reporting).\nInvalid message reporting mode: \"bad\", expected classic | pretty | indent (for -D message.log_format).\n"
+    },
+    "parse_error": {
+      "files": {
+        "Main.hx": "class Main { static function main() { var ; } }\n"
+      },
+      "args": [
+        "run",
+        "-D",
+        "message.log-format=bad",
+        "-D",
+        "message.reporting=unknown",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stderr": "Main.hx:1:39: error[PARSE_IDENTIFIER] Missing variable identifier\nInvalid message reporting mode: \"unknown\", expected classic | pretty | indent (for -D message.reporting).\nInvalid message reporting mode: \"bad\", expected classic | pretty | indent (for -D message.log_format).\n"
+    },
+    "exception": {
+      "files": {
+        "Main.hx": "class Main { static function main() { throw \"boom\"; } }\n"
+      },
+      "args": [
+        "run",
+        "-D",
+        "message.log-format=bad",
+        "-D",
+        "message.reporting=unknown",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stderr": "Main.hx:1: Uncaught exception boom\nInvalid message reporting mode: \"unknown\", expected classic | pretty | indent (for -D message.reporting).\nInvalid message reporting mode: \"bad\", expected classic | pretty | indent (for -D message.log_format).\n"
+    },
+    "exit_zero": {
+      "files": {
+        "Main.hx": "class Main { static function main() { Sys.exit(0); } }\n"
+      },
+      "args": [
+        "run",
+        "-D",
+        "message.log-format=bad",
+        "-D",
+        "message.reporting=unknown",
+        "Main.hx"
+      ],
+      "stderr": "Invalid message reporting mode: \"unknown\", expected classic | pretty | indent (for -D message.reporting).\nInvalid message reporting mode: \"bad\", expected classic | pretty | indent (for -D message.log_format).\n"
+    },
+    "exit_nonzero": {
+      "files": {
+        "Main.hx": "class Main { static function main() { Sys.exit(7); } }\n"
+      },
+      "args": [
+        "run",
+        "-D",
+        "message.log-format=bad",
+        "-D",
+        "message.reporting=unknown",
+        "Main.hx"
+      ],
+      "exit": 7,
+      "stderr": "Invalid message reporting mode: \"unknown\", expected classic | pretty | indent (for -D message.reporting).\nInvalid message reporting mode: \"bad\", expected classic | pretty | indent (for -D message.log_format).\n"
+    }
+  }
+}

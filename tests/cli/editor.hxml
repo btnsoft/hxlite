@@ -1,0 +1,4 @@
+-cp tests/cli
+--main Main
+--interp
+--no-output

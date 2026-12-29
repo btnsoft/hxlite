@@ -1,0 +1,1 @@
+abstract M(Float) from Float { @:to public static function f(a:Float):Int return Std.int(a); public static function k(x:M) return f(x) + M.f(x); public function j() return f(this); } class Main { static function main() { var m:M = 2.5; trace(M.k(m)); trace(m.j()); } }

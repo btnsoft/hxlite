@@ -1,0 +1,1 @@
+abstract M(Float) { public static inline function _new(a:Float):Float return a; public static function of(a:Float):M return new M(a); @:to function f():Float return this; } class Main { static function main() { trace((M.of(2.5):Float), (new M(3):Float)); } }

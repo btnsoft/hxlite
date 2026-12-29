@@ -1,0 +1,126 @@
+Main.hx:4: error,Null Access
+Main.hx:4: error,Null Access
+Main.hx:4: error,Null Access
+Main.hx:4: error,Null Access
+Main.hx:4: error,Null Access
+Main.hx:4: error,Null Access
+Main.hx:4: null
+Main.hx:4: null
+Main.hx:4: error,Null Access
+Main.hx:4: error,Null Access
+Main.hx:4: null
+Main.hx:4: error,Null Access
+Main.hx:4: null
+Main.hx:4: null
+Main.hx:4: error,Unexpected value true, expected Array
+Main.hx:4: error,Unexpected value VTrue(true), expected string
+Main.hx:4: error,Unexpected value VTrue(true), expected array
+Main.hx:4: error,Unexpected value VTrue(true), expected int
+Main.hx:4: error,Unexpected value VTrue(true), expected string
+Main.hx:4: error,Unexpected value VTrue(true), expected number
+Main.hx:4: null
+Main.hx:4: null
+Main.hx:4: error,Unexpected value VTrue(true), expected string
+Main.hx:4: error,Unexpected value VTrue(true), expected enum value
+Main.hx:4: null
+Main.hx:4: error,Unexpected value true, expected Array
+Main.hx:4: true
+Main.hx:4: true
+Main.hx:4: error,Unexpected value 5, expected Array
+Main.hx:4: error,Unexpected value VInt32(5), expected string
+Main.hx:4: error,Unexpected value VInt32(5), expected array
+Main.hx:4: 
+Main.hx:4: error,Unexpected value VInt32(5), expected string
+Main.hx:4: 2.23606797749979
+Main.hx:4: null
+Main.hx:4: 5
+Main.hx:4: error,Unexpected value VInt32(5), expected string
+Main.hx:4: error,Unexpected value VInt32(5), expected enum value
+Main.hx:4: null
+Main.hx:4: error,Unexpected value 5, expected Array
+Main.hx:4: 5
+Main.hx:4: 5
+Main.hx:4: error,Unexpected value 1.5, expected Array
+Main.hx:4: error,Unexpected value VFloat(1.5), expected string
+Main.hx:4: error,Unexpected value VFloat(1.5), expected array
+Main.hx:4: b
+Main.hx:4: error,Unexpected value VFloat(1.5), expected string
+Main.hx:4: 1.22474487139158894
+Main.hx:4: null
+Main.hx:4: 1
+Main.hx:4: error,Unexpected value VFloat(1.5), expected string
+Main.hx:4: error,Unexpected value VFloat(1.5), expected enum value
+Main.hx:4: null
+Main.hx:4: error,Unexpected value 1.5, expected Array
+Main.hx:4: 1.5
+Main.hx:4: 1.5
+Main.hx:4: error,Unexpected value q, expected Array
+Main.hx:4: 1q2
+Main.hx:4: error,Unexpected value VString(q), expected array
+Main.hx:4: error,Unexpected value VString(q), expected int
+Main.hx:4: [abc]
+Main.hx:4: error,Unexpected value VString(q), expected number
+Main.hx:4: null
+Main.hx:4: null
+Main.hx:4: null
+Main.hx:4: error,Unexpected value VString(q), expected enum value
+Main.hx:4: null
+Main.hx:4: error,Unexpected value q, expected Array
+Main.hx:4: q
+Main.hx:4: q
+Main.hx:4: 1
+Main.hx:4: error,Unexpected value VArray([1,2]), expected string
+Main.hx:4: [1,1,2]
+Main.hx:4: error,Unexpected value VArray([1,2]), expected int
+Main.hx:4: error,Unexpected value VArray([1,2]), expected string
+Main.hx:4: error,Unexpected value VArray([1,2]), expected number
+Main.hx:4: null
+Main.hx:4: null
+Main.hx:4: error,Unexpected value VArray([1,2]), expected string
+Main.hx:4: error,Unexpected value VArray([1,2]), expected enum value
+Main.hx:4: null
+Main.hx:4: 2
+Main.hx:4: [1,2]
+Main.hx:4: [1,2]
+Main.hx:4: error,Unexpected value {a: 1}, expected Array
+Main.hx:4: error,Unexpected value VObject({a: 1}), expected string
+Main.hx:4: error,Unexpected value VObject({a: 1}), expected array
+Main.hx:4: error,Unexpected value VObject({a: 1}), expected int
+Main.hx:4: error,Unexpected value VObject({a: 1}), expected string
+Main.hx:4: error,Unexpected value VObject({a: 1}), expected number
+Main.hx:4: null
+Main.hx:4: null
+Main.hx:4: error,Unexpected value VObject({a: 1}), expected string
+Main.hx:4: error,Unexpected value VObject({a: 1}), expected enum value
+Main.hx:4: null
+Main.hx:4: error,Unexpected value {a: 1}, expected Array
+Main.hx:4: {a: 1}
+Main.hx:4: {a: 1}
+Main.hx:4: error,Unexpected value Class<Main>, expected Array
+Main.hx:4: error,Unexpected value VPrototype(Class<Main>), expected string
+Main.hx:4: error,Unexpected value VPrototype(Class<Main>), expected array
+Main.hx:4: error,Unexpected value VPrototype(Class<Main>), expected int
+Main.hx:4: error,Unexpected value VPrototype(Class<Main>), expected string
+Main.hx:4: error,Unexpected value VPrototype(Class<Main>), expected number
+Main.hx:4: null
+Main.hx:4: null
+Main.hx:4: error,Unexpected value VPrototype(Class<Main>), expected string
+Main.hx:4: error,Unexpected value VPrototype(Class<Main>), expected enum value
+Main.hx:4: Main
+Main.hx:4: error,Unexpected value Class<Main>, expected Array
+Main.hx:4: Class<Main>
+Main.hx:4: Class<Main>
+Main.hx:4: error,Unexpected value #fun, expected Array
+Main.hx:4: error,Unexpected value VFunction(#fun), expected string
+Main.hx:4: error,Unexpected value VFunction(#fun), expected array
+Main.hx:4: error,Unexpected value VFunction(#fun), expected int
+Main.hx:4: error,Unexpected value VFunction(#fun), expected string
+Main.hx:4: error,Unexpected value VFunction(#fun), expected number
+Main.hx:4: null
+Main.hx:4: null
+Main.hx:4: error,Unexpected value VFunction(#fun), expected string
+Main.hx:4: error,Unexpected value VFunction(#fun), expected enum value
+Main.hx:4: null
+Main.hx:4: error,Unexpected value #fun, expected Array
+Main.hx:4: #fun
+Main.hx:4: #fun

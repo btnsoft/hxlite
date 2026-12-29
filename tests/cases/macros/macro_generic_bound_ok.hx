@@ -1,0 +1,7 @@
+@:genericBuild(M.build()) class Box<A:Bool> {}
+class Main {
+    static function main() {
+        var x:Box<Bool> = 3;
+        Sys.println(x);
+    }
+}

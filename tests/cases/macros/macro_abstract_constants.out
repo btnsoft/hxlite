@@ -1,0 +1,33 @@
+EA.A FVar(AccInline,AccNever) cast 1 | EA | TCast
+EA.B FVar(AccInline,AccNever) cast -2 | EA | TCast
+EA.C FVar(AccInline,AccNever) cast -1 | EA | TCast
+EA.D FVar(AccInline,AccNever) cast 3 | EA | TCast
+EA.E FVar(AccInline,AccNever) cast 7 | EA | TCast
+EA.F FVar(AccInline,AccNever) 8 | Int | TConst
+EA.G FVar(AccInline,AccNever) 9 | Int | TConst
+EA.N FVar(AccInline,AccNever) cast -3 | EA | TCast
+EA.P FVar(AccNormal,AccNormal) cast 5 | EA | TCast
+EA.Q FVar(AccNormal,AccNever) cast 6 | EA | TCast
+EA.R FVar(AccInline,AccNever) cast 1 | EA | TCast
+EA.f FMethod(MethInline) function() return 4 | () -> EA | TFunction
+EA.H FVar(AccInline,AccNever) cast -16711936 | EA | TCast
+ES.A FVar(AccInline,AccNever) cast "a" | ES | TCast
+ES.B FVar(AccInline,AccNever) cast "B" | ES | TCast
+ES.X FVar(AccInline,AccNever) cast "x" | ES | TCast
+AB.A FVar(AccInline,AccNever) cast 1 | AB | TCast
+AB.C FVar(AccNormal,AccNormal) cast 3 | AB | TCast
+AB.D FVar(AccInline,AccNever) 1 | Float | TConst
+AB.S FVar(AccInline,AccNever) "s" | String | TConst
+AB.M FVar(AccInline,AccNever) cast -1 | AB | TCast
+AF.A FVar(AccInline,AccNever) cast 1 | AF | TCast
+AF.B FVar(AccInline,AccNever) cast 1.5 | AF | TCast
+AT.A FVar(AccInline,AccNever) cast 1 | AT | TCast
+AT.i FMethod(MethInline) function(v:Int) return cast v | (v : Int) -> AT | TFunction
+CL.A FVar(AccInline,AccNever) 1 | Int | TConst
+CL.B FVar(AccInline,AccNever) 1 | Float | TConst
+CL.C FVar(AccInline,AccNever) cast 1 | EA | TCast
+CL.D FVar(AccInline,AccNever) 3 | Int | TConst
+CL.E FVar(AccNormal,AccNever) cast 2 | EA | TCast
+CL.F FVar(AccInline,AccNever) cast 3 | Dynamic | TCast
+CL.g FVar(AccNormal,AccNormal) cast 4 | EA | TCast
+CL.h FVar(AccNormal,AccCtor) 5 | Float | TConst

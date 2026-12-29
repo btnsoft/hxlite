@@ -1,0 +1,3 @@
+class Main { static function rep(s:String, n:Int) return StringTools.rpad("", s, n * s.length); static function t(r:EReg, s:String) Sys.println(try "" + r.match(s) catch (e) "EXC " + e.message);
+static function main() { t(~/a*c/, rep("a", 5000)); t(~/[a-z ]+:/, rep("the quick fox ", 400)); t(~/".*"/, "\"" + rep("word ", 2000)); t(~/\w+@\w+/, rep("a", 6000)); t(~/^\s+|\s+$/g, rep("x y ", 5000)); t(~/\w+@\w+\.com/, rep("lorem ipsum dolor ", 20000)); t(~/\s+$/, "x" + rep(" ", 6000) + "x"); t(~/(\w+)\s+\1/, rep("abc def ", 5000)); t(~/a.*b.*c/, rep("ab", 200)); t(~/[^,]*;/, rep("field ", 2000)); } }
+

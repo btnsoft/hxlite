@@ -1,0 +1,93 @@
+Main.hx:46: other null
+Main.hx:46: other -4
+Main.hx:46: minus
+Main.hx:46: other -1
+Main.hx:46: zero
+Main.hx:46: low
+Main.hx:46: low
+Main.hx:46: three
+Main.hx:46: four
+Main.hx:46: five
+Main.hx:46: six
+Main.hx:46: seven
+Main.hx:46: eight
+Main.hx:46: nine
+Main.hx:46: ten
+Main.hx:46: other 11
+Main.hx:46: other 100000
+Main.hx:48: six late
+Main.hx:50: 1
+Main.hx:50: 2
+Main.hx:50: 3
+Main.hx:50: 4
+Main.hx:50: 5
+Main.hx:50: 10
+Main.hx:50: 0
+Main.hx:50: 0
+Main.hx:51: -
+Main.hx:51: -
+Main.hx:51: a
+Main.hx:51: h
+Main.hx:51: i
+Main.hx:51: k
+Main.hx:51: -
+Main.hx:52: empty
+Main.hx:52: 1
+Main.hx:52: 2
+Main.hx:52: 2
+Main.hx:52: accent
+Main.hx:52: dup
+Main.hx:52: null
+Main.hx:52: guarded
+Main.hx:52: very long
+Main.hx:52: after
+Main.hx:52: end
+Main.hx:52: <zz>
+Main.hx:52: <A>
+Main.hx:54: <long>
+Main.hx:56: a,0
+Main.hx:56: b0,1
+Main.hx:56: b 3,304
+Main.hx:56: b big 9,910
+Main.hx:56: c xy,101
+Main.hx:56: c xy,101
+Main.hx:56: c q,101
+Main.hx:56: d,101
+Main.hx:56: e 3,202
+Main.hx:56: f,202
+Main.hx:56: g a,303
+Main.hx:56: g(g(b 1)),303
+Main.hx:56: h,404
+Main.hx:56: ij,505
+Main.hx:56: ij,606
+Main.hx:56: k 1.5,101
+Main.hx:56: l,707
+Main.hx:57: 1
+Main.hx:57: 2
+Main.hx:57: 3
+Main.hx:57: 4
+Main.hx:57: 5
+Main.hx:57: 6
+Main.hx:58: 11,12,12
+Main.hx:58: 1,12,12
+Main.hx:58: 2,12,12
+Main.hx:58: 3,3,3
+Main.hx:58: 11,4,12
+Main.hx:58: 11,5,12
+Main.hx:58: 6,6,6
+Main.hx:58: 7,7,7
+Main.hx:58: 11,12,8
+Main.hx:58: 9,9,9
+Main.hx:58: 10,10,10
+Main.hx:58: 11,12,12
+Main.hx:59: i1
+Main.hx:59: i2
+Main.hx:59: none
+Main.hx:59: none
+Main.hx:59: none
+Main.hx:59: i11
+Main.hx:59: none
+Main.hx:59: none
+Main.hx:59: none
+Main.hx:60: one 1 two 2 3 four 4,one 1 two 2 3 four 4 five 5 six 6 seven 7 eight 8 nine 9
+Main.hx:61: null enum

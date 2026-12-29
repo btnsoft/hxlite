@@ -1,0 +1,1 @@
+abstract E<A, B>(Dynamic) from A to A from B to B {} class Main { static function s<T>(t:E<Void->T, Void->Void>):T return (t : Dynamic)(); static function main() { var i:Int = s(function():Int return 7); trace(i); var a:String = s(function() return "a"); var b = s(() -> 4); b += 1; trace(a, b); s(function() {}); } }

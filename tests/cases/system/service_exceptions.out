@@ -1,0 +1,18 @@
+Main.hx:28: type D:Type not found 'nope.Nope'
+Main.hx:28: sub type E:Module Main does not define type X
+Main.hx:28: no name D:Empty module name is not allowed
+Main.hx:28: module E:Type not found : Nope
+Main.hx:28: path D:File not found 'nope.txt'
+Main.hx:28: unify D:Null Access
+Main.hx:28: follow D:Null Access
+Main.hx:28: infos D:Invalid expression
+Main.hx:28: empty D:Invalid expression
+Main.hx:28: placed {pos: #pos(Main.hx:28: characters 36-39), expr: EField({pos: #pos(Main.hx:28: characters 36-39), expr: EConst(CIdent(a))},b,Normal)}
+Main.hx:28: inside {pos: #pos(Main.hx:28: characters 36-37), expr: EConst(CIdent(a))}
+Main.hx:28: nowhere D:Invalid expression
+Main.hx:28: type here D:Invalid expression
+Main.hx:28: expr D:Invalid expression
+Main.hx:28: class D:Cannot convert Class<Main> to expr
+Main.hx:28: object {pos: #pos(Main.hx:28: characters 36-39), expr: EObjectDecl([{field: a, name_pos: #pos(Main.hx:28: characters 36-39), quotes: Unquoted, expr: {pos: #pos(Main.hx:28: characters 36-39), expr: EConst(<...>)}}])}
+Main.hx:28: structure TAnonymous(<anonymous>)
+Main.hx:28: arguments null

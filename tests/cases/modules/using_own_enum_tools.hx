@@ -1,0 +1,1 @@
+using Main.X; enum E { A; } class X { public static function getName(e:E):String return "mine"; public static function getConstructors(e:Enum<E>):String return "own"; } class Main { static function main() { trace(A.getName(), E.getConstructors(), A.getIndex()); } }

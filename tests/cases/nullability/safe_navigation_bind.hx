@@ -1,0 +1,5 @@
+class O { public function new() {} public var f:Int->Int = null; public var n:O = null; public function m(x:Int):Int->Int return y -> x + y; public function self() return this; }
+class Main { static function t(s:String, f:()->Dynamic) trace(s, try Std.string(f()) catch (e) "! " + e.message);
+static function main() { var o:O = null, p = new O(); var g:Int->Int = null, h:Int->Int = x -> x * 2; var side = 0;
+t("1", () -> g?.bind(1)); t("2", () -> g?.bind(1)()); t("3", () -> h?.bind(1)()); t("4", () -> o?.m(1)(2)); t("5", () -> p?.m(1)(2)); t("6", () -> o?.n.n.f); t("7", () -> o?.self().self()); t("8", () -> p?.n?.self().f(side++)); t("9", () -> side); t("10", () -> (o?.n).f); t("11", () -> o?.f(1)); t("12", () -> p?.f(1)); t("13", () -> o?.f.bind(1)()); t("14", () -> p?.m.bind(1)()(2)); t("15", () -> o?.m.bind(1)()(2)); t("16", () -> o?.m.bind(1));
+var a:Array<Int> = null; t("17", () -> a?.length); t("18", () -> a?.map(x -> x).length); t("19", () -> a?.copy()[0]); t("21", () -> a?.length + 1); t("22", () -> a?.length == null); t("23", () -> -(a?.length : Int)); t("24", () -> o?.n?.f?.bind(3)()); } }

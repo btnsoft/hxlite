@@ -1,0 +1,1 @@
+interface I extends ArrayAccess<Int> { var length:Int; } class C implements I { public var length:Int = 0; public function new() {} } class Main { static function main() { var c = new C(); $type(c[0]); } }

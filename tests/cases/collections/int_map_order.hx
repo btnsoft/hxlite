@@ -1,0 +1,1 @@
+class Main { static function main() { for (t in [[-1], [-1, 5], [5, -1], [-2, -1], [-1, -2, -3], [1000, 5], [-5, 3, -1000, 77], [-2147483648, 1, 2147483647]]) { var m = new Map(); for (k in t) m[k] = 1; trace([for (k in m.keys()) k]); } } }

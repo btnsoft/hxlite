@@ -1,0 +1,90 @@
+: EXC Invalid char null at position 0
+ : EXC Invalid char null at position 1
+{: EXC Invalid char null at position 1
+[1,: EXC Invalid char null at position 3
+[1 2]: EXC Invalid char 50 at position 3
+{"a"}: EXC Invalid char 125 at position 4
+{"a":}: EXC Invalid char 125 at position 5
+{a:1}: EXC Invalid char 97 at position 1
+tru: EXC Invalid char 116 at position 0
+nul: EXC Invalid char 110 at position 0
+falsee: EXC Invalid char 101 at position 5
+01: EXC Invalid number at position 0: 01
+1.: EXC Invalid number at position 0: 1.
+.5: EXC Invalid char 46 at position 0
+-: EXC Invalid number at position 0: -
+1e: EXC Invalid number at position 0: 1e
+1e5: 100000
+1E+2: 100
+-0: 0
+1e999: null
+99999999999: 99999999999
+2147483648: 2147483648
+-2147483648: -2147483648
+-2147483649: -2147483649
+"a: EXC Unclosed string
+"\q": EXC Invalid escape sequence \q at position 2
+"\u12": EXC Unclosed string
+"\u00e9": "é"
+"\ud83d\ude00": "😀"
+"\/\b\f\n\r\t": "/\b\f\n\r\t"
+[1,2,]: EXC Invalid char 93 at position 5
+[,1]: EXC Invalid char 44 at position 1
+{"a":1,}: EXC Invalid char 125 at position 7
+1 1: EXC Invalid char 49 at position 2
+[] x: EXC Invalid char 120 at position 3
+{"a":1,"a":2}: {"a":2}
+"a\nb": "a\nb"
++1: EXC Invalid char 43 at position 0
+--1: EXC Invalid number at position 0: --
+1.5e-3: 0.0015
+1-2: EXC Invalid number at position 0: 1-
+	[ ]\n: []
+{}: {}
+{"a":{"b":[null,true,false]}}: {"a":{"b":[null,true,false]}}
+'a': EXC Invalid char 39 at position 0
+[1]]: EXC Invalid char 93 at position 3
+"é": "é"
+1.2.3: EXC Invalid number at position 0: 1.2.
+-a: EXC Invalid number at position 0: -a
+0x10: EXC Invalid char 120 at position 1
+[1;2]: EXC Invalid char 59 at position 2
+NaN: EXC Invalid char 78 at position 0
+null: EXC Null Access
+cls: {"x":1,"y":"s"}
+enum: [0,1]
+fn: {"a":1}
+nan: [null,null,1,0.1,1e+21,1e-07,123456789012.5]
+map: {"a":1,"b":2}
+imap: {}
+list: {"length":2,"h":{"item":1,"next":{"item":2,"next":null}},"q":{"item":2,"next":null}}
+date: {"d":null,"s":"\"\\/\t é😀"}
+sp: {
+  "d": "x",
+  "c": {},
+  "a": [
+    1,
+    {
+      "b": []
+    },
+    []
+  ]
+}
+sp2: [
+	[]
+]
+spe: {
+"a": [
+1,
+2
+]
+}
+rep: {"a":["one",2],"b":null}
+repk: [,a,0,1,b,c]
+bytes: {}
+clsv: {}
+str: "a"
+n: null
+i64: {"high":1,"low":2}
+om: {"root":{"left":null,"right":null,"key":0,"_height":1,"value":1}}
+exc: {"e":1.5,"b":true}

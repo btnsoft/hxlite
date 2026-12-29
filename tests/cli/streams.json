@@ -1,0 +1,289 @@
+{
+  "args": [
+    "run",
+    "Main.hx"
+  ],
+  "template": "class Main {\n    static function main() {\n        var input:sys.io.FileInput = cast Sys.stdin();\n        function key() return Sys.getChar(false);\n        function echo() return Sys.getChar(true);\n        function byte() return try input.readByte() catch (_:haxe.io.Eof) -9;\n        function line() return try input.readLine() catch (_:haxe.io.Eof) \"EOF\";\n        @body@\n    }\n}\n",
+  "cases": {
+    "stderr_binary": {
+      "files": {
+        "Main.hx": "class Main {\n    static function main() {\n        var err = Sys.stderr();\n        err.writeString(\"a\\nb\\r\\nc\\r\");\n        err.writeByte(10);\n        err.flush();\n        var bytes = haxe.io.Bytes.ofHex(\"000aff0d0a\");\n        for (i in 0...15000) err.write(bytes);\n        err.writeString(\"end\\n\");\n    }\n}\n"
+      },
+      "stderr_sha256": "5165d9a5b068012bc8823bf7b580378510d5c359d2b093074ea9d3e120b435d3"
+    },
+    "pipe_empty": {
+      "body": "Sys.println([key(), key()]);",
+      "files": {
+        "input": ""
+      },
+      "pipe": "input",
+      "stdout": "[-1,-1]\n"
+    },
+    "pipe_eof": {
+      "body": "Sys.println([key(), key(), key()]);",
+      "files": {
+        "input": "a"
+      },
+      "pipe": "input",
+      "stdout": "[97,-1,-1]\n"
+    },
+    "pipe_utf8_nul": {
+      "body": "Sys.println([for (_ in 0...4) key()]);",
+      "files": {
+        "input": {
+          "fixture": "stdin.dat"
+        }
+      },
+      "pipe": "input",
+      "stdout": "[195,188,0,255]\n"
+    },
+    "pipe_crlf": {
+      "body": "Sys.println([for (_ in 0...5) key()]);",
+      "files": {
+        "input": "a\r\n\n"
+      },
+      "pipe": "input",
+      "stdout": "[97,13,10,10,-1]\n"
+    },
+    "pipe_control_bytes": {
+      "body": "Sys.println([for (_ in 0...4) key()]);",
+      "files": {
+        "input": "\u0003\u0004\u001a\u001b"
+      },
+      "pipe": "input",
+      "stdout": "[3,4,26,27]\n"
+    },
+    "pipe_line_then_key": {
+      "body": "Sys.println(line()); Sys.println([key(), key()]); Sys.println(line());",
+      "files": {
+        "input": "one\ntwo\nthree\n"
+      },
+      "pipe": "input",
+      "stdout": "one\n[-1,-1]\ntwo\n"
+    },
+    "pipe_key_then_line": {
+      "body": "Sys.println([key(), key()]); Sys.println(line()); Sys.println([key(), byte()]);",
+      "files": {
+        "input": "abcd\nxy\n"
+      },
+      "pipe": "input",
+      "stdout": "[97,98]\nEOF\n[99,-9]\n"
+    },
+    "pipe_byte_then_key": {
+      "body": "Sys.println([byte(), key()]); Sys.println(line());",
+      "files": {
+        "input": "abcd\nxy\n"
+      },
+      "pipe": "input",
+      "stdout": "[97,-1]\nbcd\n"
+    },
+    "pipe_key_then_read_all": {
+      "body": "Sys.println([key(), input.readAll().length, key(), key()]);",
+      "files": {
+        "input": "abcd\nxy\n"
+      },
+      "pipe": "input",
+      "stdout": "[97,0,98,99]\n"
+    },
+    "pipe_echo_flush": {
+      "body": "for (_ in 0...3) echo(); Sys.stdout().writeString(\"out\"); Sys.stdout().flush(); Sys.println(echo());",
+      "files": {
+        "input": "abcdefg"
+      },
+      "pipe": "input",
+      "stdout": "out100\nabcd"
+    },
+    "pipe_echo_toggle": {
+      "body": "Sys.println([echo(), key(), echo(), key(), echo()]);",
+      "files": {
+        "input": "a\nb\nc\nd"
+      },
+      "pipe": "input",
+      "stdout": "[97,10,98,10,99]\nabc"
+    },
+    "pipe_echo_eof": {
+      "body": "Sys.println([echo(), echo(), echo()]);",
+      "files": {
+        "input": "ab"
+      },
+      "pipe": "input",
+      "stdout_sha256": "62134227b1da50710f708cbd8250dd71a01db5a64474375ad7ad7cbd89f2dc33"
+    },
+    "pipe_echo_exit": {
+      "body": "Sys.println(echo()); Sys.exit(3);",
+      "files": {
+        "input": "ab"
+      },
+      "pipe": "input",
+      "exit": 3,
+      "stdout": "97\na"
+    },
+    "pipe_echo_throw": {
+      "body": "Sys.println(echo()); throw \"bad\";",
+      "files": {
+        "input": "ab"
+      },
+      "pipe": "input",
+      "exit": 1,
+      "stdout": "97\na",
+      "stderr": "Main.hx:8: Uncaught exception bad\n"
+    },
+    "pipe_echo_stderr": {
+      "body": "Sys.println(echo()); Sys.stderr().writeString(\"err\\n\"); Sys.println(echo());",
+      "files": {
+        "input": "ab"
+      },
+      "pipe": "input",
+      "stdout": "97\n98\nab",
+      "stderr": "err\n"
+    },
+    "pipe_echo_command": {
+      "body": "Sys.println(echo()); Sys.println(Sys.command(\"echo command\")); Sys.println(echo());",
+      "files": {
+        "input": "ab"
+      },
+      "pipe": "input",
+      "stdout": "97\ncommand\n0\n98\nab"
+    },
+    "pipe_command_then_line": {
+      "body": "Sys.println([echo(), key(), echo()]); Sys.command(\"echo command\"); Sys.println(line());",
+      "files": {
+        "input": "ab\nc"
+      },
+      "pipe": "input",
+      "stdout": "[97,98,10]\ncommand\nEOF\na\n"
+    },
+    "pipe_large_keys": {
+      "body": "var sum = 0; for (_ in 0...20000) sum += key(); Sys.println(sum);",
+      "files": {
+        "input": {
+          "repeat": 200000
+        }
+      },
+      "pipe": "input",
+      "stdout": "920000\n"
+    },
+    "pipe_large_read_all": {
+      "body": "Sys.println([byte(), input.readAll().length]);",
+      "files": {
+        "input": {
+          "repeat": 200000
+        }
+      },
+      "pipe": "input",
+      "stdout": "[46,199999]\n"
+    },
+    "pipe_large_byte_then_key": {
+      "body": "Sys.println([byte(), key()]);",
+      "files": {
+        "input": {
+          "repeat": 200000
+        }
+      },
+      "pipe": "input",
+      "stdout": "[46,46]\n"
+    },
+    "pipe_tell": {
+      "body": "Sys.println([input.tell(), byte(), input.tell(), key(), input.tell()]);",
+      "files": {
+        "input": "abcdef"
+      },
+      "pipe": "input",
+      "stdout": "[-1,97,0,-1,0]\n"
+    },
+    "pipe_seek_begin": {
+      "body": "Sys.println([byte(), byte()]); input.seek(1, SeekBegin); Sys.println([byte(), input.tell()]);",
+      "files": {
+        "input": "abcdef"
+      },
+      "pipe": "input",
+      "stdout": "[97,98]\n[99,2]\n"
+    },
+    "pipe_seek_current": {
+      "body": "Sys.println([byte(), byte()]); input.seek(2, SeekCur); Sys.println([byte(), input.tell()]);",
+      "files": {
+        "input": "abcdef"
+      },
+      "pipe": "input",
+      "stdout": "[97,98]\n[101,4]\n"
+    },
+    "file_byte_then_key": {
+      "body": "Sys.println([byte(), input.tell(), key(), input.tell()]); Sys.println(line());",
+      "files": {
+        "input": "abcd\nxy\n"
+      },
+      "input": "input",
+      "stdout": "[97,1,-1,1]\nbcd\n"
+    },
+    "file_key_then_byte": {
+      "body": "Sys.println([key(), input.tell(), byte(), input.tell()]);",
+      "files": {
+        "input": "abcd\nxy\n"
+      },
+      "input": "input",
+      "stdout": "[97,0,-9,0]\n"
+    },
+    "file_seek_begin_and_current": {
+      "body": "Sys.println(byte()); input.seek(3, SeekBegin); Sys.println([byte(), input.tell()]); input.seek(2, SeekCur); Sys.println([byte(), input.tell()]);",
+      "files": {
+        "input": "abcdefghij"
+      },
+      "input": "input",
+      "stdout": "97\n[100,4]\n[103,7]\n"
+    },
+    "file_seek_end": {
+      "body": "input.seek(-2, SeekEnd); Sys.println([byte(), input.tell(), byte(), byte()]); Sys.println(input.eof());",
+      "files": {
+        "input": "abcdefghij"
+      },
+      "input": "input",
+      "stdout": "[105,9,106,-9]\ntrue\n"
+    },
+    "file_rewind": {
+      "body": "Sys.println(input.readAll().length); input.seek(1, SeekBegin); Sys.println([input.readAll().length, byte()]); Sys.println(input.eof());",
+      "files": {
+        "input": "abcdefghij"
+      },
+      "input": "input",
+      "stdout": "10\n[9,-9]\ntrue\n"
+    },
+    "file_seek_then_key": {
+      "body": "input.seek(3, SeekBegin); Sys.println([key(), byte()]);",
+      "files": {
+        "input": "abcdefghij"
+      },
+      "input": "input",
+      "stdout": "[100,-9]\n"
+    },
+    "file_seek_after_key": {
+      "body": "Sys.println([key(), byte(), input.tell()]); input.seek(2, SeekBegin); Sys.println([byte(), input.tell()]);",
+      "files": {
+        "input": {
+          "repeat": 200000
+        }
+      },
+      "input": "input",
+      "stdout": "[46,46,1]\n[46,3]\n"
+    },
+    "file_large_seek": {
+      "body": "Sys.println([byte(), key()]); input.seek(3, SeekBegin); Sys.println([byte(), key()]); input.seek(90000, SeekBegin); Sys.println([byte(), input.tell()]);",
+      "files": {
+        "input": {
+          "repeat": 200000
+        }
+      },
+      "input": "input",
+      "stdout": "[46,46]\n[46,46]\n[46,90001]\n"
+    },
+    "file_past_end": {
+      "body": "Sys.println(byte()); input.seek(-5, SeekEnd); Sys.println([input.tell(), byte()]); input.seek(70000, SeekCur); Sys.println([input.tell(), byte()]);",
+      "files": {
+        "input": {
+          "repeat": 200000
+        }
+      },
+      "input": "input",
+      "stdout": "46\n[199995,46]\n[269996,-9]\n"
+    }
+  }
+}

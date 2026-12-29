@@ -1,0 +1,164 @@
+<class path="S1" params="" module="Main">
+	<extends path="P"/>
+	<new public="1" set="method" line="3"><f a="a:?b:?c">
+	<x path="Int"/>
+	<x path="Int"/>
+	<c path="String"/>
+	<x path="Void"/>
+</f></new>
+	<meta>
+		<m n=":directlyUsed"/>
+		<m n=":rtti"/>
+	</meta>
+</class>
+<class path="S2" params="" module="Main">
+	<extends path="S1"/>
+	<k expr="1" line="4">
+		<x path="Int"/>
+		<meta><m n=":value"><e>1</e></m></meta>
+	</k>
+	<new public="1" set="method" line="4"><f a="a:?b:?c">
+	<x path="Int"/>
+	<x path="Int"/>
+	<c path="String"/>
+	<x path="Void"/>
+</f></new>
+	<meta>
+		<m n=":directlyUsed"/>
+		<m n=":rtti"/>
+	</meta>
+</class>
+<class path="S3" params="" module="Main">
+	<extends path="G"><x path="Int"/></extends>
+	<new public="1" set="method" line="6"><f a="t">
+	<x path="Int"/>
+	<x path="Void"/>
+</f></new>
+	<meta>
+		<m n=":directlyUsed"/>
+		<m n=":rtti"/>
+	</meta>
+</class>
+<class path="S4" params="U" module="Main">
+	<extends path="G"><c path="S4.U"/></extends>
+	<q expr="1" line="7" static="1">
+		<x path="Int"/>
+		<meta><m n=":value"><e>1</e></m></meta>
+	</q>
+	<new public="1" set="method" line="7"><f a="t">
+	<c path="S4.U"/>
+	<x path="Void"/>
+</f></new>
+	<meta>
+		<m n=":directlyUsed"/>
+		<m n=":rtti"/>
+	</meta>
+</class>
+<class path="S5" params="" module="Main">
+	<q expr="1" line="8" static="1">
+		<x path="Int"/>
+		<meta><m n=":value"><e>1</e></m></meta>
+	</q>
+	<dd set="dynamic" line="8"><f a=""><x path="Void"/></f></dd>
+	<meta>
+		<m n=":directlyUsed"/>
+		<m n=":rtti"/>
+	</meta>
+</class>
+<class path="S6" params="" module="Main">
+	<q set="null" expr="1" line="9">
+		<x path="Int"/>
+		<meta><m n=":value"><e>1</e></m></meta>
+	</q>
+	<new public="1" set="method" line="9">
+		<f a=""><x path="Void"/></f>
+		<meta><m n=":compilerGenerated"/></meta>
+	</new>
+	<meta>
+		<m n=":directlyUsed"/>
+		<m n=":rtti"/>
+	</meta>
+</class>
+<class path="S7" params="" module="Main">
+	<extends path="E0"/>
+	<meta>
+		<m n=":directlyUsed"/>
+		<m n=":rtti"/>
+	</meta>
+</class>
+<class path="I" params="" module="Main" interface="1">
+	<get_a public="1" set="method">
+		<f a=""><x path="Int"/></f>
+		<meta>
+			<m n=":compilerGenerated"/>
+			<m n=":noCompletion"/>
+		</meta>
+	</get_a>
+	<get_b public="1" set="method">
+		<f a=""><c path="String"/></f>
+		<meta>
+			<m n=":compilerGenerated"/>
+			<m n=":noCompletion"/>
+		</meta>
+	</get_b>
+	<set_b public="1" set="method">
+		<f a="value">
+			<c path="String"/>
+			<c path="String"/>
+		</f>
+		<meta>
+			<m n=":compilerGenerated"/>
+			<m n=":noCompletion"/>
+		</meta>
+	</set_b>
+	<set_c public="1" set="method">
+		<f a="value">
+			<x path="Int"/>
+			<x path="Int"/>
+		</f>
+		<meta>
+			<m n=":compilerGenerated"/>
+			<m n=":noCompletion"/>
+		</meta>
+	</set_c>
+	<a public="1" get="accessor" set="null"><x path="Int"/></a>
+	<b public="1" get="accessor" set="accessor"><c path="String"/></b>
+	<z public="1" set="method"><f a=""><x path="Void"/></f></z>
+	<c public="1" get="null" set="accessor"><x path="Int"/></c>
+	<meta>
+		<m n=":directlyUsed"/>
+		<m n=":rtti"/>
+	</meta>
+</class>
+<class path="I2" params="" module="Main" interface="1">
+	<set_d public="1" set="method">
+		<f a="value">
+			<x path="Int"/>
+			<x path="Int"/>
+		</f>
+		<meta>
+			<m n=":compilerGenerated"/>
+			<m n=":noCompletion"/>
+		</meta>
+	</set_d>
+	<a public="1" get="accessor" set="null"><x path="Int"/></a>
+	<get_a public="1" set="method"><f a=""><x path="Int"/></f></get_a>
+	<d public="1" set="accessor"><x path="Int"/></d>
+	<meta>
+		<m n=":directlyUsed"/>
+		<m n=":rtti"/>
+	</meta>
+</class>
+<class path="X" params="" module="Main">
+	<extends path="haxe.Exception"/>
+	<new public="1" set="method" line="14"><f a="message:?previous:?native">
+	<c path="String"/>
+	<c path="haxe.Exception"/>
+	<x path="Any"/>
+	<x path="Void"/>
+</f></new>
+	<meta>
+		<m n=":directlyUsed"/>
+		<m n=":rtti"/>
+	</meta>
+</class>

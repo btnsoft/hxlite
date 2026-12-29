@@ -1,0 +1,51 @@
+ok <a x="true" id="1" e="p"><b/><b/></a>
+ok <a x="true" id="1" e="p"><b/><c>zz</c></a>
+In a: Unexpected element c
+In a: Missing element b
+In a: missing required attribute id
+In a: invalid attribute value for id
+In a: unexpected attribute w
+In a: invalid attribute value for e
+element b while expected element a
+In a: element c while expected element b
+In a: Unexpected element d
+ok <a x="true" id="1" e="p"> <b>
+</b><!-- x --> </a>
+In a.b: Unexpected t
+In a: Unexpected element c
+Unexpected element a
+Missing element a
+ok
+ok
+t while expected element p
+element p while expected element q
+ok
+t while expected element q
+Missing element q
+Missing element p
+Unexpected t
+element p while data expected
+element q while data expected
+ok
+ok
+element q while expected element p
+t while expected element p
+No choice possible
+0/0 2/1 4/2 6/3 8/4 10/5 12/6 14/7 16/8 18/9 20/10 22/11 24/12 26/13 28/14 30/15 32/16 34/17 36/18 38/19 
+false
+true
+19 18 17 16 15 14 13 12 11 10 9 8 7 6 5 4 3 2 1 
+hey
+true
+hey
+Not implemented
+404POSTtext/htmlfile
+Not implemented for this platform
+Not implemented for this platform
+1
+2
+a1
+b2
+TClass(Class<sys.net.Address>)
+167772161 127.0.0.1
+-3 3

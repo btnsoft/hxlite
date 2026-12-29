@@ -1,0 +1,1 @@
+class Main { static function main() { var haxe = 20; Sys.println(std.haxe.crypto.Md5.encode("")); var Std = 5; Sys.println(std.Std.int(4.5)); Sys.println(Std); var x:std.haxe.io.Bytes = std.haxe.io.Bytes.alloc(3); Sys.println(x.length); Sys.println(std.haxe.ds.Option.None); var y = new std.haxe.ds.List<Int>(); Sys.println(y.length); } }

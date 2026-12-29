@@ -1,0 +1,43 @@
+empty 0
+str 6
+  FilePos(Method(Main,main),Main.hx,17,7)
+  FilePos(Method(A,s),Main.hx,9,64)
+  FilePos(LocalFunction(1),Main.hx,9,47)
+  FilePos(Method(A,m),Main.hx,7,3)
+  FilePos(Method(A,m),Main.hx,7,3)
+  FilePos(Method(A,m),Main.hx,6,15)
+after 6
+  FilePos(Method(Main,main),Main.hx,17,7)
+  FilePos(Method(A,s),Main.hx,9,64)
+  FilePos(LocalFunction(1),Main.hx,9,47)
+  FilePos(Method(A,m),Main.hx,7,3)
+  FilePos(Method(A,m),Main.hx,7,3)
+  FilePos(Method(A,m),Main.hx,6,15)
+call 2
+  FilePos(Method(A,cs),Main.hx,10,30)
+  FilePos(Method(Main,main),Main.hx,19,16)
+exc 2
+  FilePos(Method(Main,main),Main.hx,20,7)
+  FilePos(Method(Main,thrower),Main.hx,14,28)
+e.stack 2
+  FilePos(Method(Main,thrower),Main.hx,14,34)
+  FilePos(Method(Main,main),Main.hx,20,7)
+Exception: éx
+Called from Main.thrower (Main.hx line 14 column 34)
+Called from Main.main (Main.hx line 20 column 7)
+rethrown 2
+  FilePos(Method(Main,thrower),Main.hx,14,34)
+  FilePos(Method(Main,main),Main.hx,21,13)
+outer 1
+  FilePos(Method(Main,main),Main.hx,22,39)
+Exception: éx
+Called from Main.thrower (Main.hx line 14 column 34)
+Called from Main.main (Main.hx line 22 column 13)
+
+Next Exception: outer
+Called from Main.main (Main.hx line 22 column 39)
+reflect 2
+  FilePos(Method(Main,thrower),Main.hx,14,34)
+  FilePos(Method(Main,main),Main.hx,23,9)
+made 1
+  FilePos(Method(Main,main),Main.hx,24,11)

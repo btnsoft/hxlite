@@ -1,0 +1,1 @@
+class Main { extern static inline function getMap<K, T>(k:K, t:T):Map<K, T> { var m = new Map<K, T>(); return m; } static function f<Q>(q:Q) return getMap(q, 1); static function main() { trace(f(1)); } }

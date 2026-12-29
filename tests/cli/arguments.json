@@ -1,0 +1,121 @@
+{
+  "files": {
+    "Main.hx": "class Main {\n    static macro function snapshot() {\n        Sys.println(haxe.macro.Compiler.getConfiguration().args.join(\"|\"));\n        return macro 0;\n    }\n    static function main() {\n        var marker = snapshot();\n        Sys.println(\"ran\");\n    }\n}\n",
+    "file with spaces": "hello",
+    "one/sample": "data"
+  },
+  "cases": {
+    "empty_check": {
+      "args": [
+        "check",
+        "Main.hx"
+      ],
+      "stdout": "-main|Main|--interp|--no-output\n"
+    },
+    "empty_run": {
+      "args": [
+        "run",
+        "Main.hx",
+        "game",
+        "--flag"
+      ],
+      "stdout": "-main|Main|--interp\nran\n"
+    },
+    "defines_check": {
+      "args": [
+        "check",
+        "--define",
+        "tag=ok",
+        "-p",
+        "one",
+        "--resource",
+        "sample@name",
+        "--class-path",
+        "two",
+        "-D",
+        "test=1",
+        "Main.hx"
+      ],
+      "stdout": "-main|Main|--interp|--define|tag=ok|-p|one|--resource|sample@name|--class-path|two|-D|test=1|--no-output\n"
+    },
+    "defines_run": {
+      "args": [
+        "run",
+        "--define",
+        "tag=ok",
+        "-p",
+        "one",
+        "--resource",
+        "sample@name",
+        "--class-path",
+        "two",
+        "-D",
+        "test=1",
+        "Main.hx",
+        "game",
+        "--flag"
+      ],
+      "stdout": "-main|Main|--interp|--define|tag=ok|-p|one|--resource|sample@name|--class-path|two|-D|test=1\nran\n"
+    },
+    "macro_check": {
+      "args": [
+        "check",
+        "-cp",
+        "one",
+        "-r",
+        "sample@v",
+        "--macro",
+        "haxe.macro.Compiler.define('other','1')",
+        "-cp",
+        "two",
+        "Main.hx"
+      ],
+      "stdout": "-main|Main|--interp|-cp|one|-r|sample@v|--macro|haxe.macro.Compiler.define('other','1')|-cp|two|--no-output\n"
+    },
+    "macro_run": {
+      "args": [
+        "run",
+        "-cp",
+        "one",
+        "-r",
+        "sample@v",
+        "--macro",
+        "haxe.macro.Compiler.define('other','1')",
+        "-cp",
+        "two",
+        "Main.hx",
+        "game",
+        "--flag"
+      ],
+      "stdout": "-main|Main|--interp|-cp|one|-r|sample@v|--macro|haxe.macro.Compiler.define('other','1')|-cp|two\nran\n"
+    },
+    "spaces_check": {
+      "args": [
+        "check",
+        "-D",
+        "tag=two words",
+        "-resource",
+        "file with spaces",
+        "-D",
+        "tag=last",
+        "Main.hx"
+      ],
+      "stdout": "-main|Main|--interp|-D|tag=two words|-resource|file with spaces|-D|tag=last|--no-output\n"
+    },
+    "spaces_run": {
+      "args": [
+        "run",
+        "-D",
+        "tag=two words",
+        "-resource",
+        "file with spaces",
+        "-D",
+        "tag=last",
+        "Main.hx",
+        "game",
+        "--flag"
+      ],
+      "stdout": "-main|Main|--interp|-D|tag=two words|-resource|file with spaces|-D|tag=last\nran\n"
+    }
+  }
+}

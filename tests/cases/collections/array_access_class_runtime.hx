@@ -1,0 +1,1 @@
+class A implements ArrayAccess<Int> { public var length:Int = 1; public function new() {} } class Main { static function main() { try { for (x in new A()) trace(x); } catch (e) trace(e.message); try { new A()[0] = 2; } catch (e) trace(e.message); } }

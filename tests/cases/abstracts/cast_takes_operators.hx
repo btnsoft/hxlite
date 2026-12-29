@@ -1,0 +1,1 @@
+class Main { static function main() { var w = 2.5; var i:Int = cast (w : Float) * 2; trace(i); var b = !cast (true) || true; trace(b); var c = [cast (w) + 1, 2]; trace(c); var f = cast (w) ?? 3; trace(f); trace(1 + cast (w) * 2 + 1); var x:Array<Int> = cast ([1]); trace(x); if (cast (w) == 2.5 && w > 1) trace("y"); } }

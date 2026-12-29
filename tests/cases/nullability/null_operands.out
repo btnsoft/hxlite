@@ -1,0 +1,62 @@
+Main.hx:3: ! OutsideBounds
+Main.hx:3: ! OutsideBounds
+Main.hx:3: ! OutsideBounds
+Main.hx:3: ! OutsideBounds
+Main.hx:3: ! Null Access
+Main.hx:3: ! Null Access
+Main.hx:3: ! OutsideBounds
+Main.hx:3: ! OutsideBounds
+Main.hx:3: ! OutsideBounds
+Main.hx:3: ! OutsideBounds
+Main.hx:3: ! Null Access
+Main.hx:3: ! Null Access
+Main.hx:3: ! Null Access
+Main.hx:3: ! Null Access
+Main.hx:3: ! Null Access
+Main.hx:3: ! Null Access
+Main.hx:3: ! Null Access
+Main.hx:3: ! Null Access
+Main.hx:3: ! Null Access
+Main.hx:3: ! Null Access
+Main.hx:3: ! Null Access
+Main.hx:3: ! Null Access
+Main.hx:3: ! Null Access
+Main.hx:3: ! Null Access
+Main.hx:3: ! Null Access
+Main.hx:3: ! Null Access
+Main.hx:3: ! Null Access
+Main.hx:3: ! Null Access
+Main.hx:3: ! Null Access
+Main.hx:3: ! Null Access
+Main.hx:3: ! Null Access
+Main.hx:3: ! Null Access
+Main.hx:3: null
+Main.hx:3: ! Invalid operation: infinity % null
+Main.hx:3: ! Invalid operation: null % 2
+Main.hx:3: ! Invalid operation: 2 % null
+Main.hx:3: ! Invalid operation: null % 2
+Main.hx:3: ! Invalid operation: 1.5 % null
+Main.hx:3: true
+Main.hx:3: ! Null Access
+Main.hx:3: ! Null Access
+Main.hx:3: ! Invalid operation: null >> 1
+Main.hx:3: ! Invalid operation: 1 << null
+Main.hx:3: ! Invalid operation: -1 - null
+Main.hx:3: ! Invalid operation
+Main.hx:3: ! Invalid operation
+Main.hx:3: ! Invalid operation: null - 1
+Main.hx:3: ! Invalid operation: 1.5 * null
+Main.hx:3: ! Invalid operation: 1 / null
+Main.hx:3: ! Invalid operation: null + 1
+Main.hx:3: ! Invalid operation: 1 + null
+Main.hx:3: false
+Main.hx:3: false
+Main.hx:3: ! Invalid operation: 1 & null
+Main.hx:3: ! Invalid operation: null ^ 1
+Main.hx:3: ! Invalid operation: 1 >>> null
+Main.hx:3: ! Invalid operation: null + 1
+Main.hx:3: ! Invalid operation: null - 1
+Main.hx:3: ! Invalid operation: null >> 31
+Main.hx:3: ! Number is NaN or Infinite
+Main.hx:3: ! field access on null
+Main.hx:3: ! Invalid operation: null >> 31

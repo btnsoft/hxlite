@@ -1,0 +1,6 @@
+enum abstract EA(Int) from Int to Int { var A = 1; var B = -2; var C; var D = 1 + 2; public static inline var E:EA = 7; public static inline var F = 8; public static inline var G:Int = 9; public static inline var N:EA = cast -3; public static var P:EA = 5; public static final Q:EA = 6; static inline var R:EA = A; public static inline function f():EA return 4; public static inline var H:EA = 0xFF00FF00; }
+enum abstract ES(String) { var A = "a"; var B; public static inline var X:ES = cast "x"; }
+abstract AB(Int) from Int { public static inline var A:AB = 1; public static var C:AB = 3; public static inline var D:Float = 1; public static inline var S = "s"; static inline var M:AB = -1; }
+abstract AF(Float) from Float from Int { public static inline var A:AF = 1; public static inline var B:AF = 1.5; }
+abstract AT(Float) { public static inline var A:AT = cast 1; @:from static inline function i(v:Int):AT return cast v; }
+class CL { public static inline var A = 1; public static inline var B:Float = 1; public static inline var C:EA = EA.A; public static inline var D:Null<Int> = 3; public static final E:EA = 2; public static inline var F:Dynamic = 3; public var g:EA = 4; public final h:Float = 5; }

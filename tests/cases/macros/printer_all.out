@@ -1,0 +1,536 @@
+1 + 2 * x
+{
+  var a = 1, b:Int;
+  final c = "x\n\'\"";
+  trace('a$b');
+}
+if (a) b else c
+for (i in 0 ... 5) {
+  i;
+}
+while (true) break
+do x++ while (y)
+switch x {
+  case 1, 2 if (y):{
+    3;
+  };
+  case A(b):{
+    {
+      b;
+      c;
+    };
+  };
+  case _:
+}
+switch x {
+  
+  default:{
+    4;
+  };
+}
+try a catch(e:Int) b catch(e) c
+function f<T:(Int), U>(a:Int, ?b = 2, c:haxe.Rest<T>):Void { }
+x -> x + 1
+(x, y:Int) -> {
+  x;
+}
+() -> 1
+{ a : 1, "b-c" : 2 }
+[1, 2 => 3]
+((a : Int))
+cast a
+cast(a, Int)
+@:m(1) @n x
+a ? b : c
+new A.B<Int, C -> D>(1)
+a?.b
+a[1]
+-a
+!a
+a++
+untyped a
+throw a
+{
+  return;
+}
+return 1
+~/ab"/g
+0x10
+1.5e3
+a ?? b
+a ??= b
+a is Int
+{ }
+@:inline f()
+5i32
+{ a : { b : [] } }
+f(...a)
+{
+  static var x = 1;
+}
+a.b.c(d)(e)
+if (a) {
+  b;
+}
+a << 1 >>> 2
+a = b += c
+"é😀"
+function() return 1
+@:inline function g() { }
+{
+  var x;
+}
+{
+  final y:Int = 1;
+}
+#EBinop +
+#  1
+#  EBinop *
+#    2
+#    x
+
+#EBlock
+#  EVars
+#  a
+#    1
+#  EVars
+#  c
+#    "x\n\'\""
+#  ECall
+#    trace
+#    'a$b'
+
+#EIf
+#  a
+#  b
+#  c
+
+#EFor
+#  EBinop in
+#    i
+#    EBinop ...
+#      0
+#      5
+#  EBlock
+#    i
+
+#EWhile
+#  true
+#  EBreak
+
+#EWhile
+#  y
+#  EUnop ++
+#    x
+
+#ESwitch
+#  x
+#    1
+#    2
+#      EBlock
+#        3
+#    ECall
+#      A
+#      b
+#      EBlock
+#        EBlock
+#          b
+#          c
+#    _
+
+#ESwitch
+#  x
+#      EBlock
+#        4
+
+#ETry
+#  a
+#    b
+#    c
+
+#EFunction
+#  EBlock
+
+#EFunction
+#  EMeta @:implicitReturn
+#    EReturn
+#      EBinop +
+#        x
+#        1
+
+#EFunction
+#  EMeta @:implicitReturn
+#    EReturn
+#      EBlock
+#        x
+
+#EFunction
+#  EMeta @:implicitReturn
+#    EReturn
+#      1
+
+#EObjectDecl
+#a
+#  1
+#b-c
+#  2
+
+#EArrayDecl
+#  1
+#  EBinop =>
+#    2
+#    3
+
+#EParenthesis
+#  ECheckType
+#    a
+
+#ECast
+#  a
+
+#ECast
+#  a
+
+#EMeta @:m(1)
+#  EMeta @n
+#    x
+
+#ETernary
+#  a
+#  b
+#  c
+
+#ENew A.B<Int, C -> D>
+#  1
+
+#EField b (Safe)
+#  a
+
+#EArray
+#  a
+#  1
+
+#EUnop -
+#  a
+
+#EUnop !
+#  a
+
+#EUnop ++
+#  a
+
+#EUntyped
+#  a
+
+#EThrow
+#  a
+
+#EBlock
+#  EReturn
+
+#EReturn
+#  1
+
+#~/ab"/g
+
+#0x10
+
+#1.5e3
+
+#EBinop ??
+#  a
+#  b
+
+#EBinop ??=
+#  a
+#  b
+
+#EIs
+#  a
+
+#EBlock
+
+#EMeta @:inline
+#  ECall
+#    f
+
+#5i32
+
+#EObjectDecl
+#a
+#  EObjectDecl
+#  b
+#    EArrayDecl
+
+#ECall
+#  f
+#  EUnop ...
+#    a
+
+#EBlock
+#  EVars
+#  x
+#    1
+
+#ECall
+#  ECall
+#    EField c (Normal)
+#      EField b (Normal)
+#        a
+#    d
+#  e
+
+#EIf
+#  a
+#  EBlock
+#    b
+
+#EBinop >>>
+#  EBinop <<
+#    a
+#    1
+#  2
+
+#EBinop =
+#  a
+#  EBinop +=
+#    b
+#    c
+
+#"é😀"
+
+#EFunction
+#  EReturn
+#    1
+
+#EMeta @:inline
+#  EFunction
+#    EBlock
+
+#EBlock
+#  EVars
+
+#EBlock
+#  EVars
+#  y
+#    1
+
+Int
+A.B<C>
+Int -> String
+(Int, String) -> Void
+(a:Int, ?b:String) -> Void
+{ var a : Int; @:optional
+var b : String; }
+{ var a(get, never) : Int; function f(x:Int):Void; final z : Int; }
+{> A, var b : Int; }
+A & B
+(Int -> Int) -> Int
+Int -> (Int -> Int)
+?Int -> Void
+(Int)
+{ }
+A<"x">
+() -> Void
+(a:Int) -> Int
+Null<Array<Int>>
+{ @:opt
+var x : Int; }
+class A {
+
+}
+class A {
+
+}
+class B<T:(X)> extends A<T> implements C implements D {
+  public static inline var x : Int = 1;
+  var y(default, null) = 2;
+  function f() { }
+  function g():Int return 1;
+  @:m
+  private final z : Int;
+  override public function new(a:Int) {
+    super();
+    a;
+  }
+  macro static function m();
+}
+class B<T:(X)> extends A<T> implements C implements D {
+	public static inline var x : Int = 1;
+	var y(default, null) = 2;
+	function f() { }
+	function g():Int return 1;
+	@:m
+	private final z : Int;
+	override public function new(a:Int) {
+		super();
+		a;
+	}
+	macro static function m();
+}
+interface I extends J {
+  function f():Void;
+  var x : Int;
+}
+interface I extends J {
+	function f():Void;
+	var x : Int;
+}
+package p.q;
+/**
+  Doc
+  line
+**/
+@:a @b(1) extern final class N<T, U:(Int, X)> {
+
+}
+---
+package p.q;
+/**
+  Doc
+  line
+**/
+@:a @b(1) extern abstract class N<T, U:(Int, X)> extends X {
+  var a : Int;
+  @:x
+  function b(z:Int) { }
+}
+---
+package p.q;
+/**
+  Doc
+  line
+**/
+@:a @b(1) extern interface N<T, U:(Int, X)> extends X {
+
+}
+---
+package p.q;
+/**
+  Doc
+  line
+**/
+@:a @b(1) extern typedef N<T, U:(Int, X)> = {
+  var a : Int;
+  @:x
+  function b(z:Int) { };
+}
+---
+package p.q;
+/**
+  Doc
+  line
+**/
+@:a @b(1) extern enum N<T, U:(Int, X)> {
+  /**
+    dd
+  **/
+  A;
+  @z B(?x:Int);
+}
+---
+package p.q;
+/**
+  Doc
+  line
+**/
+@:a @b(1) extern typedef N<T, U:(Int, X)> = Int;
+---
+package p.q;
+/**
+  Doc
+  line
+**/
+@:a @b(1) extern typedef N<T, U:(Int, X)> = {
+  var a : Int;
+  var b : Int;
+};
+---
+package p.q;
+/**
+  Doc
+  line
+**/
+@:a @b(1) extern typedef N<T, U:(Int, X)> = {
+  >A,
+  >B,
+  var c : Int;
+};
+---
+package p.q;
+/**
+  Doc
+  line
+**/
+@:a @b(1) extern typedef N<T, U:(Int, X)> = { };
+---
+package p.q;
+/**
+  Doc
+  line
+**/
+@:a @b(1) extern abstract N<T, U:(Int, X)>(Int) from A to B {
+  var a : Int;
+  @:x
+  function b(z:Int) { }
+}
+---
+package p.q;
+/**
+  Doc
+  line
+**/
+@:a @b(1) extern enum abstract N<T, U:(Int, X)>(Int) from C to D {
+  var a : Int;
+  @:x
+  function b(z:Int) { }
+}
+---
+package p.q;
+/**
+  Doc
+  line
+**/
+@:a @b(1) extern abstract N<T, U:(Int, X)> {
+
+}
+---
+package p.q;
+/**
+  Doc
+  line
+**/
+@:a @b(1) extern public final N : Int = 1;
+---
+package p.q;
+/**
+  Doc
+  line
+**/
+@:a @b(1) extern static function N() { }
+---
+package p.q;
+/**
+  Doc
+  line
+**/
+@:a @b(1) extern function N() 1;
+---
+package p.q;
+/**
+  Doc
+  line
+**/
+@:a @b(1) extern var N(get, set) : Int;
+---
+#NULL
+#NULL
+var a : Int
+@:x
+function b(z:Int) { }
+/**
+  a
+  b
+**/
+public static final q
+{ <a> : Fs! }

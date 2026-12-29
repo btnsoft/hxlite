@@ -1,0 +1,1 @@
+class Main { static inline function g(x:Int) return x * 2; static var v = 1; static function main() { var b = true; trace(inline g(2) > 3 ? inline g(1) : 7); inline g(1) + 2; var q = inline g(1) * 3 + inline g(4) - 1; trace(q); var a = [inline g(1) + 1]; trace(a); v += inline g(3) + 1; trace(v); var r = b && inline g(3) == 6; trace(r); } }

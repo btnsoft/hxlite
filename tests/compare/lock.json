@@ -1,0 +1,61 @@
+{
+  "version": "4.3.7",
+  "haxe_binary_sha256": "273229125b5606cd1379fb5369cdf83fb769d1e177a3f64e6e6bdaf5208e8e7f",
+  "archives": {
+    "haxe": {
+      "url": "https://codeload.github.com/HaxeFoundation/haxe/tar.gz/e0b355c6be312c1b17382603f018cf52522ec651",
+      "sha256": "7762381d00dea01d6274e9003b2f8312f6f30569db5c9b8d3c640f32703a5580"
+    },
+    "manual": {
+      "url": "https://codeload.github.com/HaxeFoundation/HaxeManual/tar.gz/3f4ce175f027fee12d3627827a97242eb94c1934",
+      "sha256": "96ed452b1eb987eabbd9a20bb7bfc05b11866d8aa91b2a566a6f8e13b225f9ad"
+    },
+    "osx": {
+      "url": "https://github.com/HaxeFoundation/haxe/releases/download/4.3.7/haxe-4.3.7-osx.tar.gz",
+      "sha256": "1d355cb28bc25784b33acce023caeb28d50ccb14e953134a62b889697947efdc"
+    },
+    "utest": {
+      "url": "https://codeload.github.com/haxe-utest/utest/tar.gz/6fcfec9964d4e876308f3d335a86034c39ff330d",
+      "sha256": "605b79fa26846c5096773809cdb0ae9ed15d64ad53990b27db90ca26d528af4c"
+    }
+  },
+  "utest_files": {
+    "src/utest/Assert.hx": "355ce69333e186907b7e310ea3e1aff53eaa44df15a1a98a34d58932e6941ba5",
+    "src/utest/Assertation.hx": "644345cc0de6b330ec57a5332e9b7b5400f92b00d030420463caa10372bf02fe",
+    "src/utest/Async.hx": "d81a48affaf6853834faca30f91844523aef79ce2ee05e2493550d708ebfaf34",
+    "src/utest/Dispatcher.hx": "40b3f36e9834537cf8b8ce2f96a7dc908b8b6aa730ddd7dae8d32add5ce19dc2",
+    "src/utest/ITest.hx": "d321a307c552edecdbc5ca0aa80e26ca311993a954649e937b0dc76432c60a88",
+    "src/utest/ITestHandler.hx": "c461ba8bc42c01f79ec5f65af7a63a4ca9fcbbbf18ee4d46fc72f63fed90b0f3",
+    "src/utest/IgnoredFixture.hx": "a9a4b8b93885c23afb70a2b732c9bc86d27759863a7713aa6cc8e11ae995f7bf",
+    "src/utest/MacroRunner.hx": "a25b414d28fbd46e87c997a072d1f6a24380315130d5254f24be6d8aadc84f89",
+    "src/utest/Runner.hx": "4dbf62eafd1a5b7788d675bac8c569d76a2e873267ed0bb2c61c7d60b0516c15",
+    "src/utest/Test.hx": "3b06b1b5acbb9da437a213c109d67d9cd0b30e2e5b2c18b2aa2fb5165bb35674",
+    "src/utest/TestData.hx": "72f77e663d43b7ec1cfbeeb5d857427918233557b0142fbd276371f2bc9dac96",
+    "src/utest/TestFixture.hx": "6c967d9af94cc3665952717008d83b600dc48ff348ee4da8d0407b93bb9e4941",
+    "src/utest/TestHandler.hx": "5cd6bf05037af2f66c1d94aa5c86363431f0811d1fb49a3c0332462e4c984d05",
+    "src/utest/TestResult.hx": "dffe6ab98d16df8527dca66cfe2adcb6b0de8b0f419e51a329322e9606ee392e",
+    "src/utest/UTest.hx": "a36143b89727ce5282250358cc960b53f5157ad0476aa0e22263e8583c97304b",
+    "src/utest/ui/Report.hx": "a21f9dc57451350d25e180fcc8417576fffc7aabca6d74f626eef664dcaf0d3d",
+    "src/utest/ui/common/ClassResult.hx": "2319a4185c3d29286e5376cbf759626f3c1c872484fa9506c7f47a6fc59358a4",
+    "src/utest/ui/common/FixtureResult.hx": "9ff57bb7c3083b1b1ead149d52982e5ce75163bfbb516d72fadd19a7acb4f22e",
+    "src/utest/ui/common/HeaderDisplayMode.hx": "3367e711380494ba9da48d407e2bdab24fe7f8900c7dcf21b943f9057d001b73",
+    "src/utest/ui/common/IReport.hx": "3c1a38b0a97ccf571a479b1e4f6bea9a2ad864a8c874e0fc37a482a0999f36c3",
+    "src/utest/ui/common/PackageResult.hx": "33abbe7660509e1a0f64d3a670011e8f3fbb5c403e0f0bfce8e440b92ec03d11",
+    "src/utest/ui/common/ReportTools.hx": "1208a480d2248e7587e8be5831fa9c2eda31db3c4c5b0878fb835297905ff205",
+    "src/utest/ui/common/ResultAggregator.hx": "c6648b1ea7e580a1f5967934d4b4aef974c13ad6722ab099a8d71996d46c4e99",
+    "src/utest/ui/common/ResultStats.hx": "66b5f86d06ace8c3996f8782beb07472a03d0b0bc595e10fcc0256ec299ca3fc",
+    "src/utest/ui/macro/MacroReport.hx": "e5ef1c117f5ce95e43e1b6a7fada1ddc687e64c6f8b04d3248346e49e3c1dcb3",
+    "src/utest/ui/text/DiagnosticsReport.hx": "1ff88a5248ee2d2eeef685aac5421649d004f93eb96e2a288d8017a06ebc13af",
+    "src/utest/ui/text/HtmlReport.hx": "3b20669993e861d3e34287e847b4a79fbfc2f9e6c419878849a686a623efd37a",
+    "src/utest/ui/text/PlainTextReport.hx": "1a6a35724733488df9755238bd87f3b34f607759120026959158aa561370d683",
+    "src/utest/ui/text/PrintReport.hx": "9ab76efc76f31239e6cf8bca484da34ac2d8ad5a67281790d3d68fdaeb1fa6e0",
+    "src/utest/ui/text/TeamcityReport.hx": "4dcd84d5aef9b80c9401c58f6519ddb95d4efc8241759d05021aafd9ae59816f",
+    "src/utest/utils/AccessoriesUtils.hx": "4f1dfd87f702048844ab205fb5b1f7af26f4a451ae940d09fec44db68c5014e3",
+    "src/utest/utils/AsyncUtils.hx": "54e1b1350e6b3b30f62d71e8650d676e2803f7b228ac2fc918e58c47564ddffa",
+    "src/utest/utils/Macro.hx": "a0599ae646260a9be8d1f3dca7a6e8c219efd8fd3e7119da1e91df0072c935f2",
+    "src/utest/utils/Misc.hx": "588ab10fb45250fb4b59ab37bb1d3d579f56fd5aa072f0794819a23f2f610551",
+    "src/utest/utils/Print.hx": "c8d07f7e62e56dcadc1d8875f981a04596a9c60cd386fccfe0f2bd4f804dcab5",
+    "src/utest/utils/TestBuilder.hx": "0d826ccc9dec975edccb0cab138e4118c5a56e0ee37085b2b3263f8303438bb7",
+    "extraParams.hxml": "eb7881b7d1211565df083fedc04f4e0b15ad706f01fd2932762f0f0ec8ea4453"
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "args": ["run", "Main.hx"],
+  "files": {
+    "Main.hx": "class Main {\n    static function first() {\n        Worker.fail();\n    }\n    static function main() {\n        first();\n    }\n}\n",
+    "Worker.hx": "class Worker {\n    public static function fail() {\n        throw \"boom\";\n    }\n}\n"
+  },
+  "cases": {
+    "across_modules": {
+      "exit": 1,
+      "stderr": "Worker.hx:3: Uncaught exception boom\nMain.hx:3: Called from here\nMain.hx:6: Called from here\n"
+    },
+    "classic_ranges": {
+      "args": ["run", "-D", "message.reporting=classic", "Main.hx"],
+      "exit": 1,
+      "stderr": "Worker.hx:3: characters 9-14 : Uncaught exception boom\nMain.hx:3: characters 9-22 : Called from here\nMain.hx:6: characters 9-16 : Called from here\n"
+    },
+    "caught": {
+      "files": {
+        "Main.hx": "class Main {\n    static function main() {\n        try Worker.fail() catch (e:String) Sys.println(e);\n    }\n}\n"
+      },
+      "stdout": "boom\n"
+    },
+    "classic_nested_throw_in_to_string": {
+      "args": ["run", "-D", "message.reporting=classic", "Main.hx"],
+      "files": {
+        "Main.hx": "class Trouble {\n    public function new() {}\n    function nested():Void throw \"nested\";\n    public function toString() {\n        try nested() catch (_:Dynamic) {}\n        return \"original\";\n    }\n}\nclass Main {\n    static function fail() {\n        throw new Trouble();\n    }\n    static function main() {\n        fail();\n    }\n}\n"
+      },
+      "exit": 1,
+      "stderr": "Main.hx:11: characters 9-14 : Uncaught exception original\nMain.hx:14: characters 9-15 : Called from here\n"
+    }
+  }
+}

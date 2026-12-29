@@ -1,0 +1,453 @@
+{
+  "files": {
+    "Main.hx": "class Main {\n    static macro function snapshot() {\n        var m = haxe.macro.Context.getResources();\n        var rows = [for (name in m.keys()) name + \"=\" + m.get(name).toHex()];\n        rows.sort(Reflect.compare);\n        return macro $v{rows.join(\"|\")};\n    }\n    static function main() {\n        var rows = [for (name in haxe.Resource.listNames()) name + \"=\" + haxe.Resource.getBytes(name).toHex()];\n        rows.sort(Reflect.compare);\n        Sys.println(\"macro \" + snapshot());\n        Sys.println(\"runtime \" + rows.join(\"|\"));\n        Sys.println(haxe.Resource.getString(\"text\"));\n        Sys.println(haxe.Resource.getBytes(\"absent\"));\n    }\n}\n",
+    "Size.hx": "class Size {\n    static function main() {\n        var b = haxe.Resource.getBytes(\"size\");\n        Sys.println(b.length + \":\" + b.get(0) + \":\" + b.get(b.length - 1));\n    }\n}\n",
+    "data file.txt": "çığ 雪",
+    "empty": "",
+    "one/nested/v": "child",
+    "one/only": "only",
+    "one/v": "first",
+    "raw.bin": {
+      "fixture": "binary.dat"
+    },
+    "two/v": "second",
+    "v": "cwd"
+  },
+  "cases": {
+    "no_resources_check": {
+      "args": [
+        "check",
+        "Main.hx"
+      ]
+    },
+    "no_resources_run": {
+      "args": [
+        "run",
+        "Main.hx"
+      ],
+      "stdout": "macro \nruntime \nnull\nnull\n"
+    },
+    "default_name_check": {
+      "args": [
+        "check",
+        "-r",
+        "raw.bin",
+        "Main.hx"
+      ]
+    },
+    "default_name_run": {
+      "args": [
+        "run",
+        "-r",
+        "raw.bin",
+        "Main.hx"
+      ],
+      "stdout": "macro raw.bin=00ff80000a0d7ffe\nruntime raw.bin=00ff80000a0d7ffe\nnull\nnull\n"
+    },
+    "named_binary_check": {
+      "args": [
+        "check",
+        "--resource",
+        "raw.bin@re/s?!%[]",
+        "Main.hx"
+      ]
+    },
+    "named_binary_run": {
+      "args": [
+        "run",
+        "--resource",
+        "raw.bin@re/s?!%[]",
+        "Main.hx"
+      ],
+      "stdout": "macro re/s?!%[]=00ff80000a0d7ffe\nruntime re/s?!%[]=00ff80000a0d7ffe\nnull\nnull\n"
+    },
+    "empty_name_check": {
+      "args": [
+        "check",
+        "-resource",
+        "raw.bin@",
+        "Main.hx"
+      ]
+    },
+    "empty_name_run": {
+      "args": [
+        "run",
+        "-resource",
+        "raw.bin@",
+        "Main.hx"
+      ],
+      "stdout": "macro =00ff80000a0d7ffe\nruntime =00ff80000a0d7ffe\nnull\nnull\n"
+    },
+    "combined_check": {
+      "args": [
+        "check",
+        "-r",
+        "raw.bin@raw",
+        "-resource",
+        "empty@zero",
+        "--resource",
+        "data file.txt@text",
+        "Main.hx"
+      ]
+    },
+    "combined_run": {
+      "args": [
+        "run",
+        "-r",
+        "raw.bin@raw",
+        "-resource",
+        "empty@zero",
+        "--resource",
+        "data file.txt@text",
+        "Main.hx"
+      ],
+      "stdout": "macro raw=00ff80000a0d7ffe|text=c3a7c4b1c49f20e99baa|zero=\nruntime raw=00ff80000a0d7ffe|text=c3a7c4b1c49f20e99baa|zero=\nçığ 雪\nnull\n"
+    },
+    "missing_file_check": {
+      "args": [
+        "check",
+        "-r",
+        "missing@key",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stderr": "Error: Resource file not found: missing\n"
+    },
+    "missing_file_run": {
+      "args": [
+        "run",
+        "-r",
+        "missing@key",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stderr": "Error: Resource file not found: missing\n"
+    },
+    "empty_file_name_check": {
+      "args": [
+        "check",
+        "--resource",
+        "@key",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stderr": "Error: Resource file not found: \n"
+    },
+    "empty_file_name_run": {
+      "args": [
+        "run",
+        "--resource",
+        "@key",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stderr": "Error: Resource file not found: \n"
+    },
+    "empty_option_check": {
+      "args": [
+        "check",
+        "-resource",
+        "",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stderr": "Error: : Invalid Resource format, expected file@name.\n"
+    },
+    "empty_option_run": {
+      "args": [
+        "run",
+        "-resource",
+        "",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stderr": "Error: : Invalid Resource format, expected file@name.\n"
+    },
+    "malformed_check": {
+      "args": [
+        "check",
+        "--resource",
+        "raw.bin@x@y",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stderr": "Error: : Invalid Resource format, expected file@name.\n"
+    },
+    "malformed_run": {
+      "args": [
+        "run",
+        "--resource",
+        "raw.bin@x@y",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stderr": "Error: : Invalid Resource format, expected file@name.\n"
+    },
+    "duplicate_name_check": {
+      "args": [
+        "check",
+        "-r",
+        "empty@x",
+        "--resource",
+        "raw.bin@x",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stderr": "Error: Duplicate resource name x\n"
+    },
+    "duplicate_name_run": {
+      "args": [
+        "run",
+        "-r",
+        "empty@x",
+        "--resource",
+        "raw.bin@x",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stderr": "Error: Duplicate resource name x\n"
+    },
+    "missing_before_duplicate_check": {
+      "args": [
+        "check",
+        "-r",
+        "empty@x",
+        "-r",
+        "missing@x",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stderr": "Error: Resource file not found: missing\n"
+    },
+    "missing_before_duplicate_run": {
+      "args": [
+        "run",
+        "-r",
+        "empty@x",
+        "-r",
+        "missing@x",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stderr": "Error: Resource file not found: missing\n"
+    },
+    "last_class_path_check": {
+      "args": [
+        "check",
+        "-cp",
+        "one",
+        "-cp",
+        "two",
+        "-r",
+        "v",
+        "Main.hx"
+      ]
+    },
+    "last_class_path_run": {
+      "args": [
+        "run",
+        "-cp",
+        "one",
+        "-cp",
+        "two",
+        "-r",
+        "v",
+        "Main.hx"
+      ],
+      "stdout": "macro v=7365636f6e64\nruntime v=7365636f6e64\nnull\nnull\n"
+    },
+    "earlier_class_path_check": {
+      "args": [
+        "check",
+        "-cp",
+        "one",
+        "-r",
+        "v",
+        "-cp",
+        "two",
+        "Main.hx"
+      ]
+    },
+    "earlier_class_path_run": {
+      "args": [
+        "run",
+        "-cp",
+        "one",
+        "-r",
+        "v",
+        "-cp",
+        "two",
+        "Main.hx"
+      ],
+      "stdout": "macro v=6669727374\nruntime v=6669727374\nnull\nnull\n"
+    },
+    "late_class_path_check": {
+      "args": [
+        "check",
+        "-r",
+        "only",
+        "-cp",
+        "one",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stderr": "Error: Resource file not found: only\n"
+    },
+    "late_class_path_run": {
+      "args": [
+        "run",
+        "-r",
+        "only",
+        "-cp",
+        "one",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stderr": "Error: Resource file not found: only\n"
+    },
+    "relative_file_check": {
+      "args": [
+        "check",
+        "-cp",
+        "one",
+        "-r",
+        "./v",
+        "Main.hx"
+      ]
+    },
+    "relative_file_run": {
+      "args": [
+        "run",
+        "-cp",
+        "one",
+        "-r",
+        "./v",
+        "Main.hx"
+      ],
+      "stdout": "macro ./v=637764\nruntime ./v=637764\nnull\nnull\n"
+    },
+    "nested_file_check": {
+      "args": [
+        "check",
+        "-cp",
+        "one",
+        "-r",
+        "./nested/v",
+        "Main.hx"
+      ]
+    },
+    "nested_file_run": {
+      "args": [
+        "run",
+        "-cp",
+        "one",
+        "-r",
+        "./nested/v",
+        "Main.hx"
+      ],
+      "stdout": "macro ./nested/v=6368696c64\nruntime ./nested/v=6368696c64\nnull\nnull\n"
+    },
+    "same_file_twice_check": {
+      "args": [
+        "check",
+        "-cp",
+        "one",
+        "-r",
+        "v@a",
+        "-cp",
+        "two",
+        "-r",
+        "v@b",
+        "Main.hx"
+      ]
+    },
+    "same_file_twice_run": {
+      "args": [
+        "run",
+        "-cp",
+        "one",
+        "-r",
+        "v@a",
+        "-cp",
+        "two",
+        "-r",
+        "v@b",
+        "Main.hx"
+      ],
+      "stdout": "macro a=6669727374|b=6669727374\nruntime a=6669727374|b=6669727374\nnull\nnull\n"
+    },
+    "at_limit_check": {
+      "files": {
+        "full": {
+          "size": 12000000
+        },
+        "one/large": {
+          "size": 12000001
+        }
+      },
+      "args": [
+        "check",
+        "-r",
+        "full@size",
+        "Size.hx"
+      ]
+    },
+    "at_limit_run": {
+      "files": {
+        "full": {
+          "size": 12000000
+        },
+        "one/large": {
+          "size": 12000001
+        }
+      },
+      "args": [
+        "run",
+        "-r",
+        "full@size",
+        "Size.hx"
+      ],
+      "stdout": "12000000:255:127\n"
+    },
+    "over_limit_check": {
+      "files": {
+        "full": {
+          "size": 12000000
+        },
+        "one/large": {
+          "size": 12000001
+        }
+      },
+      "args": [
+        "check",
+        "-cp",
+        "one",
+        "--resource",
+        "large@size",
+        "Size.hx"
+      ],
+      "exit": 1,
+      "stderr": "Error: Resource 'one/large' excess the maximum size of 12MB\n"
+    },
+    "over_limit_run": {
+      "files": {
+        "full": {
+          "size": 12000000
+        },
+        "one/large": {
+          "size": 12000001
+        }
+      },
+      "args": [
+        "run",
+        "-cp",
+        "one",
+        "--resource",
+        "large@size",
+        "Size.hx"
+      ],
+      "exit": 1,
+      "stderr": "Error: Resource 'one/large' excess the maximum size of 12MB\n"
+    }
+  }
+}
