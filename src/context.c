@@ -726,6 +726,35 @@ static bool has_implied_ctor(Mac *m, Decl *d) {
     return (d->super && find_ctor(C, d->super, &owner)) || has_initializers(C, d);
 }
 
+/* Its function: all it does is to hand its arguments on to that of the parent. */
+static TExpr *implied_ctor_body(Compiler *c, const Decl *d, const Field *f, bool parent_has_one) {
+    const Pos p = d->pos;
+    const Type *type = f->type;
+    TFunc *fn = ANEW(CA(c), TFunc);
+    fn->ret = c->t_void;
+    fn->nargs = type->fn.n;
+    fn->args = arena_alloc(CA(c), sizeof *fn->args * (size_t)(fn->nargs + 1));
+    TExpr **handed_on = arena_alloc(CA(c), sizeof(TExpr *) * (size_t)(fn->nargs + 1));
+    for (int i = 0; i < fn->nargs; i++) {
+        const TArg *arg = &type->fn.a[i];
+        Var *v = new_var(c, arg->name, arg->t, p);
+        v->is_arg = true;
+        fn->args[i] = (TFunArg){.v = v, .def = arg->opt ? tx_null(c, p) : NULL, .opt = arg->opt};
+        handed_on[i] = tx(c, X_LOCAL, v->type, p);
+        handed_on[i]->v = v;
+    }
+    if (parent_has_one) {
+        fn->body =
+            tx_call(c, tx(c, X_SUPER, d->super, p), handed_on, fn->nargs, c->t_void, p);
+        fn->body->flag2 = 1;
+    } else {
+        fn->body = tx(c, X_BLOCK, c->t_void, p);
+    }
+    TExpr *e = tx(c, X_FUNC, f->type, p);
+    e->fn = fn;
+    return e;
+}
+
 /* That constructor as macros see it. */
 static Field *implied_ctor(Compiler *c, Decl *d) {
     Type *owner = NULL;
@@ -740,6 +769,8 @@ static Field *implied_ctor(Compiler *c, Decl *d) {
     f->type = inherited ? field_type_in(c, inherited, owner) : ty_fun(c, NULL, 0, c->t_void);
     f->sig = SIG_READY;
     f->body = BODY_DONE;
+    const bool parent_has_one = inherited || (d->super && has_initializers(c, d->super->i.d));
+    f->expr = implied_ctor_body(c, d, f, parent_has_one);
     if (!inherited) {
         f->meta = ANEW(CA(c), Meta);
         f->meta->name = ATOM(c, ":compilerGenerated");
