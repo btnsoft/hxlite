@@ -44810,8 +44810,9 @@ static SrcFile *ensure_known_file(Mac *m, const char *path, int min_len) {
     for (int s = 0; s < 2; s++) {
         Compiler *c = s ? m->mc : m->main;
         for (int i = 0; i < c->modlist.n; i++) {
-            if (!strcmp(c->modlist.v[i]->file->path, path))
-                return c->modlist.v[i]->file;
+            SrcFile *f = c->modlist.v[i]->file; /* NULL for one made by a hook */
+            if (f && !strcmp(f->path, path))
+                return f;
         }
     }
     for (int i = 0; i < m->files.n; i++) {

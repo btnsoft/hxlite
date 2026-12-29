@@ -60,6 +60,19 @@
       "exit": 1,
       "stdout": "generate\nmain\n",
       "stderr": "Main.hx:1: Uncaught exception failed\n"
+    },
+    "position_after_define": {
+      "files": {
+        "Setup.hx": "import haxe.macro.Context;\n\nclass Setup {\n\tstatic function run()\n\t\tContext.onAfterInitMacros(define);\n\n\tstatic function define() {\n\t\tContext.defineType({pack: [], name: \"Made\", pos: Context.currentPos(), kind: TDClass(), fields: []});\n\t\tvar place = Context.getPosInfos(Context.makePosition({file: \"elsewhere.txt\", min: 2, max: 4}));\n\t\tSys.println(place.file + \" \" + place.min + \"-\" + place.max);\n\t}\n}\n",
+        "Main.hx": "class Main { static function main() Sys.println(Made); }"
+      },
+      "args": [
+        "run",
+        "--macro",
+        "Setup.run()",
+        "Main.hx"
+      ],
+      "stdout": "elsewhere.txt 2-4\nClass<Made>\n"
     }
   }
 }
