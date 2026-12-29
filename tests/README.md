@@ -50,6 +50,17 @@ a filter so a misspelled name fails.
 
 ## Optional checks
 
+CI runs the full suite with AddressSanitizer, LeakSanitizer and UndefinedBehaviorSanitizer
+on Linux. To reproduce the run with Clang installed, use a separate build directory.
+
+```sh
+cmake -S . -B build-sanitize -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+  -DCMAKE_C_COMPILER=clang -DHXL_CXX="$(command -v clang++)" -DHXL_SANITIZE=ON
+cmake --build build-sanitize --parallel 4
+ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
+  ctest --test-dir build-sanitize --parallel 4 --no-tests=error --output-on-failure
+```
+
 - `ctest --test-dir build -L edge` runs the edge cases against the local expectations.
   The [edges command](../tools/README.md) runs the same programs with both interpreters
   and reports matches, intentional differences and other differences separately

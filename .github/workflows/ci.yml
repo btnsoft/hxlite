@@ -59,6 +59,30 @@ jobs:
           cc -std=c17 -DHXL_NO_OS -Idist -Itests/native tests/api/process.c build/no-os.o -lm -o build/process-no-os
           build/process-no-os
 
+  sanitize:
+    name: Sanitizers (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Configure Clang with ASan and UBSan
+        run: >-
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          -DCMAKE_C_COMPILER=clang -DHXL_CXX="$(command -v clang++)"
+          -DHXL_SANITIZE=ON -DBUILD_TESTING=ON
+
+      - name: Build
+        run: cmake --build build --parallel 4
+
+      - name: Run all tests with leak detection
+        run: ctest --test-dir build --parallel 4 --no-tests=error --output-on-failure
+
   mobile:
     name: Build (${{ matrix.platform }})
     runs-on: ${{ matrix.os }}
@@ -123,7 +147,7 @@ jobs:
 
   package:
     name: Package libhxl
-    needs: [test, mobile]
+    needs: [test, mobile, sanitize]
     if: github.event_name != 'pull_request'
     runs-on: macos-15
     timeout-minutes: 15

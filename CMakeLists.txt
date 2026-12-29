@@ -11,6 +11,14 @@ elseif(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
 endif()
 include(CTest)
 
+option(HXL_SANITIZE "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+if(HXL_SANITIZE)
+    set(HXL_SANITIZER_FLAGS -fsanitize=address,undefined -fno-sanitize-recover=all
+                            -fno-omit-frame-pointer)
+    add_compile_options(${HXL_SANITIZER_FLAGS})
+    add_link_options(-fsanitize=address,undefined)
+endif()
+
 # The standard library is written in Haxe and embedded as byte arrays by a small C tool.
 file(GLOB_RECURSE HXL_STD RELATIVE ${CMAKE_CURRENT_SOURCE_DIR}/src/std CONFIGURE_DEPENDS src/std/*.hx)
 list(SORT HXL_STD)

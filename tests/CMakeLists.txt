@@ -43,7 +43,8 @@ if(NOT MSVC AND NOT CMAKE_CROSSCOMPILING)
     find_program(HXL_CXX NAMES c++ clang++ g++)
     if(HXL_CXX)
         set(client "${CMAKE_CURRENT_BINARY_DIR}/test_cpp${CMAKE_EXECUTABLE_SUFFIX}")
-        add_test(NAME cpp_link COMMAND ${HXL_CXX} -std=c++17 -pedantic-errors
+        # This standalone compile and link bypasses CMake's target flags.
+        add_test(NAME cpp_link COMMAND ${HXL_CXX} -std=c++17 -pedantic-errors ${HXL_SANITIZER_FLAGS}
             -I${PROJECT_SOURCE_DIR}/include -I${CMAKE_CURRENT_SOURCE_DIR}/native
             -x c++ ${CMAKE_CURRENT_SOURCE_DIR}/api/permissions.c -x none $<TARGET_FILE:libhxl> -o ${client})
         set_tests_properties(cpp_link PROPERTIES FIXTURES_SETUP cpp_host LABELS api)
