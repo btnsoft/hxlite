@@ -11913,9 +11913,7 @@ static Type *load_struct_method(Compiler *c, Scope *s, FieldDecl *fd, Field *f) 
                  fd->name->s);
         args[i].name = arg->name;
         args[i].opt = arg->opt;
-        args[i].t = load_ctype(c, inner, arg->type);
-        if (arg->opt)
-            args[i].t = ty_null(c, args[i].t);
+        args[i].t = load_ctype(c, inner, arg->type); /* Haxe does not add Null here */
     }
     if (!fn->ret)
         FAIL(c, "INVALID_DECLARATION", fd->pos, "Explicit type required for field %s",
