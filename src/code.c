@@ -4621,16 +4621,44 @@ static bool has_storage(Field *f) {
     return field_is_physical(f) || f->flags & FF_LOCAL_STATIC;
 }
 
-/* Members of abstracts are plain functions. */
-static void add_abstract_members(Gen *g, Decl *d) {
-    for (int i = 0; i < d->fields.n; i++) {
-        Field *method = d->fields.v[i];
-        if (is_method_field(method) && !TEMPLATE_F(method) && !is_only_inlined(method) &&
-            method->expr)
-            proto_index_for(g, method);
+/* Members of abstracts are plain functions. In the program they also belong to a class of their
+ * own, together with the statics, which code finds as "_Module.Name_Impl_". */
+static void add_abstract_members(Gen *g, Decl *d, const Class *statics) {
+    Compiler *c = g->c;
+    Class *impl = NULL;
+    Names names = {0};
+    if (!(d->flags & (DF_STD | DF_CORE | DF_EXTERN))) {
+        impl = ANEW(g->ca, Class);
+        impl->h.kind = O_CLASS;
+        impl->h.perm = 1;
+        impl->kind = CK_CLASS;
+        impl->core = CORE_OTHER;
+        impl->name = d->impl_path ? d->impl_path : ATOM(c, impl_class_path(c, d));
+        for (uint32_t i = 0; statics->stat.n && i <= statics->stat.mask; i++) {
+            if (statics->stat.e[i].name)
+                table_put(g->ca, &impl->stat, statics->stat.e[i]);
+        }
+        for (int i = 0; i < statics->nsfields; i++)
+            VPUSH(CA(c), &names, statics->sfields[i]);
     }
-    if (d->ctor && d->ctor->expr && !is_only_inlined(d->ctor))
-        proto_index_for(g, d->ctor);
+    for (int i = 0; i <= d->fields.n; i++) {
+        const bool is_ctor = i == d->fields.n;
+        Field *method = is_ctor ? d->ctor : d->fields.v[i];
+        if (!method || !method->expr || is_only_inlined(method) ||
+            (!is_ctor && (!is_method_field(method) || TEMPLATE_F(method))))
+            continue;
+        Proto *p = proto_for(g, method);
+        if (!impl)
+            continue;
+        Atom *name = is_ctor ? ATOM(c, "_new") : runtime_name(g, method);
+        table_put(g->ca, &impl->stat, (Entry){name, E_SMETHOD, 0, p});
+        VPUSH(CA(c), &names, name);
+    }
+    if (!impl || !names.n)
+        return;
+    impl->nsfields = names.n;
+    impl->sfields = copy_names(g, &names);
+    class_index_for(g, impl, d->pos);
 }
 
 /* Makes the class of d with everything that exists even when no code asks for it. */
@@ -4646,7 +4674,7 @@ static void add_decl(Gen *g, Decl *d) {
     if (d->k == D_CLASS && !(d->flags & DF_EXTERN))
         ctor_proto_for(g, d);
     if (d->k == D_ABSTRACT)
-        add_abstract_members(g, d);
+        add_abstract_members(g, d, class);
 }
 
 /* The function that sets up the static variables. Its code knows one source file only, so each run
