@@ -629,42 +629,45 @@ static void drop_empty(TExpr *e) {
         drop_empty(iter_children(e, i));
 }
 
-/* The lower, the tighter an operator binds. */
+/* The lower, the tighter an operator binds in the languages written, which is not how Haxe reads
+ * them: "a & b == c" compares first there. */
 static int binding(int op) {
     if (op & OP_ASSIGN_OP)
-        return 10;
+        return 14;
     switch (op) {
     case OP_MOD:
-        return 0;
     case OP_MULT:
     case OP_DIV:
-        return 1;
+        return 2;
     case OP_ADD:
     case OP_SUB:
-        return 2;
+        return 3;
     case OP_SHL:
     case OP_SHR:
     case OP_USHR:
-        return 3;
-    case OP_AND:
-    case OP_OR:
-    case OP_XOR:
         return 4;
-    case OP_EQ:
-    case OP_NEQ:
     case OP_GT:
     case OP_GTE:
     case OP_LT:
     case OP_LTE:
         return 5;
-    case OP_INTERVAL:
+    case OP_EQ:
+    case OP_NEQ:
+        return 6;
+    case OP_AND:
         return 7;
-    case OP_BOOL_AND:
+    case OP_XOR:
         return 8;
-    case OP_BOOL_OR:
+    case OP_OR:
         return 9;
-    default:
+    case OP_INTERVAL:
         return 10;
+    case OP_BOOL_AND:
+        return 11;
+    case OP_BOOL_OR:
+        return 12;
+    default:
+        return 14;
     }
 }
 
@@ -678,8 +681,8 @@ static bool needs_parens(const TExpr *e, const TExpr *operand, bool left) {
         return true;
     if (operand->k == X_UNOP)
         return false;
-    const int outer = binding(e->op), inner = operand->k == X_IF ? 10 : binding(operand->op);
-    return left ? inner == 10 || inner > outer : outer != 10 && outer <= inner;
+    const int outer = binding(e->op), inner = operand->k == X_IF ? 14 : binding(operand->op);
+    return left ? inner == 14 || inner > outer : outer != 14 && outer <= inner;
 }
 
 static TExpr *in_needed_parens(Compiler *c, TExpr *e, TExpr *operand, bool left) {
@@ -868,6 +871,31 @@ static void use_to_string(Uses *u, Type *t) {
         use_field(u, class_field(u->c, t, ATOM(u->c, "toString"), NULL));
 }
 
+/* What trace() prints: its first argument, and those behind it within the position. */
+static void use_traced(Uses *u, const TExpr *call) {
+    if (!call->nargs)
+        return;
+    use_to_string(u, call->args[0]->t);
+    const TExpr *place = call->nargs > 1 ? call->args[1] : NULL;
+    for (int i = 0; place && place->k == X_OBJECT && i < place->nargs; i++) {
+        const TExpr *rest = place->args[i];
+        if (place->names[i] != ATOM(u->c, "customParams") || rest->k != X_ARRAYDECL)
+            continue;
+        for (int k = 0; k < rest->nargs; k++)
+            use_to_string(u, rest->args[k]->t);
+    }
+}
+
+/* What is thrown may be printed, and Haxe counts all that it is made of. */
+static void use_thrown(Uses *u, TExpr *e) {
+    if (!e)
+        return;
+    if (e->t)
+        use_to_string(u, e->t);
+    for (int i = 0, n = child_count(e); i < n; i++)
+        use_thrown(u, iter_children(e, i));
+}
+
 static void use_expr(Uses *u, TExpr *e) {
     if (!e)
         return;
@@ -899,6 +927,9 @@ static void use_expr(Uses *u, TExpr *e) {
         if (f && f->owner && f->name == ATOM(u->c, "string") &&
             f->owner->path == ATOM(u->c, "Std") && e->nargs)
             use_to_string(u, e->args[0]->t);
+        if (f && f->owner && f->name == ATOM(u->c, "trace") &&
+            f->owner->path == ATOM(u->c, "haxe.Log"))
+            use_traced(u, e);
         if (e->a->k == X_SUPER && ty_follow(u->c, e->a->t)->k == TY_INST)
             use_ctors(u, ty_follow(u->c, e->a->t)->i.d);
         break;
@@ -908,6 +939,9 @@ static void use_expr(Uses *u, TExpr *e) {
             use_to_string(u, e->a->t);
         if (is_made_string(u->c, e, e->b))
             use_to_string(u, e->b->t);
+        break;
+    case X_THROW:
+        use_thrown(u, e->a);
         break;
     case X_TYPE:
     case X_ISTYPE:
@@ -973,6 +1007,43 @@ static bool stands_for_extern(Compiler *c, const Decl *d, const Field *f) {
     return false;
 }
 
+/* Is what @:ifFeature names in use: "pack.Type.field", or "pack.Type.*" for any part of it? */
+static bool is_feature_used(const Uses *u, const Atom *name) {
+    const char *dot = strrchr(name->s, '.');
+    if (!dot)
+        return false;
+    const size_t npath = (size_t)(dot - name->s);
+    for (int i = 0; i < u->c->decls.n; i++) {
+        const Decl *d = u->c->decls.v[i];
+        if (d->path->len != npath || memcmp(d->path->s, name->s, npath) != 0)
+            continue;
+        if (!strcmp(dot, ".*"))
+            return !d->elide;
+        for (int k = 0; k < d->fields.n + d->statics.n; k++) {
+            const Field *f = k < d->fields.n ? d->fields.v[k] : d->statics.v[k - d->fields.n];
+            if (!strcmp(f->name->s, dot + 1))
+                return !f->elide;
+        }
+    }
+    return false;
+}
+
+/* The members that are there only when something else is. */
+static void use_conditional(Uses *u) {
+    for (int i = 0; i < u->c->decls.n; i++) {
+        Decl *d = u->c->decls.v[i];
+        for (int k = 0; k < d->fields.n + d->statics.n; k++) {
+            Field *f = k < d->fields.n ? d->fields.v[k] : d->statics.v[k - d->fields.n];
+            const Meta *when = f->elide ? meta_find(f->meta, ":ifFeature") : NULL;
+            for (int q = 0; when && q < when->params.n; q++) {
+                const Expr *name = when->params.v[q];
+                if (name->k == E_STRING && is_feature_used(u, name->name))
+                    use_field(u, f);
+            }
+        }
+    }
+}
+
 static void find_uses(Uses *u) {
     Compiler *c = u->c;
     for (int i = 0; i < c->decls.n; i++) {
@@ -1028,18 +1099,23 @@ static void find_uses(Uses *u) {
                     use_field(u, f);
             }
         }
+        use_conditional(u);
     } while (done < u->work.n);
 }
 
-/* Inlined everywhere, or only the pattern for others. */
+/* A macro, inlined everywhere, or only the pattern for others. */
 static bool leaves_nothing(const Field *f) {
+    const bool in_abstract = f->owner && f->owner->k == D_ABSTRACT;
+    const bool has_body = !f->ast || !f->ast->fn || f->ast->fn->body;
+    if (f->meth == M_MACRO || (in_abstract && f == f->owner->ctor && !has_body))
+        return true;
     if (f->kind == F_CTOR || meta_find(f->meta, ":keep"))
         return false;
     const bool is_inline = f->kind == F_METHOD
                                ? f->meth == M_INLINE
                                : f->read == ACC_INLINE && !(f->flags & FF_ENUM_VALUE);
     return f->flags & FF_GENERIC || (f->ast && f->ast->flags & AC_EXTERN) ||
-           (is_inline && f->owner && f->owner->k == D_ABSTRACT && f->owner->flags & DF_EXTERN &&
+           (is_inline && in_abstract && f->owner->flags & DF_EXTERN &&
             !meta_find(f->meta, ":runtime"));
 }
 
