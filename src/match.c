@@ -337,6 +337,20 @@ static void warn_typo(Compiler *c, const char *s, Type *t, Pos p, bool field) {
              near, s);
 }
 
+/* Takes back what looking up a name at p has said about deprecated fields since the mark. Notes from
+ * elsewhere stay: the lookup may have typed the body of another field, which happens only once. */
+static void drop_lookup_warnings(Compiler *c, int mark, Pos p) {
+    Core *k = c->k;
+    int kept = mark;
+    for (int i = mark; i < k->notes.n; i++) {
+        Note q = k->notes.v[i];
+        bool same_place = q.pos.f == p.f && q.pos.lo == p.lo && q.pos.hi == p.hi;
+        if (!same_place || !q.warning || strcmp(q.code, "WDeprecated"))
+            k->notes.v[kept++] = q;
+    }
+    k->notes.n = kept;
+}
+
 /* A plain name. In this order: `_`, a constant that is in scope or that the expected type makes
  * visible, a static of the expected type, a new variable. */
 static Pat *type_ident_pattern(PCtx *x, Expr *e, Type *t) {
@@ -357,6 +371,7 @@ static Pat *type_ident_pattern(PCtx *x, Expr *e, Type *t) {
         return new_pattern(c, P_ANY, e->pos);
 
     bool mutable = false;
+    int mark = c->k->notes.n;
     Pat *p = type_constant_pattern(x, e, t, &mutable, true);
     if (p)
         return p;
@@ -366,6 +381,7 @@ static Pat *type_ident_pattern(PCtx *x, Expr *e, Type *t) {
         if (p)
             return p;
     }
+    drop_lookup_warnings(c, mark, e->pos); /* it names a new variable, not the field found */
 
     /* typed once more for its error message */
     if (!strcmp(s, "this") || !strcmp(s, "super") || !strcmp(s, "abstract"))
