@@ -945,9 +945,15 @@ static bool is_defined_abstract(const Type *t) {
     return t->k == TY_INST && t->i.d->k == D_ABSTRACT && !(t->i.d->flags & DF_CORE);
 }
 
-/* Equal without settling anything: what is still unknown says nothing yet. */
-static bool known_equal(Compiler *c, Type *a, Type *b) {
-    return !ty_has_mono(c, a) && !ty_has_mono(c, b) && ty_eq(c, a, b, EQ_STRICT);
+/* A part of one of several hints: it cannot settle anything, so what is unknown inside becomes
+ * Dynamic. NULL for a part that is unknown as a whole. */
+static Type *hint_part(Compiler *c, Type *t) {
+    return ty_resolve(t)->k == TY_MONO ? NULL : ty_without_monos(c, t);
+}
+
+static Type *common_part(Compiler *c, Type *common, Type *t) {
+    t = hint_part(c, t);
+    return common && t && ty_eq(c, common, t, EQ_STRICT) ? common : NULL;
 }
 
 /* The function type with n parameters on which all hints agree. A part they disagree about, or
@@ -961,19 +967,14 @@ static Type *common_function_hint(Compiler *c, Type **hints, int nhints, int n) 
             add_from_hints(c, hint, hints, &nhints);
         if (hint->k != TY_FUN || hint->fn.n != n)
             continue;
-        if (!common) {
-            common = hint;
-            continue;
-        }
         TArg *args = arena_alloc(CA(c), sizeof *args * (size_t)(n + 1));
         for (int j = 0; j < n; j++) {
-            args[j] = common->fn.a[j];
-            if (!args[j].t || !known_equal(c, args[j].t, hint->fn.a[j].t))
-                args[j].t = NULL;
+            args[j] = hint->fn.a[j];
+            args[j].t = common ? common_part(c, common->fn.a[j].t, args[j].t)
+                               : hint_part(c, args[j].t);
         }
-        Type *ret = common->fn.ret;
-        if (ret && !known_equal(c, ret, hint->fn.ret))
-            ret = NULL;
+        Type *ret = common ? common_part(c, common->fn.ret, hint->fn.ret)
+                           : hint_part(c, hint->fn.ret);
         common = ty_new(c, TY_FUN);
         common->fn.a = args;
         common->fn.n = n;
@@ -1012,11 +1013,11 @@ static void infer_from(Compiler *c, Type *want, TArg *args, int n, Type *ret, bo
         return;
     for (int i = 0; i < n; i++) {
         Type *hint = common->fn.a[i].t;
-        if (hint && !ty_has_mono(c, hint))
+        if (hint)
             infer_arg(c, args[i].t, hint, p);
     }
     Type *hint = common->fn.ret;
-    if (hint && !ty_has_mono(c, hint) && (arrow || !is_void(c, hint)) &&
+    if (hint && (arrow || !is_void(c, hint)) &&
         ty_follow(c, ret)->k == TY_MONO)
         unify_or_fail(c, ret, hint, p);
 }

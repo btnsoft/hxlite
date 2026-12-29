@@ -246,6 +246,7 @@ typedef struct Subst {
     Anon *from[16];
     Type *to[16];
     int n;
+    Type *unknown; /* takes the place of what is still unknown, NULL leaves it */
 } Subst;
 
 static Type *substitute(Compiler *c, Subst *s, Type *t);
@@ -356,6 +357,8 @@ static Type *substitute(Compiler *c, Subst *s, Type *t) {
         copy->dyn = element;
         return copy;
     }
+    case TY_MONO:
+        return s->unknown ? s->unknown : t;
     default:
         return t;
     }
@@ -364,14 +367,21 @@ static Type *substitute(Compiler *c, Subst *s, Type *t) {
 Type *ty_apply(Compiler *c, const TParams *ps, Type **args, Type *t) {
     if (ps->n == 0)
         return t;
-    Subst subst = {ps, args, {0}, {0}, 0};
+    Subst subst = {ps, args, {0}, {0}, 0, NULL};
     return substitute(c, &subst, t);
 }
 
 /* Replaces no parameter. The walk alone copies types in which an unknown one has been bound. */
 Type *ty_snapshot(Compiler *c, Type *t) {
     static const TParams none = {0};
-    Subst subst = {&none, NULL, {0}, {0}, 0};
+    Subst subst = {&none, NULL, {0}, {0}, 0, NULL};
+    return substitute(c, &subst, t);
+}
+
+/* What is still unknown inside of t becomes Dynamic. */
+Type *ty_without_monos(Compiler *c, Type *t) {
+    static const TParams none = {0};
+    Subst subst = {&none, NULL, {0}, {0}, 0, c->t_dyn};
     return substitute(c, &subst, t);
 }
 

@@ -425,6 +425,7 @@ Type *ty_under(Compiler *c, Type *t);       /* + abstracts down to their represe
 Type *ty_apply(Compiler *c, const TParams *ps, Type **args, Type *t);
 /* A copy that keeps what is known about unknown types now. */
 Type *ty_snapshot(Compiler *c, Type *t);
+Type *ty_without_monos(Compiler *c, Type *t);
 Type *ty_expand_typedef(Compiler *c, Type *t);
 Type *ty_strip_null(Compiler *c, Type *t);
 bool ty_is_null(Compiler *c, Type *t);

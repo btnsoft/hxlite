@@ -1100,6 +1100,7 @@ static Type *ty_under(Compiler *c, Type *t);       /* + abstracts down to their 
 static Type *ty_apply(Compiler *c, const TParams *ps, Type **args, Type *t);
 /* A copy that keeps what is known about unknown types now. */
 static Type *ty_snapshot(Compiler *c, Type *t);
+static Type *ty_without_monos(Compiler *c, Type *t);
 static Type *ty_expand_typedef(Compiler *c, Type *t);
 static Type *ty_strip_null(Compiler *c, Type *t);
 static bool ty_is_null(Compiler *c, Type *t);
@@ -8082,6 +8083,7 @@ typedef struct Subst_types {
     Anon *from[16];
     Type *to[16];
     int n;
+    Type *unknown; /* takes the place of what is still unknown, NULL leaves it */
 } Subst_types;
 
 static Type *substitute(Compiler *c, Subst_types *s, Type *t);
@@ -8192,6 +8194,8 @@ static Type *substitute(Compiler *c, Subst_types *s, Type *t) {
         copy->dyn = element;
         return copy;
     }
+    case TY_MONO:
+        return s->unknown ? s->unknown : t;
     default:
         return t;
     }
@@ -8200,14 +8204,21 @@ static Type *substitute(Compiler *c, Subst_types *s, Type *t) {
 static Type *ty_apply(Compiler *c, const TParams *ps, Type **args, Type *t) {
     if (ps->n == 0)
         return t;
-    Subst_types subst = {ps, args, {0}, {0}, 0};
+    Subst_types subst = {ps, args, {0}, {0}, 0, NULL};
     return substitute(c, &subst, t);
 }
 
 /* Replaces no parameter. The walk alone copies types in which an unknown one has been bound. */
 static Type *ty_snapshot(Compiler *c, Type *t) {
     static const TParams none = {0};
-    Subst_types subst = {&none, NULL, {0}, {0}, 0};
+    Subst_types subst = {&none, NULL, {0}, {0}, 0, NULL};
+    return substitute(c, &subst, t);
+}
+
+/* What is still unknown inside of t becomes Dynamic. */
+static Type *ty_without_monos(Compiler *c, Type *t) {
+    static const TParams none = {0};
+    Subst_types subst = {&none, NULL, {0}, {0}, 0, c->t_dyn};
     return substitute(c, &subst, t);
 }
 
@@ -21212,9 +21223,15 @@ static bool is_defined_abstract(const Type *t) {
     return t->k == TY_INST && t->i.d->k == D_ABSTRACT && !(t->i.d->flags & DF_CORE);
 }
 
-/* Equal without settling anything: what is still unknown says nothing yet. */
-static bool known_equal(Compiler *c, Type *a, Type *b) {
-    return !ty_has_mono(c, a) && !ty_has_mono(c, b) && ty_eq(c, a, b, EQ_STRICT);
+/* A part of one of several hints: it cannot settle anything, so what is unknown inside becomes
+ * Dynamic. NULL for a part that is unknown as a whole. */
+static Type *hint_part(Compiler *c, Type *t) {
+    return ty_resolve(t)->k == TY_MONO ? NULL : ty_without_monos(c, t);
+}
+
+static Type *common_part(Compiler *c, Type *common, Type *t) {
+    t = hint_part(c, t);
+    return common && t && ty_eq(c, common, t, EQ_STRICT) ? common : NULL;
 }
 
 /* The function type with n parameters on which all hints agree. A part they disagree about, or
@@ -21228,19 +21245,14 @@ static Type *common_function_hint(Compiler *c, Type **hints, int nhints, int n) 
             add_from_hints(c, hint, hints, &nhints);
         if (hint->k != TY_FUN || hint->fn.n != n)
             continue;
-        if (!common) {
-            common = hint;
-            continue;
-        }
         TArg *args = arena_alloc(CA(c), sizeof *args * (size_t)(n + 1));
         for (int j = 0; j < n; j++) {
-            args[j] = common->fn.a[j];
-            if (!args[j].t || !known_equal(c, args[j].t, hint->fn.a[j].t))
-                args[j].t = NULL;
+            args[j] = hint->fn.a[j];
+            args[j].t = common ? common_part(c, common->fn.a[j].t, args[j].t)
+                               : hint_part(c, args[j].t);
         }
-        Type *ret = common->fn.ret;
-        if (ret && !known_equal(c, ret, hint->fn.ret))
-            ret = NULL;
+        Type *ret = common ? common_part(c, common->fn.ret, hint->fn.ret)
+                           : hint_part(c, hint->fn.ret);
         common = ty_new(c, TY_FUN);
         common->fn.a = args;
         common->fn.n = n;
@@ -21279,11 +21291,11 @@ static void infer_from(Compiler *c, Type *want, TArg *args, int n, Type *ret, bo
         return;
     for (int i = 0; i < n; i++) {
         Type *hint = common->fn.a[i].t;
-        if (hint && !ty_has_mono(c, hint))
+        if (hint)
             infer_arg(c, args[i].t, hint, p);
     }
     Type *hint = common->fn.ret;
-    if (hint && !ty_has_mono(c, hint) && (arrow || !is_void(c, hint)) &&
+    if (hint && (arrow || !is_void(c, hint)) &&
         ty_follow(c, ret)->k == TY_MONO)
         unify_or_fail(c, ret, hint, p);
 }
