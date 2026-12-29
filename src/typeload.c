@@ -1628,14 +1628,20 @@ static Decl *find_type_param(const Scope *s, const Atom *name) {
     return NULL;
 }
 
-/* The imports from the last to the first: a type known by the name, or the package
- * of a wildcard. */
-static Decl *resolve_imported_name(Compiler *c, Scope *s, Atom *name, Pos p) {
-    Module *block = scope_imports(s);
+/* A type that is imported by this name, the last one when there are several. */
+static Decl *find_imported_type(const Module *block, const Atom *name) {
     for (int i = block->imports.n - 1; i >= 0; i--) {
-        Import *im = &block->imports.v[i];
+        const Import *im = &block->imports.v[i];
         if (im->type && im->name == name)
             return im->type;
+    }
+    return NULL;
+}
+
+/* The main type of a module in the package of a wildcard import, the last one is asked first. */
+static Decl *load_wildcard_type(Compiler *c, const Module *block, Atom *name, Pos p) {
+    for (int i = block->imports.n - 1; i >= 0; i--) {
+        const Import *im = &block->imports.v[i];
         if (!im->pack)
             continue;
         Atom *path = atom_join(c, im->pack, ".", name);
@@ -1652,17 +1658,23 @@ static Decl *resolve_imported_name(Compiler *c, Scope *s, Atom *name, Pos p) {
 /* A type by its short name, NULL when there is none. The first match wins:
  *   1. type parameters, the innermost ones first
  *   2. the types of this module
- *   3. imports, the last one first
- *   4. the main type of a module in this package, then in each package around it
- *   5. the types of StdTypes
- *   6. the main type of a module without a package
- * Steps 3, 4 and 6 may load modules. */
+ *   3. types imported by name, the last one first
+ *   4. the types of StdTypes
+ *   5. the packages of wildcard imports, the last one first
+ *   6. the main type of a module in this package, then in each package around it
+ *   7. the main type of a module without a package
+ * Steps 5 to 7 may load modules. */
 Decl *resolve_name(Compiler *c, Scope *s, Atom *name, Pos p) {
+    const Module *block = scope_imports(s);
     Decl *d = find_type_param(s, name);
     if (!d)
         d = find_module_type(s->mod, name);
     if (!d)
-        d = resolve_imported_name(c, s, name, p);
+        d = find_imported_type(block, name);
+    if (!d && c->root)
+        d = find_module_type(c->root, name);
+    if (!d)
+        d = load_wildcard_type(c, block, name, p);
     if (d)
         return d;
 
@@ -1671,8 +1683,6 @@ Decl *resolve_name(Compiler *c, Scope *s, Atom *name, Pos p) {
         if (m && (d = find_module_type(m, name)))
             return d;
     }
-    if (c->root && (d = find_module_type(c->root, name)))
-        return d;
     Module *m = load_module(c, name, p, false);
     return m ? find_module_type(m, name) : NULL;
 }

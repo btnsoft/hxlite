@@ -1,4 +1,5 @@
 {
+  "builtin_names_first": {"stdout": "b.Item Int Iterator b.Array Void\nb.Item\nInt\nb.Float\na.Array\nb true\n"},
   "condition_asked": {"source": "misc/eventLoop/Main.hx", "line": 1, "error": {"code": "BAD_DIRECTIVE", "line": 3, "haxe": "Cannot compare string \"4.3.7\" and float 1."}},
   "condition_call": {"source": "unit/src/unit/TestMisc.hx", "line": 1, "error": {"code": "BAD_DIRECTIVE", "line": 4, "haxe": "Invalid condition expression"}},
   "condition_goes_on": {"source": "unit/src/unit/TestMisc.hx", "line": 1, "error": {"code": "PARSE_UNEXPECTED", "line": 4, "haxe": "Unexpected ("}},
