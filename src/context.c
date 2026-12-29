@@ -1068,12 +1068,57 @@ static Value var_val(Mac *m, Var *v) {
                "isStatic", BOOLV(v->stat != NULL), (char *)NULL);
 }
 
+static TExpr *tx_origin(Mac *m, Value v);
+
+/* The handle in the position of a typed expression, NULL for any other value. */
+static Handle *typed_handle(Mac *m, Value v) {
+    Value pos = is_obj(v, O_ANON) ? fget(m, v, "pos") : NULLV;
+    return is_obj(pos, O_HANDLE) && AS(Handle, pos)->typed ? AS(Handle, pos) : NULL;
+}
+
+static uint64_t add_bits(uint64_t sum, uint64_t bits) {
+    return (sum ^ bits) * 0x100000001b3u + (sum >> 29);
+}
+
+/* Adds what a definition consists of to a checksum: numbers and objects by identity, lists and
+ * structures with all they hold, down to the typed expressions below. With origins given, those are
+ * looked at as well, and *origins becomes false when one of them is no longer what it was. */
+static uint64_t add_parts(Mac *m, uint64_t sum, Value v, bool *origins) {
+    if (v.t != V_OBJ)
+        return add_bits(add_bits(sum, v.t), v.t == V_NULL ? 0 : v.t == V_FLOAT ? (uint64_t)v.u.f
+                                                                                 : (uint64_t)v.u.i);
+    if (is_obj(v, O_ARR)) {
+        const Arr *l = AS(Arr, v);
+        sum = add_bits(sum, (uint64_t)l->n);
+        for (int i = 0; i < l->n; i++)
+            sum = add_parts(m, sum, l->v[i], origins);
+        return sum;
+    }
+    if (is_obj(v, O_ANON) && !typed_handle(m, v)) {
+        const AnonO *o = AS(AnonO, v);
+        for (int i = 0; i < o->n; i++)
+            sum = add_parts(m, sum, o->v[i], origins);
+        return sum;
+    }
+    if (origins && *origins && is_obj(v, O_ANON))
+        *origins = tx_origin(m, v) != NULL;
+    return add_bits(sum, (uint64_t)(uintptr_t)v.u.o);
+}
+
+static uint64_t definition_parts(Mac *m, const EnumV *def, bool *origins) {
+    uint64_t sum = 0;
+    for (int i = 0; i < def->n; i++)
+        sum = add_parts(m, sum, def->a[i], origins);
+    return sum;
+}
+
 /* {expr: def, pos, t}. The handle of the position remembers the tree together with the definition,
  * so that tx_origin() can take the tree back unchanged. */
 static Value tx_wrap(Mac *m, TExpr *e, Value def) {
     Value pos = mk_pos(m, e->pos);
     AS(Handle, pos)->typed = e;
     AS(Handle, pos)->def = def.u.o;
+    AS(Handle, pos)->parts = definition_parts(m, AS(EnumV, def), NULL);
     return obj(m, "expr", def, "pos", pos, "t", type_val(m, e->t ? e->t : C->t_void), (char *)NULL);
 }
 
@@ -1583,8 +1628,8 @@ API(field_expr_val) {
 
 /* ---- values as typed trees and types ---- */
 
-/* The tree a typed value came from, NULL when the script has replaced its definition or made the
- * value itself. */
+/* The tree a typed value came from, NULL when the script has replaced its definition or something
+ * in it, or made the value itself. */
 static TExpr *tx_origin(Mac *m, Value v) {
     if (!is_obj(v, O_ANON))
         FAIL(C, "MACRO_CONTEXT", m->cur->pos, "Invalid expression");
@@ -1592,7 +1637,10 @@ static TExpr *tx_origin(Mac *m, Value v) {
     if (!is_obj(pos, O_HANDLE) || !is_obj(def, O_ENUM))
         return NULL;
     Handle *h = AS(Handle, pos);
-    return h->typed && h->def == def.u.o ? h->typed : NULL;
+    if (!h->typed || h->def != def.u.o)
+        return NULL;
+    bool same = true;
+    return definition_parts(m, AS(EnumV, def), &same) == h->parts && same ? h->typed : NULL;
 }
 
 /* The compiler object behind a reference made by new_ref() or meta_access(): the receiver that is
@@ -2353,6 +2401,33 @@ API(ctx_raw) {
     TExpr *t = tx_origin(m, a[0]);
     if (t)
         *r = stored_expr_val(m, t);
+}
+
+/* storedVar(v, declared, pos): a use of the variable, or its declaration without a value. It is the
+ * same variable wherever the script puts it. null for one that the script has made itself. */
+API(ctx_stored_var) {
+    USE;
+    Compiler *c = C;
+    Value meta = fget(m, a[0], "meta"), get = fget(m, meta, "get"), id = fget(m, a[0], "id");
+    if (!is_obj(get, O_FUNC) || !AS(FuncO, get)->bound || !is_obj(AS(FuncO, get)->self, O_HANDLE))
+        return;
+    Handle *h = AS(Handle, AS(FuncO, get)->self);
+    Var *v = (void *)((char *)h->p - offsetof(Var, meta));
+    if (h->tag != H_META || id.t != V_INT || v->id != id.u.i)
+        return;
+    v->captured = true; /* it may end up in another function than its declaration */
+    v->no_write = v->is_final = false; /* the script may split a declaration from its value */
+    TExpr *e = tx(c, a[1].u.i ? X_VAR : X_LOCAL, a[1].u.i ? c->t_void : v->type, un_pos(a[2], m->cur->pos));
+    e->v = v;
+    *r = stored_expr_val(m, e);
+}
+
+/* takesThis(field): an instance method of an abstract, a call names its value as first argument */
+API(ctx_takes_this) {
+    USE;
+    const Handle *h = ref_handle(m, a[0]);
+    const Field *f = h->p;
+    *r = BOOLV(h->tag == H_FIELD && f->flags & FF_IMPL && !(f->flags & FF_STATIC));
 }
 
 API(ctx_declares_final) {
@@ -3134,6 +3209,8 @@ Native macro_native(const char *name) {
         {"Context.typeof", ctx_typeof},
         {"Context.typeExpr", ctx_type_expr},
         {"Context.rawTyped", ctx_raw},
+        {"Context.storedVar", ctx_stored_var},
+        {"Context.takesThis", ctx_takes_this},
         {"Context.declaresFinal", ctx_declares_final},
         {"Context.getLocalImports", ctx_imports},
         {"Context.getLocalUsing", ctx_usings},

@@ -707,6 +707,13 @@ static void un_meta_expr(Mac *m, Value v, Expr *e, Pos p) {
             reject(m, p, "typed expression");
         e->k = E_TYPED;
         e->typed = m->stored.v[id - FIRST_STORED_EXPR];
+        ExprVec value = {0};
+        if (fget(m, entry, "params").t != V_NULL)
+            un_exprs(m, fget(m, entry, "params"), &value, p);
+        if (value.n == 1) { /* a declaration, and the value to give it */
+            e->flag = 2;
+            e->a = value.v[0];
+        }
         return;
     }
     e->k = E_META;

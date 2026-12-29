@@ -45,7 +45,8 @@ typedef struct Handle {
     int lo, hi;
     TExpr *typed;       /* H_POS of a typed expression: the tree it was made from */
     Obj *def;           /* the definition made together with it, marked by the collector; the tree
-                         * counts only as long as the script has not replaced the definition */
+                         * counts only as long as the script has not replaced the definition ... */
+    uint64_t parts;     /* ... nor anything in it, see add_parts() */
 } Handle;
 
 /* One running macro. The records live in C frames of the callers and form a stack from Mac.cur

@@ -47,10 +47,12 @@ class Context {
 	public static function typeof(e:Expr):Type;
 	public static function typeExpr(e:Expr):TypedExpr;
 	static function rawTyped(t:TypedExpr):Null<Expr>;
+	static function storedVar(v:TVar, declared:Bool, pos:Position):Null<Expr>;
+	static function takesThis(field:Ref<ClassField>):Bool;
 	static function declaresFinal(t:TypedExpr):Bool;
 	public static function storeTypedExpr(t:TypedExpr):Expr {
 		var raw = rawTyped(t);
-		return raw != null ? raw : #if macro TypedExprTools.toExpr(t) #else null #end;
+		return raw != null ? raw : #if macro TypedExprTools.toExpr(t, true) #else null #end;
 	}
 	public static function getTypedExpr(t:TypedExpr):Expr {
 		if (t == null) throw "Invalid expression";

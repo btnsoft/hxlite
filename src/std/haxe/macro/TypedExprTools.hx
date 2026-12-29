@@ -70,12 +70,18 @@ class TypedExprTools {
 		return MacroStringTools.toFieldExpr(parts, pos);
 	}
 
-	/* Rebuilds syntax from a typed tree. */
+	/* Rebuilds syntax from a typed tree. With keep, what the script has left alone stays typed and
+	   variables stay the same whatever their names are. */
 	@:allow(haxe.macro.Context)
-	static function toExpr(e:TypedExpr):Expr {
+	static function toExpr(e:TypedExpr, keep = false):Expr {
+		function go(x:TypedExpr):Expr return keep ? Context.storeTypedExpr(x) : toExpr(x);
 		function mk(d:ExprDef):Expr return {expr: d, pos: e.pos};
-		function opt(x:Null<TypedExpr>) return x == null ? null : toExpr(x);
-		function all(l:Array<TypedExpr>) return l.map(toExpr);
+		function opt(x:Null<TypedExpr>) return x == null ? null : go(x);
+		function all(l:Array<TypedExpr>) return l.map(go);
+		if (keep) {
+			var e = keepExpr(e, go);
+			if (e != null) return e;
+		}
 		return mk(switch e.expr {
 			case TConst(TInt(i)): EConst(CInt(Std.string(i)));
 			case TConst(TFloat(s)): EConst(CFloat(s));
@@ -86,54 +92,118 @@ class TypedExprTools {
 			case TConst(TSuper): EConst(CIdent("super"));
 			case TLocal(v): EConst(CIdent(v.name));
 			case TIdent(s): EConst(CIdent(s));
-			case TArray(a, b): EArray(toExpr(a), toExpr(b));
-			case TBinop(op, a, b): EBinop(op, toExpr(a), toExpr(b));
+			case TArray(a, b): EArray(go(a), go(b));
+			case TBinop(op, a, b): EBinop(op, go(a), go(b));
 			case TField(a, fa):
-				EField(toExpr(a), switch fa {
-					case FInstance(_, _, cf) | FStatic(_, cf) | FAnon(cf) | FClosure(_, cf): cf.get().name;
-					case FDynamic(s): s;
-					case FEnum(_, ef): ef.name;
-				}, Normal);
+				EField(go(a), fieldName(fa), Normal);
 			case TTypeExpr(m): pathExpr(basePath(m), e.pos).expr;
-			case TParenthesis(a): EParenthesis(toExpr(a));
-			case TObjectDecl(l): EObjectDecl([for (x in l) (cast {field: x.name, name_pos: x.expr.pos, quotes: Unquoted, expr: toExpr(x.expr)} : ObjectField)]);
+			case TParenthesis(a): EParenthesis(go(a));
+			case TObjectDecl(l): EObjectDecl([for (x in l) (cast {field: x.name, name_pos: x.expr.pos, quotes: Unquoted, expr: go(x.expr)} : ObjectField)]);
 			case TArrayDecl(l): EArrayDecl(all(l));
-			case TCall(a, l): ECall(toExpr(a), all(l));
+			case TCall(a, l): ECall(go(a), all(l));
 			case TNew(c, ps, l):
 				switch hint(TInst(c, ps)) {
 					case TPath(p): ENew(p, all(l));
 					case _: throw "Invalid expression";
 				}
-			case TUnop(op, post, a): EUnop(op, post, toExpr(a));
+			case TUnop(op, post, a): EUnop(op, post, go(a));
 			case TFunction(fn): EFunction(FAnonymous, {
 					args: [for (a in fn.args) (cast {name: a.v.name, name_pos: e.pos, opt: false, type: hint(a.v.t), value: opt(a.value), meta: metadata(a.v)} : FunctionArg)],
 					params: [],
 					ret: hint(fn.t),
-					expr: toExpr(fn.expr)
+					expr: go(fn.expr)
 				});
 			case TVar(v, a): EVars([{
 					name: v.name, namePos: e.pos, type: hint(v.t), expr: opt(a), isFinal: @:privateAccess Context.declaresFinal(e), isStatic: false, meta: metadata(v)
 				}]);
 			case TBlock(l): EBlock(all(l));
-			case TFor(v, a, b): EFor(mk(EBinop(OpIn, mk(EConst(CIdent(v.name))), toExpr(a))), toExpr(b));
-			case TIf(a, b, c): EIf(toExpr(a), toExpr(b), opt(c));
-			case TWhile(a, b, n): EWhile(toExpr(a), toExpr(b), n);
-			case TSwitch(a, cl, d): ESwitch(toExpr(a), [for (c in cl) {values: all(c.values), guard: null, expr: toExpr(c.expr)}], opt(d));
-			case TTry(a, cl): ETry(toExpr(a), [for (c in cl) (cast {name: c.v.name, name_pos: c.expr.pos, type: hint(c.v.t), expr: toExpr(c.expr)} : Catch)]);
+			case TFor(v, a, b): EFor(mk(EBinop(OpIn, mk(EConst(CIdent(v.name))), go(a))), go(b));
+			case TIf(a, b, c): EIf(go(a), go(b), opt(c));
+			case TWhile(a, b, n): EWhile(go(a), go(b), n);
+			case TSwitch(a, cl, d): ESwitch(go(a), [for (c in cl) {values: all(c.values), guard: null, expr: go(c.expr)}], opt(d));
+			case TTry(a, cl): ETry(go(a), [for (c in cl) (cast {name: c.v.name, name_pos: c.expr.pos, type: hint(c.v.t), expr: go(c.expr)} : Catch)]);
 			case TReturn(a): EReturn(opt(a));
 			case TBreak: EBreak;
 			case TContinue: EContinue;
-			case TThrow(a): EThrow(toExpr(a));
-			case TCast(a, null): ECast(toExpr(a), null);
+			case TThrow(a): EThrow(go(a));
+			case TCast(a, null): ECast(go(a), null);
 			case TCast(a, m):
 				var b = basePath(m);
-				ECast(toExpr(a), modulePath(b));
-			case TMeta(m, a): EMeta(m, toExpr(a));
+				ECast(go(a), modulePath(b));
+			case TMeta(m, a): EMeta(m, go(a));
 			case TEnumParameter(_, _, _) | TEnumIndex(_):
 				var raw = Context.storeTypedExpr(e);
 				raw.expr;
 		});
 	}
+
+	/* The nodes that plain syntax would change: variables, fields as they are stored and what has
+	   no syntax at all. */
+	static function keepExpr(e:TypedExpr, go:TypedExpr->Expr):Null<Expr> {
+		var pos = e.pos;
+		function mk(d:ExprDef):Expr return {expr: d, pos: pos};
+		function meta(name:String, x:Expr, ?params:Array<Expr>) return mk(EMeta({name: name, params: params, pos: pos}, x));
+		function typed(x:Expr) return switch hint(e.t) {
+			case null: x;
+			case t: mk(EParenthesis(mk(ECheckType(x, t))));
+		}
+		function local(v:TVar) {
+			var x = @:privateAccess Context.storedVar(v, false, pos);
+			return x == null ? mk(EConst(CIdent(v.name))) : x;
+		}
+		function declare(v:TVar, value:Null<Expr>) {
+			var x = @:privateAccess Context.storedVar(v, true, pos);
+			return if (x == null) mk(EVars([{name: v.name, type: hint(v.t), expr: value}])); else if (value == null) x; else switch x.expr {
+				case EMeta(m, n): meta(m.name, n, [value]);
+				case _: x;
+			}
+		}
+		/* Code that was typed outside of the function may use variables from there. */
+		function uses(code:TypedExpr):Void
+			switch code.expr {
+				case TLocal(v): @:privateAccess Context.storedVar(v, false, pos);
+				case _: iter(code, uses);
+			}
+		/* A place that syntax has to name: name = "`x", and var x = `x in front of the code. */
+		function bound(v:TVar) return "`" + v.name + v.id;
+		function inside(vars:Array<TVar>, code:TypedExpr) return mk(EBlock([for (v in vars) declare(v, mk(EConst(CIdent(bound(v)))))].concat([go(code)])));
+		return switch e.expr {
+			case TLocal(v): local(v);
+			case TVar(v, a): declare(v, a == null ? null : go(a));
+			case TFunction(fn):
+				uses(fn.expr);
+				mk(EFunction(FAnonymous, {
+					args: [for (a in fn.args) {name: bound(a.v), type: hint(a.v.t), value: a.value == null ? null : go(a.value)}],
+					ret: hint(fn.t),
+					expr: inside([for (a in fn.args) a.v], fn.expr)
+				}));
+			case TTry(a, l): mk(ETry(go(a), [for (c in l) {name: bound(c.v), type: hint(c.v.t), expr: inside([c.v], c.expr)}]));
+			case TFor(v, a, b): mk(EFor(mk(EBinop(OpIn, mk(EConst(CIdent(bound(v)))), go(a))), inside([v], b)));
+			case TField(_, FEnum(_, _) | FDynamic(_)): null;
+			case TField(a, fa): meta(":privateAccess", meta(":bypassAccessor", mk(EField(go(a), fieldName(fa), Normal))));
+			case TCall({expr: TField(_, FStatic(_, cf))}, l) if (@:privateAccess Context.takesThis(cf)):
+				var args = l.map(go), self = args.shift();
+				switch cf.get().name {
+					case "_new": switch hint(e.t) {
+							case TPath(p): mk(ENew(p, l.map(go)));
+							case _: null;
+						}
+					case name: mk(ECall(meta(":privateAccess", mk(EField(self, name, Normal))), args));
+				}
+			case TIf(a, b, null) if (TypeTools.toString(e.t) != "Void"): /* the last case of a complete switch */
+				mk(EIf(go(a), go(b), macro @:pos(pos) cast null));
+			case TCast(a, null): typed(mk(ECast(go(a), null)));
+			case TEnumIndex(a): macro @:pos(pos) Type.enumIndex(${go(a)});
+			case TEnumParameter(a, _, i): typed(macro @:pos(pos) cast Type.enumParameters(${go(a)})[$v{i}]);
+			case _: null;
+		}
+	}
+	static function fieldName(fa:FieldAccess):String
+		return switch fa {
+			case FInstance(_, _, cf) | FStatic(_, cf) | FAnon(cf) | FClosure(_, cf): cf.get().name;
+			case FDynamic(s): s;
+			case FEnum(_, ef): ef.name;
+		}
 	#end
 }
 

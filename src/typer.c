@@ -3525,8 +3525,16 @@ TExpr *type_expr(Compiler *c, Expr *e, WithType w) {
             r->pos = q->a->pos; /* it stands where the quoted part does */
         break;
     case E_TYPED:
-        /* a Var with flag 1, a finished TExpr otherwise */
+        /* a Var with flag 1, a finished TExpr otherwise, with flag 2 a declaration without its value */
         r = e->flag == 1 ? tx_local(c, e->typed, e->pos) : e->typed;
+        if (r->k == X_THROW || r->k == X_RETURN || r->k == X_BREAK || r->k == X_CONTINUE) {
+            r = copy_texpr(c, r); /* may stand in several places, and fits any type in each */
+            r->t = ty_mono(c);
+        }
+        if (e->flag == 2) {
+            r = copy_texpr(c, r);
+            r->a = coerce(c, type_expr(c, e->a, WTYPE(r->v->type)), r->v->type, e->a->pos);
+        }
         break;
     default:
         FAIL(c, "UNSUPPORTED", e->pos, "Unsupported expression");
