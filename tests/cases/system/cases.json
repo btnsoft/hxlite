@@ -67,6 +67,7 @@
   "threads_basic": {"source": "threads/src/cases/TestEvents.hx", "line": 45, "stdout": "[0,1,2,10,11,12,20,21,22]\nfalse\n[11,22]\n0\n2\n4\n[2,1,0]\nfalse null\nmine\n1\n[true,false,false]\nTask is rejected. Thread pool is shut down.\nEvent loop is not available. Refer to sys.thread.Thread.runWithEventLoop.\ntick 1\ntick 2\ntick 3\nloop over\nlast\n"},
   "tls_value_untyped": {"source": "threads/src/cases/TestMutex.hx", "line": 1, "stdout": "Main.hx:6: 5,5\nMain.hx:8: text\n"},
   "zip_archives": {"source": "unit/src/unitstd/haxe/zip/Compress.unit.hx", "line": 1, "output": "zip_archives.out"},
+  "zip_compress_result": {"stdout": "Main.hx:9: [write,read,done],true,5,true\n"},
   "zip_read_compatible_streams": {"stdout": "abcabcabcabcdabc\nabcabcabcabcdabc\n"},
   "zip_roundtrip_binary": {"source": "unit/src/unitstd/haxe/zip/Compress.unit.hx", "line": 4, "stdout": "0\n1\n6\n9\n"}
 }

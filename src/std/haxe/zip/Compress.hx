@@ -13,18 +13,19 @@ class Compress {
 	var sent = 0;
 
 	public function new(level:Int):Void this.level = level;
-	/* The input is collected; the stream comes out once the flush mode is FINISH. */
+	/* The input is collected; the stream comes out once the flush mode is FINISH. Haxe misspells the
+	 * field in the type alone, the object has "write". */
 	public function execute(src:Bytes, srcPos:Int, dst:Bytes, dstPos:Int):{done:Bool, read:Int, wriet:Int} {
 		var n = src.length - srcPos;
 		if (ready == null) all.addBytes(src, srcPos, n);
 		else n = 0;
-		if (mode != FINISH) return {done: false, read: n, wriet: 0};
+		if (mode != FINISH) return cast {done: false, read: n, write: 0};
 		if (ready == null) ready = run(all.getBytes(), level);
 		var k = ready.length - sent;
 		if (k > dst.length - dstPos) k = dst.length - dstPos;
 		dst.blit(dstPos, ready, sent, k);
 		sent += k;
-		return {done: sent == ready.length, read: n, wriet: k};
+		return cast {done: sent == ready.length, read: n, write: k};
 	}
 	public function setFlushMode(f:FlushMode):Void mode = f;
 	public function close():Void {
