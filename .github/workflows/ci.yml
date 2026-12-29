@@ -5,6 +5,8 @@ on:
   push:
     branches: [main, master]
     tags: ['v*']
+  schedule:
+    - cron: '17 3 * * *'
   workflow_dispatch:
 
 permissions:
@@ -116,19 +118,21 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # GitHub is often short of macOS machines and gives up after 15 minutes. A branch does not wait
-  # for one that long: the macOS checks are a run of their own, which is dropped if none is free.
+  # GitHub is often short of macOS machines, gives up after 15 minutes and marks the run as failed.
+  # So the macOS checks of a branch are a run of their own, which is dropped if none is free in
+  # time. The daily run has more patience than a push.
   macos:
     name: macOS, unless no machine is free
     needs: [test, android, sanitize]
     if: github.event_name != 'pull_request' && github.ref_type == 'branch'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     permissions:
       actions: write
     env:
       GH_TOKEN: ${{ github.token }}
       RUNS: repos/${{ github.repository }}/actions/runs
+      MINUTES: ${{ github.event_name == 'schedule' && 14 || 3 }}
     steps:
       - name: Run macos.yml
         run: |
@@ -138,12 +142,12 @@ jobs:
           echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$id"
           status() { gh api "$RUNS/$id" --jq .status; }
 
-          for _ in $(seq 18); do
+          for _ in $(seq $((MINUTES * 6))); do
             sleep 10
             case "$(status)" in in_progress | completed) started=1; break ;; esac
           done
           if [ -z "$started" ]; then
-            echo "::warning::No macOS machine was free within 3 minutes, so the macOS checks were skipped."
+            echo "::warning::No macOS machine was free within $MINUTES minutes, so the macOS checks were skipped."
             gh api -X POST "$RUNS/$id/cancel" --silent
             for _ in $(seq 12); do
               [ "$(status)" = completed ] && break
