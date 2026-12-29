@@ -1407,8 +1407,8 @@ struct Compiler {
     int nslots;
     Atom *absent[512]; /* see load_module */
     VEC(Module *) modlist;
-    VEC(Module *) late_modules; /* loaded by an import while bodies are typed, fields to do */
-    int importing;              /* modules whose imports are being resolved */
+    VEC(Module *) late_modules; /* loaded while importing was set, their fields are still to do */
+    int importing;              /* imports, headers and signatures being worked on */
     VEC(Decl *) decls;
 
     /* the types of the language */
@@ -11031,15 +11031,10 @@ static void add_parent_imports(Compiler *c, Module *m) {
 
 /* ---- loading modules ---- */
 
-/* A module first requested while typing a body must reach the field pass
- * before the next expression can observe its build macros. A speculative
- * lookup can still leave it idle. */
-static void catch_up_fields(Compiler *c, Module *m) {
-    if (!c->bodies || c->is_macro || m->idle || m->is_std || m->state != 2)
-        return;
-    /* While an import runs, the modules around m do not know all their names yet, and the fields of
-     * m may lead to them. The outermost module takes all of them, the imported ones first. */
-    VPUSH(CA(c), &c->late_modules, m);
+/* While an import, a header or a signature is worked on, the modules around it do not know all their
+ * names and parents yet, and the fields of a new module may lead to them. The outermost one takes
+ * all that came up, the imported ones first. */
+static void build_late_modules(Compiler *c) {
     while (!c->importing && c->late_modules.n) {
         Module *next = c->late_modules.v[0];
         c->late_modules.n--;
@@ -11048,6 +11043,16 @@ static void catch_up_fields(Compiler *c, Module *m) {
         for (int i = next->types.n - 1; i >= 0; i--)
             ensure(c, next->types.v[i], PH_FIELDS);
     }
+}
+
+/* A module first requested while typing a body must reach the field pass
+ * before the next expression can observe its build macros. A speculative
+ * lookup can still leave it idle. */
+static void catch_up_fields(Compiler *c, Module *m) {
+    if (!c->bodies || c->is_macro || m->idle || m->is_std || m->state != 2)
+        return;
+    VPUSH(CA(c), &c->late_modules, m);
+    build_late_modules(c);
 }
 
 /* Resolves the imports of a module once. Modules that import each other meet in state 1 and go on
@@ -13033,6 +13038,8 @@ static void add_meta_overloads(Compiler *c, Decl *d, Field *f, const FieldDecl *
         variant->fn = ANEW(CA(c), Func);
         *variant->fn = *m->params.v[0]->fn;
         variant->fn->body = NULL;
+        if (is_constructor(fd))
+            variant->fn->ret = NULL; /* externs name the class here, it says nothing new */
         variant->meta = NULL;
         variant->flags |= AC_EXTERN;
         Field *overload = build_field(c, d, variant, false);
@@ -13454,7 +13461,10 @@ static void ensure(Compiler *c, Decl *d, int phase) {
                 FAIL(c, "RECURSIVE_TYPE", d->pos, "Recursive typedef is not allowed");
             return;
         }
+        c->importing++;
         build_header(c, d);
+        c->importing--;
+        build_late_modules(c);
     }
     if (phase >= PH_FIELDS && d->phase == PH_HEADER) {
         if (d->super)
@@ -13755,8 +13765,11 @@ static void build_signature(Compiler *c, Field *f) {
 /* Builds the type of a field whatever expression is being typed at the moment. */
 static void resolve_signature(Compiler *c, Field *f) {
     Scope *scope = c->sc;
+    c->importing++;
     build_signature(c, f);
+    c->importing--;
     c->sc = scope;
+    build_late_modules(c);
 }
 
 /* The type of a field as its declaration gives it, built when it is first asked for. An inferred
@@ -19956,8 +19969,8 @@ static bool try_unary_overload(Compiler *c, int op, bool post, TExpr *e, Pos p, 
         Field *f = o->f;
         Type *ft = ty_follow(c, inst_params(c, &f->params, field_type_in(c, f, t), NULL));
         bool impl = f->flags & FF_IMPL;
-        TExpr *arg = e;
-        if (!impl && (ft->fn.n < 1 || !can_coerce(c, e, ft->fn.a[0].t, &arg)))
+        /* unlike a binary operator this one never converts its operand with a @:from function */
+        if (!impl && (ft->fn.n < 1 || !ty_unify_quiet(c, e->t, ft->fn.a[0].t)))
             continue;
         if (f->ast->fn->body && !(d->flags & DF_STD))
             type_field_body(c, f);
@@ -19974,7 +19987,7 @@ static bool try_unary_overload(Compiler *c, int op, bool post, TExpr *e, Pos p, 
             return true;
         }
         TExpr **args = arena_alloc(CA(c), sizeof *args * 2);
-        args[0] = arg;
+        args[0] = e;
         int nargs = 1;
         args = add_pos(c, f, args, &nargs, p);
         TExpr *r = tx_call(c, tx_static(c, f, p), args, nargs, ft->fn.ret, p);
@@ -23667,7 +23680,7 @@ typedef struct BodyState {
     Type *this_type;
     Var *this_var;
     Atom *arg_name;
-    bool untyped, priv_access, fn_value_ok, eq_under;
+    bool untyped, priv_access, fn_value_ok, eq_under, in_default;
     int depth, bypass;
     /* lengths of lists: what lies above them belongs to this body */
     int cast_fields, open_monos, literals, trail, open_vars;
@@ -23685,6 +23698,7 @@ static BodyState enter_field_body(Compiler *c, Field *f) {
         .priv_access = c->priv_access,
         .fn_value_ok = c->fn_value_ok,
         .eq_under = c->eq_under,
+        .in_default = c->in_default,
         .depth = c->k->depth,
         .bypass = c->bypass,
         .cast_fields = c->cast_fields.n,
@@ -23704,6 +23718,7 @@ static BodyState enter_field_body(Compiler *c, Field *f) {
         meta_has(f->ast->meta, ":privateAccess") || meta_has(f->owner->meta, ":privateAccess");
     c->fn_value_ok = false;
     c->eq_under = false;
+    c->in_default = false;
     c->k->depth = 0;
     c->bypass = 0;
     if (++c->depth_typing > 180)
@@ -23724,6 +23739,7 @@ static void leave_field_body(Compiler *c, const BodyState *outer) {
     c->priv_access = outer->priv_access;
     c->fn_value_ok = outer->fn_value_ok;
     c->eq_under = outer->eq_under;
+    c->in_default = outer->in_default;
     c->k->depth = outer->depth;
     c->bypass = outer->bypass;
     c->cast_fields.n = outer->cast_fields;
@@ -23766,6 +23782,19 @@ static void check_may_have_init(Compiler *c, Field *f) {
 
 /* The initializer of a variable. A value of an enum abstract is converted to the type below the
  * abstract, and an inline variable gets its constant. */
+/* An Int constant that a field of type Float starts with becomes a Float. Other places keep the Int,
+ * so that a product of it can overflow, as it does in Haxe. */
+static TExpr *float_constant(Compiler *c, TExpr *e, Type *t) {
+    if (e->k != X_INT || !ty_is(c, ty_strip_null(c, t), c->t_float->i.d))
+        return e;
+    char text[48];
+    hx_fmt_float(e->i, text);
+    TExpr *r = tx(c, X_FLOAT, t, e->pos);
+    r->f = e->i;
+    r->s2 = ATOM(c, text); /* macros see it without a point */
+    return r;
+}
+
 static void type_field_init(Compiler *c, Field *f) {
     const FieldDecl *fd = f->ast;
     Decl *d = f->owner;
@@ -23805,12 +23834,16 @@ static void type_field_init(Compiler *c, Field *f) {
              "Cannot access this or other member field in variable initialization");
     if (is_void(c, f->type))
         FAIL(c, "INVALID_VALUE", fd->pos, "Fields of type Void are not allowed");
+    if (!is_enum_value && fd->init->k != E_PAREN)
+        e = float_constant(c, e, f->type);
     f->expr = e;
     VPUSH(CA(c), &c->flows, ((FlowCheck){e, NULL, f->scope})); /* it may hold functions */
     if (f->read == ACC_INLINE) {
         f->constant = fold_value(c, e);
         if (!f->constant)
             FAIL(c, "INLINE", fd->pos, "Inline variable initialization must be a constant value");
+        if (!is_enum_value)
+            f->constant = float_constant(c, f->constant, f->type);
     }
     c->fn = NULL;
 }

@@ -2025,8 +2025,8 @@ static bool try_unary_overload(Compiler *c, int op, bool post, TExpr *e, Pos p, 
         Field *f = o->f;
         Type *ft = ty_follow(c, inst_params(c, &f->params, field_type_in(c, f, t), NULL));
         bool impl = f->flags & FF_IMPL;
-        TExpr *arg = e;
-        if (!impl && (ft->fn.n < 1 || !can_coerce(c, e, ft->fn.a[0].t, &arg)))
+        /* unlike a binary operator this one never converts its operand with a @:from function */
+        if (!impl && (ft->fn.n < 1 || !ty_unify_quiet(c, e->t, ft->fn.a[0].t)))
             continue;
         if (f->ast->fn->body && !(d->flags & DF_STD))
             type_field_body(c, f);
@@ -2043,7 +2043,7 @@ static bool try_unary_overload(Compiler *c, int op, bool post, TExpr *e, Pos p, 
             return true;
         }
         TExpr **args = arena_alloc(CA(c), sizeof *args * 2);
-        args[0] = arg;
+        args[0] = e;
         int nargs = 1;
         args = add_pos(c, f, args, &nargs, p);
         TExpr *r = tx_call(c, tx_static(c, f, p), args, nargs, ft->fn.ret, p);

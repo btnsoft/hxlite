@@ -60,5 +60,6 @@
   "operator_recursive": {"source": "unit/src/unit/TestOps.hx", "line": 2, "error": {"code": "ABSTRACT_OPERATOR", "line": 2, "haxe": "Recursive operator method"}},
   "operator_shape_ignored": {"source": "unit/src/unit/MyAbstract.hx", "line": 1, "stdout": "Main.hx:11: 34\n"},
   "transitive_cast_function": {"source": "unit/src/unit/TestMisc.hx", "line": 1, "stdout": "Main.hx:3: null\n"},
-  "transitive_from_other_parameter": {"source": "unit/src/unit/TestMisc.hx", "line": 1, "error": {"code": "TYPE_MISMATCH", "line": 3, "haxe": "Q should be C<Int, P>"}}
+  "transitive_from_other_parameter": {"source": "unit/src/unit/TestMisc.hx", "line": 1, "error": {"code": "TYPE_MISMATCH", "line": 3, "haxe": "Q should be C<Int, P>"}},
+  "unary_without_from": {"stdout": "Main.hx:11: -10\nMain.hx:12: -1.5\n"}
 }
