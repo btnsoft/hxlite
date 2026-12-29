@@ -23028,12 +23028,22 @@ static TExpr *loop_over_range(Compiler *c, const ForLoop *f) {
     return tx_block(c, out, n, c->t_void, p);
 }
 
+/* The variable a loop reads its array from: a new one, unless the array is in one already. The body
+ * may give that another array, with which the loop goes on. */
+static Var *looped_var(Compiler *c, const TExpr *arr, TExpr **out, int *n, Pos p) {
+    if (arr->k == X_LOCAL)
+        return arr->v;
+    Var *v = new_var(c, ATOM(c, "`a"), arr->t, p);
+    out[(*n)++] = tx_filled_var(c, v, (TExpr *)arr, p);
+    return v;
+}
+
 /* for (v in arr) with an index and arr[i]. The length is read again in every round, as the body
  * may change the array. A short array written in place needs no array: its elements are
  * evaluated round by round. */
 static TExpr *loop_over_array(Compiler *c, const ForLoop *f, TExpr *arr, Type *elem) {
     Pos p = f->p;
-    Var *a = new_var(c, ATOM(c, "`a"), arr->t, p);
+    Var *a = NULL;
     Var *i = new_var(c, ATOM(c, "`i"), c->t_int, p);
     i->mutated = true;
     Var *v = add_local(c, f->value->name, elem, f->value->pos);
@@ -23046,12 +23056,14 @@ static TExpr *loop_over_array(Compiler *c, const ForLoop *f, TExpr *arr, Type *e
         return tx_block(c, out, 0, c->t_void, p);
 
     out[n++] = tx_filled_var(c, i, tx_int(c, 0, p), p);
-    if (!in_place)
-        out[n++] = tx_filled_var(c, a, arr, p);
-    TExpr *length = type_field_access(c, tx_local(c, a, p), ATOM(c, "length"), p);
-    length->ncases = f->t->i.d->k != D_CLASS || f->t->i.d == c->d_array;
-    if (in_place)
+    TExpr *length;
+    if (in_place) {
         length = tx_int(c, arr->nargs, p);
+    } else {
+        a = looped_var(c, arr, out, &n, p);
+        length = type_field_access(c, tx_local(c, a, p), ATOM(c, "length"), p);
+        length->ncases = f->t->i.d->k != D_CLASS || f->t->i.d == c->d_array;
+    }
     TExpr *inc = tx_increment(c, i, false, p);
     TExpr *element;
     if (in_place) {
@@ -23079,11 +23091,11 @@ static TExpr *loop_over_indexed_abstract(Compiler *c, const ForLoop *f) {
     ensure(c, d, PH_FIELDS);
     if (!decl_member(c, d, ATOM(c, "get_length")) || !d->arr.n)
         return NULL;
-    Var *a = new_var(c, ATOM(c, "`a"), f->subject->t, p);
     Var *i = new_var(c, ATOM(c, "`i"), c->t_int, p);
     TExpr **out = arena_alloc(CA(c), sizeof *out * 3);
-    out[0] = tx_filled_var(c, i, tx_int(c, 0, p), p);
-    out[1] = tx_filled_var(c, a, f->subject, p);
+    int n = 0;
+    out[n++] = tx_filled_var(c, i, tx_int(c, 0, p), p);
+    Var *a = looped_var(c, f->subject, out, &n, p);
     i->mutated = true;
     TExpr *host = tx_local(c, a, p);
     TExpr *element = type_array_abs(c, f->subject->t, host, tx_local(c, i, p), NULL, p);
@@ -23097,9 +23109,9 @@ static TExpr *loop_over_indexed_abstract(Compiler *c, const ForLoop *f) {
     c->priv_access = true; /* the loop may use a private getter */
     TExpr *at = tx_local(c, i, p);
     TExpr *length = call_method0(c, tx_local(c, a, p), "get_length", p);
-    out[2] = tx_while(c, tx_binop(c, OP_LT, at, length, c->t_bool, p), round, 3, p);
+    out[n++] = tx_while(c, tx_binop(c, OP_LT, at, length, c->t_bool, p), round, 3, p);
     c->priv_access = old;
-    return tx_block(c, out, 3, c->t_void, p);
+    return tx_block(c, out, n, c->t_void, p);
 }
 
 /* Whether an abstract passes "iterator" on to the type below it: by name or because it forwards

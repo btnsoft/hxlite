@@ -39,6 +39,7 @@
   "list_join_values": {"source": "unit/src/unitstd/List.unit.hx", "line": 28, "stdout": "[]\n1\n1null2\n1|2\n1null2\n1-2\n"},
   "loop_over_cast_to_iterator": {"source": "unit/src/unit/TestMisc.hx", "line": 1, "stdout": "Main.hx:2: 0\nMain.hx:2: 1\nMain.hx:2: 2\n"},
   "loop_over_written_array": {"source": "unit/src/unit/TestMisc.hx", "line": 1, "stdout": "Main.hx:5: 1\nMain.hx:5: 6\nMain.hx:5: 5\nMain.hx:6: 1\nMain.hx:6: 6\nMain.hx:7: 1\nMain.hx:7: 7\nMain.hx:8: 1\nMain.hx:8: 1\nMain.hx:8: 1\nMain.hx:9: [5,10]\nMain.hx:10: 1\nMain.hx:10: caught\nMain.hx:14: fa\nMain.hx:11: a\nMain.hx:14: fb\nMain.hx:11: b\n"},
+  "looped_array_replaced": {"stdout": "1\n8\n9\n10\na\nd\ne\n1\n2\n"},
   "map_dynamic_values_to_int": {"source": "unit/src/unit/TestMisc.hx", "line": 1, "error": {"code": "TYPE_MISMATCH", "line": 1, "haxe": "error: Dynamic should be Int"}},
   "map_literal_mismatch": {"source": "unit/src/unit/TestMapComprehension.hx", "line": 1, "error": {"code": "TYPE_MISMATCH", "line": 4, "haxe": "Int should be String"}},
   "map_of_constrained_key": {"source": "unit/src/unit/TestConstrainedMonomorphs.hx", "line": 5, "stdout": "Main.hx:9: 1\n"},
