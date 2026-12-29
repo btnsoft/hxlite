@@ -18541,7 +18541,7 @@ static Type *as_abstract(Type *t) {
 /* The function that turns a value into left, seen as right. Exact matches are looked at first, and
  * within each round declared types before functions; those need no call, so the search ends without
  * a hit. Then plain types are looked at through what the abstract declares: only the first type
- * that differs counts. */
+ * that differs counts. value keeps its typedefs and its Null, a type parameter may be bound to it. */
 static bool find_cast(Compiler *c, Type *value, Type *left, Type *right, CastHit *h, int depth) {
     if (depth > 12)
         return false;
@@ -18684,7 +18684,7 @@ static bool prefers_cast(Compiler *c, TExpr *e, Type *t, CastHit *h) {
     if (!has_cast_function(c, want, false) && !from_value)
         return false;
     int mark = trail_mark(c), nerrors = c->ue.n;
-    bool found = find_cast(c, have, want, have, h, 0);
+    bool found = find_cast(c, e->t, want, have, h, 0);
     if (!found && have->k != TY_MONO && want->k != TY_MONO)
         trail_undo(c, mark);
     c->ue.n = nerrors;
@@ -18705,7 +18705,7 @@ static bool can_coerce(Compiler *c, TExpr *e, Type *t, TExpr **out) {
     }
     if (ty_unify_quiet(c, e->t, t))
         return true;
-    if (find_cast(c, ty_follow(c, e->t), t, e->t, &h, 0)) {
+    if (find_cast(c, e->t, t, e->t, &h, 0)) {
         c->ue.n = nerrors;
         *out = apply_cast(c, e, t, &h, e->pos);
         return true;
@@ -18730,7 +18730,7 @@ static TExpr *coerce_or_fail(Compiler *c, TExpr *e, Type *t, Pos p, bool strict)
         return apply_cast(c, e, t, &h, p);
     if (ty_unify(c, e->t, t))
         return e;
-    if (find_cast(c, ty_follow(c, e->t), t, e->t, &h, 0))
+    if (find_cast(c, e->t, t, e->t, &h, 0))
         return apply_cast(c, e, t, &h, p);
     if (ty_unify(c, e->t, t))
         return e; /* an unknown type may have been settled on the way */
