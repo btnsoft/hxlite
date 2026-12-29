@@ -2616,16 +2616,21 @@ static TExpr *loop_over_pairs(Compiler *c, const ForLoop *f) {
     Var *it = new_var(c, ATOM(c, "`it"), iter->t, p);
     TExpr *init = tx_filled_var(c, it, iter, p);
     Var *kv = new_var(c, ATOM(c, "`kv"), elem, p);
+    TExpr *get_key = type_field_access(c, tx_local(c, kv, p), ATOM(c, "key"), p);
+    TExpr *get_value = type_field_access(c, tx_local(c, kv, p), ATOM(c, "value"), p);
+    /* unifying with Dynamic has told kt and vt nothing */
+    if (ty_follow(c, kt)->k == TY_MONO)
+        kt = get_key->t;
+    if (ty_follow(c, vt)->k == TY_MONO)
+        vt = get_value->t;
     Var *key = add_local(c, f->key->name, kt, f->key->pos);
     Var *value = add_local(c, f->value->name, vt, f->value->pos);
     key->no_write = value->no_write = false;
     TExpr *body = type_loop_body(c, f->body);
     TExpr **round = arena_alloc(CA(c), sizeof *round * 4);
     round[0] = tx_filled_var(c, kv, call_method0(c, tx_local(c, it, p), "next", p), p);
-    round[1] = tx_filled_var(c, key, type_field_access(c, tx_local(c, kv, p), ATOM(c, "key"), p),
-                             f->key->pos);
-    round[2] = tx_filled_var(
-        c, value, type_field_access(c, tx_local(c, kv, p), ATOM(c, "value"), p), f->value->pos);
+    round[1] = tx_filled_var(c, key, get_key, f->key->pos);
+    round[2] = tx_filled_var(c, value, get_value, f->value->pos);
     round[3] = body;
     TExpr *cond = call_method0(c, tx_local(c, it, p), "hasNext", p);
     return tx_loop_block(c, init, tx_while(c, cond, round, 4, p), p);

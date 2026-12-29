@@ -29,6 +29,7 @@
   "hello": {"suite": "core", "stdout": "Hax\n"},
   "instance": {"suite": "extended", "stdout": "5\n"},
   "interpolation": {"suite": "plus", "stdout": "Hi Hax, sum = 3\n"},
+  "loop_pairs_dynamic": {"stdout": "Main.hx:7: a,0\nMain.hx:7: none,2\nMain.hx:13: k,1.5,1.5\n"},
   "macro_expr": {"suite": "extended", "stdout": "18\n"},
   "match_enum": {"suite": "extended", "stdout": "4\n"},
   "missing_case": {"suite": "extended", "error": {"code": "MATCH_INCOMPLETE", "line": 5, "haxe": "Unmatched patterns: Off"}},
