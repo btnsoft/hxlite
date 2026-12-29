@@ -1786,6 +1786,12 @@ static Var *inlined_var(Inlining *in, Var *v) {
     return in->places ? v : copied_var(in, v);
 }
 
+static const TExpr *without_cast(const TExpr *e) {
+    while (e->k == X_CAST && !e->flag)
+        e = e->a;
+    return e;
+}
+
 static TExpr *inlined_copy(Inlining *in, TExpr *e);
 
 /* super(...) in an inlined constructor: the constructor of the parent for the same object. */
@@ -1835,6 +1841,10 @@ static TExpr *inlined_copy(Inlining *in, TExpr *e) {
     copy->a = inlined_copy(in, e->a);
     if (e->k == X_VAR || e->k == X_LOCAL)
         copy->v = inlined_var(in, e->v);
+    const bool assigns = (e->k == X_BINOP && (e->op == OP_ASSIGN || e->op & OP_ASSIGN_OP)) ||
+                         (e->k == X_UNOP && (e->op == OP_INCR || e->op == OP_DECR));
+    if (assigns && copy->a->k == X_CAST)
+        copy->a = (TExpr *)without_cast(copy->a);
     copy->b = inlined_copy(in, e->b);
     if (e->k == X_BINOP) { /* the types of the declaration decide, not those of the call */
         if (is_made_string(in->c, e, e->a))
@@ -1968,24 +1978,72 @@ static bool find_inlined_types(Inlining *in, const TExpr *e) {
     return true;
 }
 
-static const TExpr *without_cast(const TExpr *e) {
-    while (e->k == X_CAST && !e->flag)
-        e = e->a;
-    return e;
+/* A field that keeps its value. A constructor still writes the final ones of its object. */
+static bool is_read_only(const Field *f) {
+    if (!f)
+        return false;
+    const bool is_final = f->flags & FF_FINAL && !(f->flags & FF_STATIC);
+    return f->kind == F_METHOD || (f->write == ACC_NEVER && !is_final);
 }
 
 /* Can what else the call does change the value of e, so that e has to be read first? */
 static bool reads_place(TExpr *e) {
     if (!e || e->k == X_FUNC)
         return false;
-    if ((e->k == X_ARRAY && without_cast(e->a)->k != X_LOCAL && without_cast(e->a)->k != X_ARRAY) ||
-        (e->k == X_FIELD && (!e->fld || e->fld->kind != F_METHOD)))
+    if (e->k == X_CALL || e->k == X_NEW ||
+        (e->k == X_ARRAY && without_cast(e->a)->k != X_LOCAL && without_cast(e->a)->k != X_ARRAY) ||
+        (e->k == X_FIELD && !is_read_only(e->fld)))
         return true;
     for (int i = 0, n = child_count(e); i < n; i++) {
         if (reads_place(iter_children(e, i)))
             return true;
     }
     return false;
+}
+
+/* Does the function of an abstract assign its `this`, itself or through what it calls? */
+static bool changes_self(Compiler *c, const TFunc *fn, TExpr *e, int depth) {
+    if (!e || depth > MAX_INLINE_DEPTH)
+        return false;
+    const TExpr *self = e->k == X_CALL && e->flag && e->nargs ? without_cast(e->args[0]) : NULL;
+    if (self && self->k == X_LOCAL && self->v == fn->args[0].v) {
+        const TFunc *callee = shown_inline(c, e);
+        if (callee && callee->nargs &&
+            (callee->args[0].v->mutated || changes_self(c, callee, callee->body, depth + 1)))
+            return true;
+    }
+    for (int i = 0, n = child_count(e); i < n; i++) {
+        if (changes_self(c, fn, iter_children(e, i), depth))
+            return true;
+    }
+    return false;
+}
+
+/* The variable that holds e from now on. Its declaration is added to out. */
+static TExpr *held_value(Compiler *c, TExpr *e, const char *name, TExpr **out, int *nout) {
+    TExpr *decl = out[(*nout)++] = tx(c, X_VAR, c->t_void, e->pos);
+    decl->v = new_var(c, ATOM(c, name), e->t, e->pos);
+    decl->a = e;
+    TExpr *read = tx(c, X_LOCAL, e->t, e->pos);
+    read->v = decl->v;
+    return read;
+}
+
+/* What a function that assigns `this` is called on: the place itself, not its value. What leads
+ * there is evaluated once, before. NULL when e is no place. */
+static TExpr *assigned_place(Compiler *c, TExpr *e, TExpr **out, int *nout) {
+    e = (TExpr *)without_cast(e);
+    if (e->k == X_LOCAL)
+        return e;
+    if (e->k != X_ARRAY && (e->k != X_FIELD || is_read_only(e->fld)))
+        return NULL;
+    TExpr *place = ANEW(CA(c), TExpr);
+    *place = *e;
+    if (e->a && tx_has_effect(c, e->a))
+        place->a = held_value(c, e->a, "_this", out, nout);
+    if (e->k == X_ARRAY && tx_has_effect(c, e->b))
+        place->b = held_value(c, e->b, "index", out, nout);
+    return place;
 }
 
 /* The tree that stands for the call e of the function fn, NULL when the call stays. */
@@ -2029,7 +2087,7 @@ static TExpr *expanded_call(Compiler *c, TExpr *e, TFunc *fn, bool is_ctor) {
     int parts = list ? body->nargs : 1;
     for (int i = 0; list && i < body->nargs; i++)
         parts += body->args[i]->nargs;
-    TExpr **out = arena_alloc(CA(c), sizeof *out * (size_t)(2 * n + 3 + inits + parts));
+    TExpr **out = arena_alloc(CA(c), sizeof *out * (size_t)(2 * n + 5 + inits + parts));
     TExpr **tests = arena_alloc(CA(c), sizeof *tests * (size_t)(n + 1));
     int nout = 0, ntests = 0;
     for (int i = hidden ? 0 : -1; i < n; i++) {
@@ -2038,6 +2096,14 @@ static TExpr *expanded_call(Compiler *c, TExpr *e, TFunc *fn, bool is_ctor) {
             continue;
         TExpr *arg = i < 0 ? in.self : i < e->nargs ? e->args[i] : NULL;
         TExpr *def = i < 0 ? NULL : fn->args[i].def;
+        TExpr *place = NULL;
+        if (hidden && i == 0 && (fn->args[0].v->mutated || changes_self(c, fn, fn->body, 0)))
+            place = assigned_place(c, arg, out, &nout);
+        if (place) {
+            in.given[0] = in.self =
+                unchecked_cast(c, place, inlined_type(&in, fn->args[0].v->type));
+            continue;
+        }
         const int reads = in.reads[i < 0 ? n : i];
         if (!is_self && fn->args[i].v->is_rest)
             return NULL;
@@ -2072,7 +2138,7 @@ static TExpr *expanded_call(Compiler *c, TExpr *e, TFunc *fn, bool is_ctor) {
             plain = plain->a;
         const bool was_field = i >= 0 && plain->k == X_LOCAL && plain->v->is_part;
         const bool simple = is_literal(plain) || plain->k == X_LOCAL || plain->k == X_THIS;
-        if (is_null && !reads) /* what Haxe leaves of the variable */
+        if ((is_null || is_left_out) && !reads) /* what Haxe leaves of the variable */
             out[nout++] = tx_block(c, NULL, 0, c->t_void, e->pos);
         else if (is_null || tx_has_effect(c, arg) || (reads > 1 && !simple) ||
                  (has_effect && !splitting && (was_field || reads_place(arg))) || is_left_out ||
