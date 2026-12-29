@@ -13825,6 +13825,16 @@ static void type_operands(Compiler *c, Field *f, Type *signature) {
     }
 }
 
+static bool is_ctor_of(const Decl *d, const Field *f) {
+    if (!d->ctor || f == d->ctor)
+        return d->ctor != NULL;
+    for (int i = 0; i < d->ctor->overloads.n; i++) {
+        if (d->ctor->overloads.v[i] == f)
+            return true;
+    }
+    return false;
+}
+
 static Type *build_method_type(Compiler *c, Field *f) {
     const FieldDecl *fd = f->ast;
     const Func *fn = fd->fn;
@@ -13844,7 +13854,7 @@ static Type *build_method_type(Compiler *c, Field *f) {
     for (int i = 0; i < fn->args.n; i++)
         build_argument(c, f, i, property, strict, &args[i]);
 
-    if (named_new && f == d->ctor)
+    if (named_new && is_ctor_of(d, f))
         ret = c->t_void;
     else if (fn->ret)
         ret = ret ? ret : load_ctype(c, f->scope, fn->ret);
