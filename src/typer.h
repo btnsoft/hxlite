@@ -273,8 +273,8 @@ struct Compiler {
     int nslots;
     Atom *absent[512]; /* see load_module */
     VEC(Module *) modlist;
-    VEC(Module *) late_modules; /* loaded by an import while bodies are typed, fields to do */
-    int importing;              /* modules whose imports are being resolved */
+    VEC(Module *) late_modules; /* loaded while importing was set, their fields are still to do */
+    int importing;              /* imports, headers and signatures being worked on */
     VEC(Decl *) decls;
 
     /* the types of the language */

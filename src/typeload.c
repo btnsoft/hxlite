@@ -1262,15 +1262,10 @@ static void add_parent_imports(Compiler *c, Module *m) {
 
 /* ---- loading modules ---- */
 
-/* A module first requested while typing a body must reach the field pass
- * before the next expression can observe its build macros. A speculative
- * lookup can still leave it idle. */
-static void catch_up_fields(Compiler *c, Module *m) {
-    if (!c->bodies || c->is_macro || m->idle || m->is_std || m->state != 2)
-        return;
-    /* While an import runs, the modules around m do not know all their names yet, and the fields of
-     * m may lead to them. The outermost module takes all of them, the imported ones first. */
-    VPUSH(CA(c), &c->late_modules, m);
+/* While an import, a header or a signature is worked on, the modules around it do not know all their
+ * names and parents yet, and the fields of a new module may lead to them. The outermost one takes
+ * all that came up, the imported ones first. */
+static void build_late_modules(Compiler *c) {
     while (!c->importing && c->late_modules.n) {
         Module *next = c->late_modules.v[0];
         c->late_modules.n--;
@@ -1279,6 +1274,16 @@ static void catch_up_fields(Compiler *c, Module *m) {
         for (int i = next->types.n - 1; i >= 0; i--)
             ensure(c, next->types.v[i], PH_FIELDS);
     }
+}
+
+/* A module first requested while typing a body must reach the field pass
+ * before the next expression can observe its build macros. A speculative
+ * lookup can still leave it idle. */
+static void catch_up_fields(Compiler *c, Module *m) {
+    if (!c->bodies || c->is_macro || m->idle || m->is_std || m->state != 2)
+        return;
+    VPUSH(CA(c), &c->late_modules, m);
+    build_late_modules(c);
 }
 
 /* Resolves the imports of a module once. Modules that import each other meet in state 1 and go on
@@ -3685,7 +3690,10 @@ void ensure(Compiler *c, Decl *d, int phase) {
                 FAIL(c, "RECURSIVE_TYPE", d->pos, "Recursive typedef is not allowed");
             return;
         }
+        c->importing++;
         build_header(c, d);
+        c->importing--;
+        build_late_modules(c);
     }
     if (phase >= PH_FIELDS && d->phase == PH_HEADER) {
         if (d->super)
@@ -3986,8 +3994,11 @@ static void build_signature(Compiler *c, Field *f) {
 /* Builds the type of a field whatever expression is being typed at the moment. */
 static void resolve_signature(Compiler *c, Field *f) {
     Scope *scope = c->sc;
+    c->importing++;
     build_signature(c, f);
+    c->importing--;
     c->sc = scope;
+    build_late_modules(c);
 }
 
 /* The type of a field as its declaration gives it, built when it is first asked for. An inferred

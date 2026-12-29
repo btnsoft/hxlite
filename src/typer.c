@@ -3548,7 +3548,7 @@ typedef struct BodyState {
     Type *this_type;
     Var *this_var;
     Atom *arg_name;
-    bool untyped, priv_access, fn_value_ok, eq_under;
+    bool untyped, priv_access, fn_value_ok, eq_under, in_default;
     int depth, bypass;
     /* lengths of lists: what lies above them belongs to this body */
     int cast_fields, open_monos, literals, trail, open_vars;
@@ -3566,6 +3566,7 @@ static BodyState enter_field_body(Compiler *c, Field *f) {
         .priv_access = c->priv_access,
         .fn_value_ok = c->fn_value_ok,
         .eq_under = c->eq_under,
+        .in_default = c->in_default,
         .depth = c->k->depth,
         .bypass = c->bypass,
         .cast_fields = c->cast_fields.n,
@@ -3585,6 +3586,7 @@ static BodyState enter_field_body(Compiler *c, Field *f) {
         meta_has(f->ast->meta, ":privateAccess") || meta_has(f->owner->meta, ":privateAccess");
     c->fn_value_ok = false;
     c->eq_under = false;
+    c->in_default = false;
     c->k->depth = 0;
     c->bypass = 0;
     if (++c->depth_typing > 180)
@@ -3605,6 +3607,7 @@ static void leave_field_body(Compiler *c, const BodyState *outer) {
     c->priv_access = outer->priv_access;
     c->fn_value_ok = outer->fn_value_ok;
     c->eq_under = outer->eq_under;
+    c->in_default = outer->in_default;
     c->k->depth = outer->depth;
     c->bypass = outer->bypass;
     c->cast_fields.n = outer->cast_fields;
