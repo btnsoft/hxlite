@@ -1393,7 +1393,8 @@ struct Compiler {
     AtomTable *at;
     Define *defs;
     FileLoader loader;
-    int turns; /* source of Module.turn and Decl.made */
+    int announced;     /* declarations that onAfterTyping has been told about */
+    int turns;         /* source of Module.turn and Decl.made */
 
     /* macros */
     bool is_macro; /* this is the compiler of the macro side */
@@ -43792,14 +43793,14 @@ API(type_module) {
     *r = module_type(m, t->i.d);
 }
 
-/* Every declaration of the program whose header is known. For onGenerate() they come as types, in
- * the order in which the program sets them up. */
-static Value all_types(Mac *m, bool as_type) {
+/* The declarations of the program from number `from` on, as far as their header is known. For
+ * onGenerate() they come as types, in the order in which the program sets them up. */
+static Value all_types(Mac *m, bool as_type, int from) {
     Compiler *c = m->main;
     Value list = arr(m);
     int n = c->decls.n;
     Decl **all = as_type ? decl_order(c, &n) : c->decls.v;
-    for (int i = 0; i < n; i++) {
+    for (int i = from; i < n; i++) {
         Decl *d = all[i];
         if (d->k != D_PARAM && d->phase >= PH_HEADER)
             push_decl(m, list, d, as_type);
@@ -43809,7 +43810,7 @@ static Value all_types(Mac *m, bool as_type) {
 
 API(ctx_all_types) {
     USE;
-    *r = all_types(m, false);
+    *r = all_types(m, false, 0);
 }
 
 /* ---- haxe.macro.Context: parsing and typing ---- */
@@ -45131,9 +45132,9 @@ static Value enter_macro(Mac *m, MacCtx *x, Field *f, Value *a, int n) {
 static Value event_argument(Mac *m, Compiler *c, MacroEvent event, Atom *name) {
     switch (event) {
     case MACRO_AFTER_TYPING:
-        return all_types(m, false);
+        return all_types(m, false, c->announced);
     case MACRO_GENERATE:
-        return all_types(m, true);
+        return all_types(m, true, 0);
     case MACRO_TYPE_NOT_FOUND:
         return str_atom(m->vm, name);
     case MACRO_NULL_SAFETY: {
@@ -76798,8 +76799,8 @@ static Module *load_modules(Compiler *c, Atom *path, const BuildOptions *opt, De
     return m;
 }
 
-/* Types every body. onAfterTyping runs again as long as its listeners add types, and not at all
- * once an error is waiting in Core.late. */
+/* Types every body. onAfterTyping runs again with the new types as long as its listeners add some,
+ * and not at all once an error is waiting in Core.late. */
 static void type_program(Compiler *c, Module *m) {
     Core *k = c->k;
     compile_all(c, m);
@@ -76808,6 +76809,7 @@ static void type_program(Compiler *c, Module *m) {
     while (macro_listens(c, MACRO_AFTER_TYPING) && !k->late.set && seen != c->decls.n) {
         seen = c->decls.n;
         macro_hook(c, MACRO_AFTER_TYPING, NULL);
+        c->announced = seen;
         compile_all(c, m);
         check_types_done(c);
     }

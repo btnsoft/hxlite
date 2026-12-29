@@ -2090,14 +2090,14 @@ API(type_module) {
     *r = module_type(m, t->i.d);
 }
 
-/* Every declaration of the program whose header is known. For onGenerate() they come as types, in
- * the order in which the program sets them up. */
-static Value all_types(Mac *m, bool as_type) {
+/* The declarations of the program from number `from` on, as far as their header is known. For
+ * onGenerate() they come as types, in the order in which the program sets them up. */
+static Value all_types(Mac *m, bool as_type, int from) {
     Compiler *c = m->main;
     Value list = arr(m);
     int n = c->decls.n;
     Decl **all = as_type ? decl_order(c, &n) : c->decls.v;
-    for (int i = 0; i < n; i++) {
+    for (int i = from; i < n; i++) {
         Decl *d = all[i];
         if (d->k != D_PARAM && d->phase >= PH_HEADER)
             push_decl(m, list, d, as_type);
@@ -2107,7 +2107,7 @@ static Value all_types(Mac *m, bool as_type) {
 
 API(ctx_all_types) {
     USE;
-    *r = all_types(m, false);
+    *r = all_types(m, false, 0);
 }
 
 /* ---- haxe.macro.Context: parsing and typing ---- */
@@ -3429,9 +3429,9 @@ static Value enter_macro(Mac *m, MacCtx *x, Field *f, Value *a, int n) {
 static Value event_argument(Mac *m, Compiler *c, MacroEvent event, Atom *name) {
     switch (event) {
     case MACRO_AFTER_TYPING:
-        return all_types(m, false);
+        return all_types(m, false, c->announced);
     case MACRO_GENERATE:
-        return all_types(m, true);
+        return all_types(m, true, 0);
     case MACRO_TYPE_NOT_FOUND:
         return str_atom(m->vm, name);
     case MACRO_NULL_SAFETY: {

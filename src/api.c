@@ -230,8 +230,8 @@ static Module *load_modules(Compiler *c, Atom *path, const BuildOptions *opt, De
     return m;
 }
 
-/* Types every body. onAfterTyping runs again as long as its listeners add types, and not at all
- * once an error is waiting in Core.late. */
+/* Types every body. onAfterTyping runs again with the new types as long as its listeners add some,
+ * and not at all once an error is waiting in Core.late. */
 static void type_program(Compiler *c, Module *m) {
     Core *k = c->k;
     compile_all(c, m);
@@ -240,6 +240,7 @@ static void type_program(Compiler *c, Module *m) {
     while (macro_listens(c, MACRO_AFTER_TYPING) && !k->late.set && seen != c->decls.n) {
         seen = c->decls.n;
         macro_hook(c, MACRO_AFTER_TYPING, NULL);
+        c->announced = seen;
         compile_all(c, m);
         check_types_done(c);
     }

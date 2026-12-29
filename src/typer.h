@@ -259,7 +259,8 @@ struct Compiler {
     AtomTable *at;
     Define *defs;
     FileLoader loader;
-    int turns; /* source of Module.turn and Decl.made */
+    int announced;     /* declarations that onAfterTyping has been told about */
+    int turns;         /* source of Module.turn and Decl.made */
 
     /* macros */
     bool is_macro; /* this is the compiler of the macro side */

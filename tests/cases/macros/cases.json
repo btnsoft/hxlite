@@ -22,6 +22,7 @@
   "macro_abstract_new_inspect": {"source": "unit/src/unit/MyAbstract.hx", "line": 31, "stdout": "4\n"},
   "macro_abstract_new_modify": {"source": "unit/src/unit/MyAbstract.hx", "line": 31, "stdout": "10\n"},
   "macro_abstract_new_observe": {"source": "unit/src/unit/MyAbstract.hx", "line": 31, "stdout": "5\n"},
+  "macro_after_typing_rounds": {"stdout": "Late.hx:28: Made2\n"},
   "macro_argument_missing": {"source": "unit/src/unit/TestMacro.hx", "line": 1, "error": {"code": "CALL_ARITY", "line": 5, "haxe": "Not enough arguments, expected b:Int, c:Null<Int>"}},
   "macro_argument_place": {"source": "unit/src/unit/TestMisc.hx", "line": 1, "error": {"code": "CALL_ARITY", "line": 1, "haxe": "Too many arguments"}},
   "macro_arr_arg": {"edge": true, "error": {"code": "TYPE_MISMATCH", "line": 1}},
