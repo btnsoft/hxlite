@@ -2334,18 +2334,20 @@ API(ctx_fields) {
     Decl *d = m->cur->build ? m->cur->build : m->cur->used;
     if (!d)
         return;
+    /* a @:genericBuild macro starts from the source, whatever build macros made of the class */
+    const TypeDecl *ast = !m->cur->build && d->written ? d->written : d->ast;
     Cv x = values(m);
     if (d->k != D_ENUM && d->k != D_ABSTRACT) {
-        *r = cv_fields(&x, d->ast->fields.v, d->ast->fields.n).v;
+        *r = cv_fields(&x, ast->fields.v, ast->fields.n).v;
         return;
     }
     VEC(FieldDecl *) shown = {0};
     if (d->k == D_ENUM) {
-        for (int i = 0; i < d->ast->ctors.n; i++)
-            VPUSH(CA(C), &shown, field_from_ctor(C, d->ast->ctors.v[i]));
+        for (int i = 0; i < ast->ctors.n; i++)
+            VPUSH(CA(C), &shown, field_from_ctor(C, ast->ctors.v[i]));
     } else {
-        for (int i = 0; i < d->ast->fields.n; i++) {
-            FieldDecl *f = d->ast->fields.v[i];
+        for (int i = 0; i < ast->fields.n; i++) {
+            FieldDecl *f = ast->fields.v[i];
             if (f->kind == FD_FUN && !(f->flags & AC_STATIC) && f->name == ATOM(C, "new"))
                 f = build_constructor(C, d, f);
             VPUSH(CA(C), &shown, f);
@@ -4302,8 +4304,12 @@ static void run_build(Compiler *c, Decl *d, Meta *b, Scope *s) {
 
     MacCtx x = {.c = c, .pos = b->pos, .build = d};
     Value answer = build_call(m, c, b->params.v[0], &x, b->pos);
-    if (answer.t != V_NULL)
-        d->ast = built_decl(m, c, d, answer, b->pos);
+    if (answer.t != V_NULL) {
+        TypeDecl *built = built_decl(m, c, d, answer, b->pos);
+        if (!d->written)
+            d->written = d->ast;
+        d->ast = built;
+    }
 
     leave_macro(m, &x, gc);
     c->sc = sc;

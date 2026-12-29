@@ -19,6 +19,7 @@
   "format_macro": {"source": "unit/src/unit/TestMacro.hx", "line": 5, "stdout": "Main.hx:6: a3b,3,$x,cost: $5 q 4!,,3q,end$,$1 {x},a${x}\nMain.hx:7: (\"a\" + x + \"b\" : String)\nMain.hx:7: (\"\" + x : String)\nMain.hx:7: (\"\" + \"$x\" : String)\nMain.hx:7: (\"a\" + \"$b \" + x + \"-\" + y_2 : String)\nMain.hx:7: (\"\" : String)\nMain.hx:7: (\"end\" + \"$\" : String)\nMain.hx:7: (\"\" + x + y_2 : String)\nMain.hx:7: (\"\" + \"$1 {x}\" : String)\n"},
   "function_literal_argument": {"stdout": "1006\n0\n[2,3]\n10\n1000\n"},
   "generic_build_in_macro": {"edge": true, "stdout": "", "exit": 1, "stderr": "G.hx:2:35: error[MACRO_CONTEXT] @:genericBuild cannot be used in macros\n"},
+  "generic_build_written_fields": {"stdout": "drop Drop [own]\nfirst Gen [v,own]\nsecond Gen [v,own,a1]\ngen Gen [v,own]\ngen Drop [own]\ngen Plain [own]\ngen Gen [v,own]\n10\n", "check_stdout": "drop Drop [own]\nfirst Gen [v,own]\nsecond Gen [v,own,a1]\ngen Gen [v,own]\ngen Drop [own]\ngen Plain [own]\ngen Gen [v,own]\n"},
   "generic_class_with_macro": {"source": "unit/src/unit/TestGeneric.hx", "line": 9, "stdout": "Main.hx:2: 1\n"},
   "genericbuild_bad": {"edge": true, "error": {"code": "MACRO_CONTEXT", "line": 2}},
   "genericbuild_constraint": {"edge": true, "error": {"code": "CONSTRAINT", "line": 3}},

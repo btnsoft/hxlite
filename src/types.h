@@ -130,6 +130,7 @@ struct Decl {
     Module *mod;
     Module *import_mod; /* separate imports when a macro adds a new block to this module */
     TypeDecl *ast;
+    TypeDecl *written; /* ast as it was before build macros replaced it, or NULL */
     Pos pos, npos;
     int flags;
     Meta *meta;
