@@ -1,6 +1,7 @@
 {
   "call_null": {"edge": true, "stdout": "Main.hx:1: Cannot call null\n"},
   "call_null_dyn": {"edge": true, "stdout": "Main.hx:1: Cannot call null\n"},
+  "inlined_null_tests": {"stdout": "[3,0,2,0,3,1]\n[[4,4,4,4],[-1,-1,-1,-1]]\n"},
   "is_null_not_value": {"source": "unit/src/unit/TestGeneric.hx", "line": 50, "error": {"code": "INVALID_VALUE", "line": 2, "haxe": "Null is not a value"}},
   "is_null_type": {"edge": true, "error": {"code": "INVALID_VALUE", "line": 1}},
   "null_call_bare": {"source": "unit/src/unit/TestNull.hx", "line": 4, "error": {"code": "NOT_CALLABLE", "line": 2, "haxe": "This expression cannot be called"}},

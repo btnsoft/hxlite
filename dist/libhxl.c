@@ -16966,16 +16966,16 @@ static TExpr **call_args(Compiler *c, ExprVec *args, Type *ft, int *nout, Pos p,
  * V may end with a Null<V>. */
 
 /* How often a variable, or `this` when there is none, is read. In a loop once is twice. */
-static int count_reads(TExpr *e, const Var *v) {
+static int count_reads_access(TExpr *e, const Var *v) {
     if (!e)
         return 0;
     if (v ? e->k == X_LOCAL && e->v == v : e->k == X_THIS)
         return 1;
     if (e->k == X_FUNC)
-        return count_reads(e->fn->body, v);
+        return count_reads_access(e->fn->body, v);
     int n = 0;
     for (int i = 0, count = child_count(e); i < count; i++)
-        n += count_reads(iter_children(e, i), v);
+        n += count_reads_access(iter_children(e, i), v);
     return e->k == X_WHILE ? 2 * n : n;
 }
 
@@ -17003,7 +17003,7 @@ static bool replaces_param(TExpr *arg, const Var *v, TExpr *body) {
         return false;
     if (arg->k == X_LOCAL || arg->k == X_THIS || arg->k == X_TYPE || arg->k == X_SUPER)
         return true;
-    return is_plain_read(arg) && count_reads(body, v) <= 1;
+    return is_plain_read(arg) && count_reads_access(body, v) <= 1;
 }
 
 static bool returns_value(TExpr *e) {
@@ -30630,7 +30630,129 @@ static void note_assignment(Ns *s, TExpr *to, TExpr *from) {
     }
 }
 
+/* ---- inlined bodies ---- */
+
+/* The function that takes the place of a call, or NULL. The library is not looked into. */
+static TFunc *find_inline_func(TExpr *call) {
+    TExpr *callee = call->a;
+    if (callee->k != X_FIELD || !callee->fld)
+        return NULL;
+    Field *f = callee->fld;
+    const bool is_inline = f->meth == M_INLINE || callee->flag2 == CALL_INLINE;
+    if (f->kind != F_METHOD || !is_inline || (f->owner && f->owner->flags & DF_STD))
+        return NULL;
+    if (!f->expr || f->expr->k != X_FUNC)
+        return NULL;
+    TFunc *fn = f->expr->fn;
+    return fn->nargs == call->nargs && fn->body ? fn : NULL;
+}
+
+/* Parameters of an inline function that are only read are the caller's variables. Returns whether
+ * there are any; then clear_aliases() has to follow. False for a call inside its own body, whose
+ * parameters are bound already. */
+static bool bind_aliases(Ns *s, TExpr *call, TFunc *fn) {
+    bool any = false;
+    for (int i = 0; i < fn->nargs; i++) {
+        if (fn->args[i].v->ns_alias)
+            return false;
+    }
+    for (int i = 0; i < fn->nargs; i++) {
+        TExpr *arg = strip_casts_nullsafe(s->c, call->args[i]);
+        if (arg->k != X_LOCAL || fn->args[i].v->mutated || !has_null_type(s->c, arg))
+            continue;
+        fn->args[i].v->ns_alias = resolve_alias(arg->v);
+        any = true;
+    }
+    return any;
+}
+
+static void clear_aliases(TFunc *fn) {
+    for (int i = 0; i < fn->nargs; i++)
+        fn->args[i].v->ns_alias = NULL;
+}
+
+/* The value of a function whose body is just that, or NULL. */
+static TExpr *returned_value(const TFunc *fn) {
+    TExpr *body = fn->body;
+    while (body->k == X_BLOCK && body->nargs == 1)
+        body = body->args[0];
+    return body->k == X_RETURN ? body->a : NULL;
+}
+
+static TExpr *strip_parens_nullsafe(TExpr *e) {
+    while (e->k == X_PAREN)
+        e = e->a;
+    return e;
+}
+
+/* What an inlined body does with its object. */
+typedef struct SelfUse {
+    int n;            /* how often it is mentioned */
+    bool compared;    /* the body asks itself whether it is null */
+    bool written;     /* a field of it is assigned */
+    const Atom *name; /* a field that is taken from it, NULL for none */
+} SelfUse;
+
+static void find_self_uses(TExpr *e, SelfUse *use, int depth) {
+    if (e->k == X_THIS)
+        use->n++;
+    if (e->k == X_BINOP && (e->op == OP_EQ || e->op == OP_NEQ) &&
+        (e->a->k == X_THIS || e->b->k == X_THIS))
+        use->compared = true;
+    if (e->k == X_BINOP && (e->op == OP_ASSIGN || e->op & OP_ASSIGN_OP) && e->a->k == X_FIELD &&
+        e->a->a && e->a->a->k == X_THIS)
+        use->written = true;
+    if (e->k == X_CALL && e->a->k == X_FIELD && e->a->a && e->a->a->k == X_THIS && depth < 8) {
+        TFunc *fn = find_inline_func(e);
+        if (fn) {
+            find_self_uses(fn->body, use, depth + 1);
+            for (int i = 0; i < e->nargs; i++)
+                find_self_uses(e->args[i], use, depth);
+            return;
+        }
+    }
+    if (e->k == X_FIELD && e->a && e->a->k == X_THIS && !use->name)
+        use->name = e->fld ? e->fld->name : e->s;
+    if (e->k == X_FUNC)
+        find_self_uses(e->fn->body, use, depth);
+    for (int i = 0, n = child_count(e); i < n; i++) {
+        if (iter_children(e, i))
+            find_self_uses(iter_children(e, i), use, depth);
+    }
+}
+
+/* The object of an inlined call of a method, NULL for a static function. */
+static TExpr *inlined_object(TExpr *call) {
+    TExpr *object = call->a->a;
+    return object && object->k != X_TYPE ? object : NULL;
+}
+
+static bool returns_self(const TFunc *fn) {
+    const TExpr *value = returned_value(fn);
+    return value && value->k == X_THIS;
+}
+
+/* Whether the object itself takes the place of `this` in the body. Otherwise a variable does, and
+ * nothing is known about that one. */
+static bool replaces_self(TExpr *object, const TFunc *fn) {
+    object = strip_parens_nullsafe(object);
+    if (object->k == X_LOCAL || object->k == X_THIS)
+        return true;
+    if (object->k == X_CALL) {
+        const TFunc *inner = find_inline_func(object);
+        TExpr *source = inner ? inlined_object(object) : NULL;
+        return source && returns_self(inner) && replaces_self(source, fn);
+    }
+    if (object->k != X_FIELD && object->k != X_ARRAY)
+        return false;
+    SelfUse use = {0};
+    find_self_uses(fn->body, &use, 0);
+    return use.n == 1 && !use.written;
+}
+
 /* ---- conditions ---- */
+
+static void collect_inlined_tests(Ns *s, TExpr *call, bool holds, Tests *t);
 
 /* The side of an == that is not null because the other side, which surely is not, equals it. */
 static TExpr *find_equal_to_value(Ns *s, TExpr *e) {
@@ -30693,8 +30815,78 @@ static void collect_tests(Ns *s, TExpr *e, bool holds, bool look, Tests *t) {
             VPUSH(CA(c), &t->null, from->v[i]);
         return;
     }
+    if (e->k == X_CALL)
+        collect_inlined_tests(s, e, holds, t);
     if (look)
         visit(s, e);
+}
+
+/* Counts how often v is read in e. False when e may change something in between. */
+static bool count_reads_nullsafe(TExpr *e, const Var *v, int *n) {
+    if (e->k == X_CALL || e->k == X_NEW || e->k == X_FUNC ||
+        (e->k == X_BINOP && (e->op == OP_ASSIGN || e->op & OP_ASSIGN_OP)) ||
+        (e->k == X_UNOP && (e->op == OP_INCR || e->op == OP_DECR)))
+        return false;
+    *n += e->k == X_LOCAL && e->v == v;
+    for (int i = 0, count = child_count(e); i < count; i++) {
+        if (iter_children(e, i) && !count_reads_nullsafe(iter_children(e, i), v, n))
+            return false;
+    }
+    return true;
+}
+
+/* The place e of the inlined body of a call as the caller names it. NULL when a new variable holds
+ * the argument: nothing is known about the place it came from. */
+static TExpr *seen_by_caller(Compiler *c, TExpr *e, TExpr *call, const TFunc *fn,
+                             TExpr *body) {
+    if (e->k == X_LOCAL) {
+        for (int i = 0; i < fn->nargs; i++) {
+            if (fn->args[i].v != e->v)
+                continue;
+            TExpr *arg = strip_casts_nullsafe(c, call->args[i]);
+            int reads = 0;
+            const bool stays = !e->v->mutated && (arg->k == X_LOCAL ||
+                                                  (count_reads_nullsafe(body, e->v, &reads) && reads == 1));
+            return stays ? arg : NULL;
+        }
+        return e;
+    }
+    if (e->k == X_THIS) {
+        TExpr *object = inlined_object(call);
+        return object && replaces_self(object, fn) ? strip_parens_nullsafe(object) : NULL;
+    }
+    if (e->k != X_FIELD || !e->a)
+        return e;
+    TExpr *host = seen_by_caller(c, e->a, call, fn, body);
+    if (!host)
+        return NULL;
+    TExpr *copy = ANEW(CA(c), TExpr);
+    *copy = *e;
+    copy->a = host;
+    return copy;
+}
+
+/* The same for a call of an inline function that is nothing but a condition. */
+static void collect_inlined_tests(Ns *s, TExpr *call, bool holds, Tests *t) {
+    Compiler *c = s->c;
+    TFunc *fn = find_inline_func(call);
+    TExpr *body = fn ? returned_value(fn) : NULL;
+    if (!body || s->inl > 8)
+        return;
+    const bool bound = bind_aliases(s, call, fn);
+    Tests inner = {0};
+    s->inl++;
+    collect_tests(s, body, holds, false, &inner);
+    s->inl--;
+    if (bound)
+        clear_aliases(fn);
+    for (int i = 0; i < inner.null.n + inner.some.n; i++) {
+        const bool is_null = i < inner.null.n;
+        TExpr *place = is_null ? inner.null.v[i] : inner.some.v[i - inner.null.n];
+        place = seen_by_caller(c, place, call, fn, body);
+        if (place)
+            VPUSH(CA(c), is_null ? &t->null : &t->some, place);
+    }
 }
 
 /* Visit the branches of an if, or ask whether one of them may give null. */
@@ -30746,118 +30938,6 @@ static void take_fork(Ns *s, TExpr *cond, TExpr *yes, TExpr *no, Branch_nullsafe
 
 /* ---- expressions ---- */
 
-/* The function that takes the place of a call, or NULL. The library is not looked into. */
-static TFunc *find_inline_func(TExpr *call) {
-    TExpr *callee = call->a;
-    if (callee->k != X_FIELD || !callee->fld)
-        return NULL;
-    Field *f = callee->fld;
-    const bool is_inline = f->meth == M_INLINE || callee->flag2 == CALL_INLINE;
-    if (f->kind != F_METHOD || !is_inline || (f->owner && f->owner->flags & DF_STD))
-        return NULL;
-    if (!f->expr || f->expr->k != X_FUNC)
-        return NULL;
-    TFunc *fn = f->expr->fn;
-    return fn->nargs == call->nargs && fn->body ? fn : NULL;
-}
-
-/* Parameters of an inline function that are only read are the caller's variables. Returns whether
- * there are any; then clear_aliases() has to follow. False for a call inside its own body, whose
- * parameters are bound already. */
-static bool bind_aliases(Ns *s, TExpr *call, TFunc *fn) {
-    bool any = false;
-    for (int i = 0; i < fn->nargs; i++) {
-        if (fn->args[i].v->ns_alias)
-            return false;
-    }
-    for (int i = 0; i < fn->nargs; i++) {
-        TExpr *arg = strip_casts_nullsafe(s->c, call->args[i]);
-        if (arg->k != X_LOCAL || fn->args[i].v->mutated || !has_null_type(s->c, arg))
-            continue;
-        fn->args[i].v->ns_alias = resolve_alias(arg->v);
-        any = true;
-    }
-    return any;
-}
-
-static void clear_aliases(TFunc *fn) {
-    for (int i = 0; i < fn->nargs; i++)
-        fn->args[i].v->ns_alias = NULL;
-}
-
-static TExpr *strip_parens_nullsafe(TExpr *e) {
-    while (e->k == X_PAREN)
-        e = e->a;
-    return e;
-}
-
-/* What an inlined body does with its object. */
-typedef struct SelfUse {
-    int n;            /* how often it is mentioned */
-    bool compared;    /* the body asks itself whether it is null */
-    bool written;     /* a field of it is assigned */
-    const Atom *name; /* a field that is taken from it, NULL for none */
-} SelfUse;
-
-static void find_self_uses(TExpr *e, SelfUse *use, int depth) {
-    if (e->k == X_THIS)
-        use->n++;
-    if (e->k == X_BINOP && (e->op == OP_EQ || e->op == OP_NEQ) &&
-        (e->a->k == X_THIS || e->b->k == X_THIS))
-        use->compared = true;
-    if (e->k == X_BINOP && (e->op == OP_ASSIGN || e->op & OP_ASSIGN_OP) && e->a->k == X_FIELD &&
-        e->a->a && e->a->a->k == X_THIS)
-        use->written = true;
-    if (e->k == X_CALL && e->a->k == X_FIELD && e->a->a && e->a->a->k == X_THIS && depth < 8) {
-        TFunc *fn = find_inline_func(e);
-        if (fn) {
-            find_self_uses(fn->body, use, depth + 1);
-            for (int i = 0; i < e->nargs; i++)
-                find_self_uses(e->args[i], use, depth);
-            return;
-        }
-    }
-    if (e->k == X_FIELD && e->a && e->a->k == X_THIS && !use->name)
-        use->name = e->fld ? e->fld->name : e->s;
-    if (e->k == X_FUNC)
-        find_self_uses(e->fn->body, use, depth);
-    for (int i = 0, n = child_count(e); i < n; i++) {
-        if (iter_children(e, i))
-            find_self_uses(iter_children(e, i), use, depth);
-    }
-}
-
-/* The object of an inlined call of a method, NULL for a static function. */
-static TExpr *inlined_object(TExpr *call) {
-    TExpr *object = call->a->a;
-    return object && object->k != X_TYPE ? object : NULL;
-}
-
-static bool returns_self(const TFunc *fn) {
-    TExpr *body = fn->body;
-    while (body->k == X_BLOCK && body->nargs == 1)
-        body = body->args[0];
-    return body->k == X_RETURN && body->a && body->a->k == X_THIS;
-}
-
-/* Whether the object itself takes the place of `this` in the body. Otherwise a variable does, and
- * nothing is known about that one. */
-static bool replaces_self(TExpr *object, const TFunc *fn) {
-    object = strip_parens_nullsafe(object);
-    if (object->k == X_LOCAL)
-        return true;
-    if (object->k == X_CALL) {
-        const TFunc *inner = find_inline_func(object);
-        TExpr *source = inner ? inlined_object(object) : NULL;
-        return source && returns_self(inner) && replaces_self(source, fn);
-    }
-    if (object->k != X_FIELD && object->k != X_ARRAY)
-        return false;
-    SelfUse use = {0};
-    find_self_uses(fn->body, &use, 0);
-    return use.n == 1 && !use.written;
-}
-
 /* Whether a call may give null although its type does not say so: an inline body gives whatever
  * its variables hold here. */
 static bool inlined_call_nullable(Ns *s, TExpr *call) {
@@ -30867,11 +30947,9 @@ static bool inlined_call_nullable(Ns *s, TExpr *call) {
         return replaces_self(object, fn) && nullable(s, object);
     if (!fn || s->inl > 8 || !bind_aliases(s, call, fn))
         return false;
-    TExpr *body = fn->body;
-    while (body->k == X_BLOCK && body->nargs == 1)
-        body = body->args[0];
+    TExpr *value = returned_value(fn);
     s->inl++;
-    bool result = body->k == X_RETURN && body->a && nullable(s, body->a);
+    bool result = value && nullable(s, value);
     s->inl--;
     clear_aliases(fn);
     return result;
