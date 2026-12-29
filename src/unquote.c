@@ -21,7 +21,7 @@
 
 /* What a macro answered is quoted as a whole; an argument of a service is just refused.
  * `what` tells the reader of the source which part was expected, users never see it. */
-static noreturn void reject(Mac *m, Pos p, const char *what) {
+static _Noreturn void reject(Mac *m, Pos p, const char *what) {
     (void)what;
     const char *want = m->want;
     m->want = NULL;

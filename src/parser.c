@@ -103,7 +103,7 @@ static bool accept_op(Parser *p, int op) {
 }
 
 /* The token ahead does not fit. */
-static noreturn void fail_unexpected(Parser *p) {
+static _Noreturn void fail_unexpected(Parser *p) {
     Token *t = peek(p);
     const Pos pos = token_pos(p, t);
     if (pos.f && (t->kind == T_INT || t->kind == T_FLOAT))      /* with separators and suffix */
@@ -113,7 +113,7 @@ static noreturn void fail_unexpected(Parser *p) {
 }
 
 /* Something else had to stand where the token ahead is. */
-static noreturn void fail_expected(Parser *p, const char *what) {
+static _Noreturn void fail_expected(Parser *p, const char *what) {
     hx_fail(p->c, strstr(what, "expr") ? "PARSE_EXPR" : "PARSE_UNEXPECTED", next_pos(p),
             "Expected %s", what);
 }

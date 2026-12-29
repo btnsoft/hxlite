@@ -390,7 +390,7 @@ typedef struct InitCall {
     bool detached; /* local function called outside its enclosing method */
 } InitCall;
 
-static noreturn void fail_static_local(Compiler *c, Pos p) {
+static _Noreturn void fail_static_local(Compiler *c, Pos p) {
     FAIL(c, "STATIC_INIT", p, "Accessing local variables in static initialization is not allowed");
 }
 

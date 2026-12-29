@@ -28,7 +28,7 @@ class DistTest {
             require(~/^_*hxl_/.match(name),"Foreign symbol " + name);
         }
         var errors = 0;
-        for (client in ["api/host.c","api/api.c","api/reload.c","api/embed.c","api/game.c"]) {
+        for (client in ["api/host.c","api/api.c","api/reload.c","api/embed.c","api/game.c","api/process.c"]) {
             var exe = Path.withoutExtension(client.replace("/","_"));
             File.copy("tests/"+client,dir+"/"+exe+".c");
             checked(cc.concat(["-o",exe,exe+".c","libhxl.o","-lm"]),dir,env);

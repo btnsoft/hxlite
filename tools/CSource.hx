@@ -16,7 +16,7 @@ private class Piece {
     public final directive:Bool;
     public final first:String;
     static final keywords = ("auto break case char const continue default do double else enum extern float for goto if inline int long "
-        + "register restrict return short signed sizeof static struct switch typedef union unsigned void volatile while _Bool bool noreturn").split(" ");
+        + "register restrict return short signed sizeof static struct switch typedef union unsigned void volatile while _Bool bool _Noreturn").split(" ");
 
     public function new(tokens:Array<Token>, makers:Array<String>) {
         this.tokens = tokens;

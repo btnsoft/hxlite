@@ -124,7 +124,7 @@ jobs:
   package:
     name: Package libhxl
     needs: [test, mobile]
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name != 'pull_request'
     runs-on: macos-15
     timeout-minutes: 15
     steps:
@@ -135,10 +135,9 @@ jobs:
       - name: Install the pinned Haxe compiler
         run: cmake -DHXL_COMPILER_ONLY=ON -P tests/compare/Setup.cmake
 
-      - name: Generate and test the distribution
+      - name: Check and test the distribution
         run: |
           export HAXE_STD_PATH="$PWD/build/reference/osx/std"
-          build/reference/osx/haxe --run tools.Main amalgamate
           build/reference/osx/haxe --run tools.Main dist_test
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -148,3 +147,4 @@ jobs:
             dist/libhxl.c
             dist/libhxl.h
           if-no-files-found: error
+          retention-days: 14

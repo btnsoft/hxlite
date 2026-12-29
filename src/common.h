@@ -11,7 +11,6 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#include <stdnoreturn.h>
 #include <string.h>
 
 /* ---- memory ---- every block belongs to one VM and is released with it. */
@@ -50,7 +49,7 @@ void *mem_temp(Mem *m, size_t n);             /* mem_alloc and mem_scratch in on
 void mem_drop_scratch(Mem *m, int level);     /* what was taken at this level or inside of it */
 size_t mem_left(const Mem *m);                /* bytes until a limit is reached */
 void mem_moved(Mem *m);                       /* the structure itself has a new address */
-noreturn void mem_oom(Mem *m);
+_Noreturn void mem_oom(Mem *m);
 size_t mem_mul(Mem *m, size_t a, size_t b);   /* a * b, out of memory when that overflows */
 
 /* ---- arena ---- blocks are only released together, by arena_free */
@@ -210,8 +209,8 @@ typedef struct Core {
 } Core;
 
 /* Records the diagnostic and leaves by longjmp to the innermost ErrFrame. */
-noreturn void hx_fail(Core *c, const char *code, Pos p, const char *fmt, ...);
-noreturn void hx_rethrow(Core *c);            /* leaves again with the diagnostic at hand */
+_Noreturn void hx_fail(Core *c, const char *code, Pos p, const char *fmt, ...);
+_Noreturn void hx_rethrow(Core *c);           /* leaves again with the diagnostic at hand */
 char *hx_sprintf(Core *c, const char *fmt, ...);
 char *hx_join(Core *c, const char *a, const char *b, const char *d);
 /* Bounded recursion: hx_enter fails when the program is nested too deeply. */

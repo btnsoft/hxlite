@@ -21,7 +21,7 @@ void mem_init(Mem *m) {
     m->fail_after = -1;
 }
 
-noreturn void mem_oom(Mem *m) {
+_Noreturn void mem_oom(Mem *m) {
     if (m->oom)
         longjmp(*m->oom, 1);
     /* Unreachable by construction: every entry point installs a recovery point. */
@@ -892,7 +892,7 @@ int32_t hx_f2i(double d) {
 
 /* ---- diagnostics ---- */
 
-noreturn void hx_rethrow(Core *c) {
+_Noreturn void hx_rethrow(Core *c) {
     ErrFrame *f = c->err;
     if (!f) {
         fputs("hxl: diagnostic outside a protected region\n", stderr);
@@ -942,7 +942,7 @@ static bool names_argument(const Core *c, const char *code, const char *msg) {
            strcmp(msg, "Cannot use Void as value");
 }
 
-noreturn void hx_fail(Core *c, const char *code, Pos p, const char *fmt, ...) {
+_Noreturn void hx_fail(Core *c, const char *code, Pos p, const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
     va_list copy;

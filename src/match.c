@@ -118,7 +118,7 @@ static Pat *new_const_pattern(Compiler *c, TExpr *value, Pos p) {
     return r;
 }
 
-static noreturn void reject_pattern(Compiler *c, Expr *e) {
+static _Noreturn void reject_pattern(Compiler *c, Expr *e) {
     FAIL(c, "PATTERN", e->pos, "Unrecognized pattern: %s", expr_text(c, e));
 }
 

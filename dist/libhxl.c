@@ -1,5 +1,5 @@
 /* hxlite in one file, made by tools/Amalgamate.hx from src/ and include/. Do not edit.
- * Compile it as ISO C17 next to libhxl.h; some systems want -lm.
+ * Compile as C17 next to libhxl.h. On POSIX link with -pthread -lm.
  *
  * MIT License
  *
@@ -43,7 +43,6 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <stdnoreturn.h>
 #include <string.h>
 #include <time.h>
 
@@ -92,7 +91,7 @@ static void *mem_temp(Mem *m, size_t n);             /* mem_alloc and mem_scratc
 static void mem_drop_scratch(Mem *m, int level);     /* what was taken at this level or inside of it */
 static size_t mem_left(const Mem *m);                /* bytes until a limit is reached */
 static void mem_moved(Mem *m);                       /* the structure itself has a new address */
-static noreturn void mem_oom(Mem *m);
+static _Noreturn void mem_oom(Mem *m);
 static size_t mem_mul(Mem *m, size_t a, size_t b);   /* a * b, out of memory when that overflows */
 
 /* ---- arena ---- blocks are only released together, by arena_free */
@@ -252,8 +251,8 @@ typedef struct Core {
 } Core;
 
 /* Records the diagnostic and leaves by longjmp to the innermost ErrFrame. */
-static noreturn void hx_fail(Core *c, const char *code, Pos p, const char *fmt, ...);
-static noreturn void hx_rethrow(Core *c);            /* leaves again with the diagnostic at hand */
+static _Noreturn void hx_fail(Core *c, const char *code, Pos p, const char *fmt, ...);
+static _Noreturn void hx_rethrow(Core *c);           /* leaves again with the diagnostic at hand */
 static char *hx_sprintf(Core *c, const char *fmt, ...);
 static char *hx_join(Core *c, const char *a, const char *b, const char *d);
 /* Bounded recursion: hx_enter fails when the program is nested too deeply. */
@@ -1108,7 +1107,7 @@ static bool ty_is_dyn(Compiler *c, Type *t);      /* exactly Dynamic */
 static bool ty_has_mono(Compiler *c, Type *t);
 static const char *ty_str(Compiler *c, Type *t);
 static const char *decl_str(Decl *d);
-static noreturn void abstract_chain(Compiler *c, Decl *d);
+static _Noreturn void abstract_chain(Compiler *c, Decl *d);
 
 /* Comparing. Unknown types are bound on success, everything is undone on failure. */
 static bool ty_unify(Compiler *c, Type *a, Type *b); /* a must be usable as b */
@@ -1573,7 +1572,7 @@ static Decl *resolve_name(Compiler *c, Scope *s, Atom *name, Pos p);     /* NULL
 static Module *resolve_module(Compiler *c, Scope *s, Atom *name, Pos p); /* NULL if missing */
 /* NULL if missing; fails when the module is there but the type in it is not */
 static Decl *resolve_path(Compiler *c, Scope *s, const TypePath *tp, Pos p);
-static noreturn void fail_type_not_found(Compiler *c, Pos p, const char *path);
+static _Noreturn void fail_type_not_found(Compiler *c, Pos p, const char *path);
 static const char *suggest_name(Compiler *c, const char *want, Atom **names, int n);
 static bool same_type_path(Decl *d, const char *path);
 static Atom *atom_join(Compiler *c, Atom *a, const char *sep, Atom *b); /* b alone when a is empty */
@@ -1767,7 +1766,7 @@ typedef struct Refusals {
     bool differ;
 } Refusals;
 static void note_refusal(Compiler *c, Refusals *r); /* after a failed attempt(); passes unknown names on */
-static noreturn void fail_no_overload(Compiler *c, Refusals *r, ExprVec *args, Pos p);
+static _Noreturn void fail_no_overload(Compiler *c, Refusals *r, ExprVec *args, Pos p);
 
 /* types */
 static bool is_void(Compiler *c, Type *t);
@@ -1785,7 +1784,7 @@ static Expr *typed_code(Compiler *c, TExpr *e);
 /* unify_or_fail() and coerce() let everything pass in untyped code, the _raise forms do not. */
 static void unify_or_fail(Compiler *c, Type *a, Type *b, Pos p);
 static void unify_or_raise(Compiler *c, Type *a, Type *b, Pos p);
-static noreturn void unify_fail(Compiler *c, Type *a, Type *b, Pos p);
+static _Noreturn void unify_fail(Compiler *c, Type *a, Type *b, Pos p);
 static char *unify_message(Compiler *c, const char **code);  /* reads Compiler.ue */
 static const char *arg_note(Compiler *c);                    /* "" outside of calls */
 static TExpr *coerce(Compiler *c, TExpr *e, Type *t, Pos p); /* unify with implicit casts */
@@ -3004,7 +3003,7 @@ static void mem_init(Mem *m) {
     m->fail_after = -1;
 }
 
-static noreturn void mem_oom(Mem *m) {
+static _Noreturn void mem_oom(Mem *m) {
     if (m->oom)
         longjmp(*m->oom, 1);
     /* Unreachable by construction: every entry point installs a recovery point. */
@@ -3875,7 +3874,7 @@ static int32_t hx_f2i(double d) {
 
 /* ---- diagnostics ---- */
 
-static noreturn void hx_rethrow(Core *c) {
+static _Noreturn void hx_rethrow(Core *c) {
     ErrFrame *f = c->err;
     if (!f) {
         fputs("hxl: diagnostic outside a protected region\n", stderr);
@@ -3925,7 +3924,7 @@ static bool names_argument(const Core *c, const char *code, const char *msg) {
            strcmp(msg, "Cannot use Void as value");
 }
 
-static noreturn void hx_fail(Core *c, const char *code, Pos p, const char *fmt, ...) {
+static _Noreturn void hx_fail(Core *c, const char *code, Pos p, const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
     va_list copy;
@@ -4291,7 +4290,7 @@ typedef struct Literal {
 } Literal;
 
 /* c is the character behind the backslash, i its index. */
-static noreturn void bad_escape(const Literal *lit, int c, int i, const char *msg) {
+static _Noreturn void bad_escape(const Literal *lit, int c, int i, const char *msg) {
     char shown[8];
     const char *named = c ? strchr("\nn\tt\rr\bb\\\\\"\"\'\'", c) : NULL;
     if (named && (c < 32 || c == '\\' || c == '"' || c == '\''))
@@ -4876,7 +4875,7 @@ static Token cond_token(Lexer *l) {
 }
 
 /* The token that does not fit has been read, the one behind it is reported. */
-static noreturn void unexpected_next(Lexer *l) {
+static _Noreturn void unexpected_next(Lexer *l) {
     Token t = raw_token(l);
     hx_fail(l->c, "PARSE_UNEXPECTED", at_lexer(l, t.lo, t.hi), "Unexpected %s", tok_shown(l->c, &t));
 }
@@ -5053,7 +5052,7 @@ static Cond cond_negative(Lexer *l, Pos *p) {
 }
 
 /* An array, map or block has no meaning here. The message covers all of it. */
-static noreturn void refuse_brackets(Lexer *l, const Token *open) {
+static _Noreturn void refuse_brackets(Lexer *l, const Token *open) {
     Token t = *open;
     for (int depth = 1; depth;) {
         t = raw_token(l);
@@ -5098,7 +5097,7 @@ static Cond cond_parentheses(Lexer *l, const Token *open, Pos *p) {
 }
 
 /* The token t at p cannot start an operand at this place. */
-static noreturn void refuse_operand(Lexer *l, Place_lexer place, const Token *t, Pos p) {
+static _Noreturn void refuse_operand(Lexer *l, Place_lexer place, const Token *t, Pos p) {
     if (place == BEHIND_OPERATOR && t->kind == T_RPAREN)
         hx_fail(l->c, "PARSE_EXPR", p, "Expected expression");
     if (place != BEHIND_IF && t->kind == T_RBRACE)
@@ -5310,7 +5309,7 @@ static void cond_push(Lexer *l, int pos) {
     l->cond[l->ncond++] = pos;
 }
 
-static noreturn void unknown_directive(Lexer *l, const Token *t) {
+static _Noreturn void unknown_directive(Lexer *l, const Token *t) {
     static const char *const known[] = {"if", "elseif", "else", "end", "error", "line"};
     Atom *names[6];
     for (int i = 0; i < 6; i++)
@@ -5607,7 +5606,7 @@ static bool accept_op(Parser *p, int op) {
 }
 
 /* The token ahead does not fit. */
-static noreturn void fail_unexpected(Parser *p) {
+static _Noreturn void fail_unexpected(Parser *p) {
     Token *t = peek(p);
     const Pos pos = token_pos(p, t);
     if (pos.f && (t->kind == T_INT || t->kind == T_FLOAT))      /* with separators and suffix */
@@ -5617,7 +5616,7 @@ static noreturn void fail_unexpected(Parser *p) {
 }
 
 /* Something else had to stand where the token ahead is. */
-static noreturn void fail_expected(Parser *p, const char *what) {
+static _Noreturn void fail_expected(Parser *p, const char *what) {
     hx_fail(p->c, strstr(what, "expr") ? "PARSE_EXPR" : "PARSE_UNEXPECTED", next_pos(p),
             "Expected %s", what);
 }
@@ -7966,7 +7965,7 @@ static Type *ty_follow_null(Compiler *c, Type *t) {
 }
 
 /* Reports an abstract whose underlying types lead back to itself, with the way there. */
-static noreturn void abstract_chain(Compiler *c, Decl *d) {
+static _Noreturn void abstract_chain(Compiler *c, Decl *d) {
     const char *chain = d->path->s;
     Decl *last = d;
     for (int i = 0; i < 40; i++) {
@@ -10632,7 +10631,7 @@ static void check_other_target(Compiler *c, Pos p, const char *path) {
 
 /* Fails with the reason that a missing type deserves: a package of another target is told apart
  * from a name that nobody knows. */
-static noreturn void fail_type_not_found(Compiler *c, Pos p, const char *path) {
+static _Noreturn void fail_type_not_found(Compiler *c, Pos p, const char *path) {
     check_other_target(c, p, path);
     FAIL(c, "TYPE_NOT_FOUND", p, "Type not found : %s", path);
 }
@@ -10774,7 +10773,7 @@ static const FieldDecl *find_module_field(const Module *m, const Atom *name) {
     return NULL;
 }
 
-static noreturn void fail_missing_member_typeload(Compiler *c, Importing *im, Atom *name) {
+static _Noreturn void fail_missing_member_typeload(Compiler *c, Importing *im, Atom *name) {
     const Module *from = im->from;
     bool is_type = is_capitalized(name);
     VEC(Atom *) known = {0};
@@ -11601,7 +11600,7 @@ static Decl *ask_for_type(Compiler *c, Scope *s, const TypePath *tp) {
 
 /* Reports the module that is missing rather than the type inside it: "pack.Module" for
  * pack.Module.Type. The explicit root "std." is not part of the name. */
-static noreturn void fail_missing_path(Compiler *c, const TypePath *tp) {
+static _Noreturn void fail_missing_path(Compiler *c, const TypePath *tp) {
     TypePath module = *tp;
     module.params.n = 0;
     if (!tp->sub && tp->pack.n && !lower_ident(tp->pack.v[tp->pack.n - 1]->s)) {
@@ -12342,11 +12341,11 @@ static AccKind property_accessor(Compiler *c, FieldDecl *fd, bool set) {
          "%s: Custom property accessor is no longer supported, please use `%s`", fd->name->s, verb);
 }
 
-static noreturn void fail_combination(Compiler *c, Pos p, const char *a, const char *b) {
+static _Noreturn void fail_combination(Compiler *c, Pos p, const char *a, const char *b) {
     FAIL(c, "INVALID_MODIFIER", p, "Invalid modifier combination: %s + %s", a, b);
 }
 
-static noreturn void fail_modifier(Compiler *c, Pos p, const char *modifier, const char *on) {
+static _Noreturn void fail_modifier(Compiler *c, Pos p, const char *modifier, const char *on) {
     FAIL(c, "INVALID_MODIFIER", p, "Invalid modifier: %s on %s", modifier, on);
 }
 
@@ -12359,7 +12358,7 @@ static Pos access_pos(FieldDecl *fd, int modifier) {
     return fd->pos;
 }
 
-static noreturn void fail_not_abstract(Compiler *c, Decl *d) {
+static _Noreturn void fail_not_abstract(Compiler *c, Decl *d) {
     FAIL(c, "INVALID_MODIFIER", d->npos,
          "This class should be declared abstract because it has at least one abstract field");
 }
@@ -15595,7 +15594,7 @@ static bool find_ident(Compiler *c, Atom *name, Pos p, int mode, WithType w, Acc
 }
 
 /* The error for a name that means nothing. more: something follows it after a dot. */
-static noreturn void fail_unknown_ident(Compiler *c, Atom *name, Pos p, WithType w, bool more) {
+static _Noreturn void fail_unknown_ident(Compiler *c, Atom *name, Pos p, WithType w, bool more) {
     Decl *cls = c->sc->cls;
     if (cls && c->fn && c->fn->is_static && cls->k == D_CLASS && decl_member(c, cls, name))
         FAIL(c, "INVALID_ACCESS", p, "Cannot access %s in static function", name->s);
@@ -16284,7 +16283,7 @@ static TExpr *make_skipped_arg(Compiler *c, Type *t, Pos p) {
 }
 
 /* from is the first parameter of ft without an argument. */
-static noreturn void fail_not_enough_args(Compiler *c, Type *ft, int from, Pos p) {
+static _Noreturn void fail_not_enough_args(Compiler *c, Type *ft, int from, Pos p) {
     Buf b;
     buf_init(&b, c->k->mem);
     buf_puts(&b, "Not enough arguments, expected ");
@@ -16311,7 +16310,7 @@ static const char *short_type(Compiler *c, Type *t) {
 }
 
 /* e is the first argument that no parameter takes. */
-noreturn static void fail_too_many_args(Compiler *c, const Expr *e) {
+_Noreturn static void fail_too_many_args(Compiler *c, const Expr *e) {
     if (e->k == E_MACRO && e->a)
         e = e->a;
     FAIL(c, "CALL_ARITY", e->pos, "Too many arguments");
@@ -16550,7 +16549,7 @@ static bool needs_trailing_args(Compiler *c, Type *ft, int i, Pos p) {
     return need;
 }
 
-static noreturn void rethrow_diag(Compiler *c, const Diag *d) {
+static _Noreturn void rethrow_diag(Compiler *c, const Diag *d) {
     c->k->diag = *d;
     hx_rethrow(c->k);
 }
@@ -17190,7 +17189,7 @@ static void note_refusal(Compiler *c, Refusals *r) {
 }
 
 /* The same complaint from every candidate is about the argument itself. */
-static noreturn void fail_no_overload(Compiler *c, Refusals *r, ExprVec *args, Pos p) {
+static _Noreturn void fail_no_overload(Compiler *c, Refusals *r, ExprVec *args, Pos p) {
     probe_args(c, args);
     if (r->n && !r->differ)
         rethrow_diag(c, &r->first);
@@ -17295,7 +17294,7 @@ static bool has_unknown_param(Type *t) {
 }
 
 /* The parameters of nested macro f from `from` on that have to be given, for a message. */
-static noreturn void fail_missing_macro_args(Compiler *c, const Field *f, Type *ft, int from,
+static _Noreturn void fail_missing_macro_args(Compiler *c, const Field *f, Type *ft, int from,
                                              Pos p) {
     const FunArg *params = f->ast->fn->args.v;
     char *all = "";
@@ -18147,7 +18146,7 @@ static const char *arg_note(Compiler *c) {
                       c->arg_name->s);
 }
 
-static noreturn void unify_fail(Compiler *c, Type *a, Type *b, Pos p) {
+static _Noreturn void unify_fail(Compiler *c, Type *a, Type *b, Pos p) {
     if (!c->ue.n) {
         UErr e = {.k = UE_CANNOT, .a = a, .b = b};
         VPUSH(CA(c), &c->ue, e);
@@ -19081,7 +19080,7 @@ static TExpr *to_string(Compiler *c, TExpr *e) {
 /* ---- built-in operators ---- */
 
 /* what is "add" or "compare". */
-static noreturn void fail_operands(Compiler *c, const char *what, TExpr *a, TExpr *b, Pos p) {
+static _Noreturn void fail_operands(Compiler *c, const char *what, TExpr *a, TExpr *b, Pos p) {
     c->pr_monos.n = 0;
     const char *code = what[0] == 'c' ? "TYPE_MISMATCH" : "OPERATOR_TYPE";
     const char *left = ty_str(c, a->t); /* before the right one: unknown types are numbered */
@@ -20495,7 +20494,7 @@ typedef struct InitCall {
     bool detached; /* local function called outside its enclosing method */
 } InitCall;
 
-static noreturn void fail_static_local(Compiler *c, Pos p) {
+static _Noreturn void fail_static_local(Compiler *c, Pos p) {
     FAIL(c, "STATIC_INIT", p, "Accessing local variables in static initialization is not allowed");
 }
 
@@ -24640,7 +24639,7 @@ static Pat *new_const_pattern(Compiler *c, TExpr *value, Pos p) {
     return r;
 }
 
-static noreturn void reject_pattern(Compiler *c, Expr *e) {
+static _Noreturn void reject_pattern(Compiler *c, Expr *e) {
     FAIL(c, "PATTERN", e->pos, "Unrecognized pattern: %s", expr_text(c, e));
 }
 
@@ -28334,7 +28333,7 @@ static bool dead_end(Compiler *c, TExpr *e) {
     return never_completes(c, e, 0);
 }
 
-static noreturn void fail_missing_return(Compiler *c, TExpr *e, Type *ret) {
+static _Noreturn void fail_missing_return(Compiler *c, TExpr *e, Type *ret) {
     c->pr_monos.n = 0;
     FAIL(c, "MISSING_RETURN", e->pos, "Missing return: %s", ty_str(c, ret));
 }
@@ -31605,7 +31604,7 @@ static Field *find_overridden_overload(Compiler *c, Decl *d, Field *f, Type **ow
 }
 
 /* "override" on something that no parent has. Suggests the methods of the parents. */
-static noreturn void fail_nothing_to_override(Compiler *c, Decl *d, Field *f) {
+static _Noreturn void fail_nothing_to_override(Compiler *c, Decl *d, Field *f) {
     VEC(Atom *) names = {0};
     for (Type *t = d->super; t; t = t->i.d->super) {
         for (int i = t->i.d->fields.n - 1; i >= 0; i--) {
@@ -31806,7 +31805,7 @@ static void add_abstract_method(Compiler *c, Decl *d, const Field *f, Type *t) {
         VPUSH(CA(c), &d->fields, copy);
 }
 
-static noreturn void fail_missing_member_check(Compiler *c, Decl *d, const char *name, Decl *in) {
+static _Noreturn void fail_missing_member_check(Compiler *c, Decl *d, const char *name, Decl *in) {
     FAIL(c, "MISSING_FIELD", d->npos, "Field %s needed by %s is missing", name, in->path->s);
 }
 
@@ -31996,7 +31995,7 @@ static void check_final_vars(Compiler *c, Decl *d) {
 /* ---- properties ---- */
 
 /* Why property f has no usable accessor `name`. */
-static noreturn void fail_missing_accessor(Compiler *c, Decl *d, Field *f, Atom *name) {
+static _Noreturn void fail_missing_accessor(Compiler *c, Decl *d, Field *f, Atom *name) {
     bool is_static = f->flags & FF_STATIC;
     Field *other = is_static ? decl_member(c, d, name) : decl_static(c, d, name);
     if (other && d->k == D_ABSTRACT)
@@ -40743,7 +40742,7 @@ static Expr *macro_pattern(Compiler *c, Expr *e) {
 
 /* What a macro answered is quoted as a whole; an argument of a service is just refused.
  * `what` tells the reader of the source which part was expected, users never see it. */
-static noreturn void reject(Mac *m, Pos p, const char *what) {
+static _Noreturn void reject(Mac *m, Pos p, const char *what) {
     (void)what;
     const char *want = m->want;
     m->want = NULL;
@@ -41678,7 +41677,7 @@ static Pos uncaught_pos(Mac *m, Pos call) {
 }
 
 /* The exception that ended a call into the macro machine becomes a compiler error at p. */
-static noreturn void raise_exc(Mac *m, Compiler *c, Pos p) {
+static _Noreturn void raise_exc(Mac *m, Compiler *c, Pos p) {
     VM *vm = m->vm;
     Value e = vm->exc;
     vm->exc = NULLV;

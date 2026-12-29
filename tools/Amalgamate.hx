@@ -55,7 +55,7 @@ class Amalgamate {
         var common = [for (id => kind in shared) if (kind=="var") id=>"hxl_i_"+id];
         var out = new StringBuf();
         out.add('/* hxlite in one file, made by tools/Amalgamate.hx from src/ and include/. Do not edit.\n'
-            + ' * Compile it as ISO C17 next to libhxl.h; some systems want -lm.\n *\n'
+            + ' * Compile as C17 next to libhxl.h. On POSIX link with -pthread -lm.\n *\n'
             + licenseLines() + ' */\n#define HXL_SINGLE_FILE\n'
             + '/* os.c calls the system; -DHXL_NO_OS leaves that out and nothing but ISO C17 stays. */\n'
             + '#if !defined(HXL_NO_OS) && !defined(_WIN32) && !defined(__APPLE__) && !defined(_XOPEN_SOURCE)\n'

@@ -230,7 +230,7 @@ const char *arg_note(Compiler *c) {
                       c->arg_name->s);
 }
 
-noreturn void unify_fail(Compiler *c, Type *a, Type *b, Pos p) {
+_Noreturn void unify_fail(Compiler *c, Type *a, Type *b, Pos p) {
     if (!c->ue.n) {
         UErr e = {.k = UE_CANNOT, .a = a, .b = b};
         VPUSH(CA(c), &c->ue, e);
@@ -1164,7 +1164,7 @@ TExpr *to_string(Compiler *c, TExpr *e) {
 /* ---- built-in operators ---- */
 
 /* what is "add" or "compare". */
-static noreturn void fail_operands(Compiler *c, const char *what, TExpr *a, TExpr *b, Pos p) {
+static _Noreturn void fail_operands(Compiler *c, const char *what, TExpr *a, TExpr *b, Pos p) {
     c->pr_monos.n = 0;
     const char *code = what[0] == 'c' ? "TYPE_MISMATCH" : "OPERATOR_TYPE";
     const char *left = ty_str(c, a->t); /* before the right one: unknown types are numbered */

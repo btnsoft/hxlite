@@ -438,7 +438,7 @@ Decl *resolve_name(Compiler *c, Scope *s, Atom *name, Pos p);     /* NULL if mis
 Module *resolve_module(Compiler *c, Scope *s, Atom *name, Pos p); /* NULL if missing */
 /* NULL if missing; fails when the module is there but the type in it is not */
 Decl *resolve_path(Compiler *c, Scope *s, const TypePath *tp, Pos p);
-noreturn void fail_type_not_found(Compiler *c, Pos p, const char *path);
+_Noreturn void fail_type_not_found(Compiler *c, Pos p, const char *path);
 const char *suggest_name(Compiler *c, const char *want, Atom **names, int n);
 bool same_type_path(Decl *d, const char *path);
 Atom *atom_join(Compiler *c, Atom *a, const char *sep, Atom *b); /* b alone when a is empty */
@@ -632,7 +632,7 @@ typedef struct Refusals {
     bool differ;
 } Refusals;
 void note_refusal(Compiler *c, Refusals *r); /* after a failed attempt(); passes unknown names on */
-noreturn void fail_no_overload(Compiler *c, Refusals *r, ExprVec *args, Pos p);
+_Noreturn void fail_no_overload(Compiler *c, Refusals *r, ExprVec *args, Pos p);
 
 /* types */
 bool is_void(Compiler *c, Type *t);
@@ -650,7 +650,7 @@ Expr *typed_code(Compiler *c, TExpr *e);
 /* unify_or_fail() and coerce() let everything pass in untyped code, the _raise forms do not. */
 void unify_or_fail(Compiler *c, Type *a, Type *b, Pos p);
 void unify_or_raise(Compiler *c, Type *a, Type *b, Pos p);
-noreturn void unify_fail(Compiler *c, Type *a, Type *b, Pos p);
+_Noreturn void unify_fail(Compiler *c, Type *a, Type *b, Pos p);
 char *unify_message(Compiler *c, const char **code);  /* reads Compiler.ue */
 const char *arg_note(Compiler *c);                    /* "" outside of calls */
 TExpr *coerce(Compiler *c, TExpr *e, Type *t, Pos p); /* unify with implicit casts */

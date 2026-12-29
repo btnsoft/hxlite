@@ -6,8 +6,6 @@
 #define HXL_TYPES_H
 #include "ast.h"
 
-#include <stdnoreturn.h>
-
 typedef struct Type Type;
 typedef struct Decl Decl;
 typedef struct Field Field;
@@ -434,7 +432,7 @@ bool ty_is_dyn(Compiler *c, Type *t);      /* exactly Dynamic */
 bool ty_has_mono(Compiler *c, Type *t);
 const char *ty_str(Compiler *c, Type *t);
 const char *decl_str(Decl *d);
-noreturn void abstract_chain(Compiler *c, Decl *d);
+_Noreturn void abstract_chain(Compiler *c, Decl *d);
 
 /* Comparing. Unknown types are bound on success, everything is undone on failure. */
 bool ty_unify(Compiler *c, Type *a, Type *b); /* a must be usable as b */

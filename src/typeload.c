@@ -864,7 +864,7 @@ static void check_other_target(Compiler *c, Pos p, const char *path) {
 
 /* Fails with the reason that a missing type deserves: a package of another target is told apart
  * from a name that nobody knows. */
-noreturn void fail_type_not_found(Compiler *c, Pos p, const char *path) {
+_Noreturn void fail_type_not_found(Compiler *c, Pos p, const char *path) {
     check_other_target(c, p, path);
     FAIL(c, "TYPE_NOT_FOUND", p, "Type not found : %s", path);
 }
@@ -1006,7 +1006,7 @@ static const FieldDecl *find_module_field(const Module *m, const Atom *name) {
     return NULL;
 }
 
-static noreturn void fail_missing_member(Compiler *c, Importing *im, Atom *name) {
+static _Noreturn void fail_missing_member(Compiler *c, Importing *im, Atom *name) {
     const Module *from = im->from;
     bool is_type = is_capitalized(name);
     VEC(Atom *) known = {0};
@@ -1833,7 +1833,7 @@ static Decl *ask_for_type(Compiler *c, Scope *s, const TypePath *tp) {
 
 /* Reports the module that is missing rather than the type inside it: "pack.Module" for
  * pack.Module.Type. The explicit root "std." is not part of the name. */
-static noreturn void fail_missing_path(Compiler *c, const TypePath *tp) {
+static _Noreturn void fail_missing_path(Compiler *c, const TypePath *tp) {
     TypePath module = *tp;
     module.params.n = 0;
     if (!tp->sub && tp->pack.n && !lower_ident(tp->pack.v[tp->pack.n - 1]->s)) {
@@ -2574,11 +2574,11 @@ static AccKind property_accessor(Compiler *c, FieldDecl *fd, bool set) {
          "%s: Custom property accessor is no longer supported, please use `%s`", fd->name->s, verb);
 }
 
-static noreturn void fail_combination(Compiler *c, Pos p, const char *a, const char *b) {
+static _Noreturn void fail_combination(Compiler *c, Pos p, const char *a, const char *b) {
     FAIL(c, "INVALID_MODIFIER", p, "Invalid modifier combination: %s + %s", a, b);
 }
 
-static noreturn void fail_modifier(Compiler *c, Pos p, const char *modifier, const char *on) {
+static _Noreturn void fail_modifier(Compiler *c, Pos p, const char *modifier, const char *on) {
     FAIL(c, "INVALID_MODIFIER", p, "Invalid modifier: %s on %s", modifier, on);
 }
 
@@ -2591,7 +2591,7 @@ static Pos access_pos(FieldDecl *fd, int modifier) {
     return fd->pos;
 }
 
-static noreturn void fail_not_abstract(Compiler *c, Decl *d) {
+static _Noreturn void fail_not_abstract(Compiler *c, Decl *d) {
     FAIL(c, "INVALID_MODIFIER", d->npos,
          "This class should be declared abstract because it has at least one abstract field");
 }

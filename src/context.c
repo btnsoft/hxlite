@@ -118,7 +118,7 @@ static Pos uncaught_pos(Mac *m, Pos call) {
 }
 
 /* The exception that ended a call into the macro machine becomes a compiler error at p. */
-static noreturn void raise_exc(Mac *m, Compiler *c, Pos p) {
+static _Noreturn void raise_exc(Mac *m, Compiler *c, Pos p) {
     VM *vm = m->vm;
     Value e = vm->exc;
     vm->exc = NULLV;

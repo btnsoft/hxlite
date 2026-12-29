@@ -219,7 +219,7 @@ bool dead_end(Compiler *c, TExpr *e) {
     return never_completes(c, e, 0);
 }
 
-static noreturn void fail_missing_return(Compiler *c, TExpr *e, Type *ret) {
+static _Noreturn void fail_missing_return(Compiler *c, TExpr *e, Type *ret) {
     c->pr_monos.n = 0;
     FAIL(c, "MISSING_RETURN", e->pos, "Missing return: %s", ty_str(c, ret));
 }

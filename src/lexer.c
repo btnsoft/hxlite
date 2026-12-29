@@ -270,7 +270,7 @@ typedef struct Literal {
 } Literal;
 
 /* c is the character behind the backslash, i its index. */
-static noreturn void bad_escape(const Literal *lit, int c, int i, const char *msg) {
+static _Noreturn void bad_escape(const Literal *lit, int c, int i, const char *msg) {
     char shown[8];
     const char *named = c ? strchr("\nn\tt\rr\bb\\\\\"\"\'\'", c) : NULL;
     if (named && (c < 32 || c == '\\' || c == '"' || c == '\''))
@@ -855,7 +855,7 @@ static Token cond_token(Lexer *l) {
 }
 
 /* The token that does not fit has been read, the one behind it is reported. */
-static noreturn void unexpected_next(Lexer *l) {
+static _Noreturn void unexpected_next(Lexer *l) {
     Token t = raw_token(l);
     hx_fail(l->c, "PARSE_UNEXPECTED", at(l, t.lo, t.hi), "Unexpected %s", tok_shown(l->c, &t));
 }
@@ -1032,7 +1032,7 @@ static Cond cond_negative(Lexer *l, Pos *p) {
 }
 
 /* An array, map or block has no meaning here. The message covers all of it. */
-static noreturn void refuse_brackets(Lexer *l, const Token *open) {
+static _Noreturn void refuse_brackets(Lexer *l, const Token *open) {
     Token t = *open;
     for (int depth = 1; depth;) {
         t = raw_token(l);
@@ -1077,7 +1077,7 @@ static Cond cond_parentheses(Lexer *l, const Token *open, Pos *p) {
 }
 
 /* The token t at p cannot start an operand at this place. */
-static noreturn void refuse_operand(Lexer *l, Place place, const Token *t, Pos p) {
+static _Noreturn void refuse_operand(Lexer *l, Place place, const Token *t, Pos p) {
     if (place == BEHIND_OPERATOR && t->kind == T_RPAREN)
         hx_fail(l->c, "PARSE_EXPR", p, "Expected expression");
     if (place != BEHIND_IF && t->kind == T_RBRACE)
@@ -1289,7 +1289,7 @@ static void cond_push(Lexer *l, int pos) {
     l->cond[l->ncond++] = pos;
 }
 
-static noreturn void unknown_directive(Lexer *l, const Token *t) {
+static _Noreturn void unknown_directive(Lexer *l, const Token *t) {
     static const char *const known[] = {"if", "elseif", "else", "end", "error", "line"};
     Atom *names[6];
     for (int i = 0; i < 6; i++)

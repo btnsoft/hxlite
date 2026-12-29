@@ -294,7 +294,7 @@ static Field *find_overridden_overload(Compiler *c, Decl *d, Field *f, Type **ow
 }
 
 /* "override" on something that no parent has. Suggests the methods of the parents. */
-static noreturn void fail_nothing_to_override(Compiler *c, Decl *d, Field *f) {
+static _Noreturn void fail_nothing_to_override(Compiler *c, Decl *d, Field *f) {
     VEC(Atom *) names = {0};
     for (Type *t = d->super; t; t = t->i.d->super) {
         for (int i = t->i.d->fields.n - 1; i >= 0; i--) {
@@ -495,7 +495,7 @@ static void add_abstract_method(Compiler *c, Decl *d, const Field *f, Type *t) {
         VPUSH(CA(c), &d->fields, copy);
 }
 
-static noreturn void fail_missing_member(Compiler *c, Decl *d, const char *name, Decl *in) {
+static _Noreturn void fail_missing_member(Compiler *c, Decl *d, const char *name, Decl *in) {
     FAIL(c, "MISSING_FIELD", d->npos, "Field %s needed by %s is missing", name, in->path->s);
 }
 
@@ -685,7 +685,7 @@ void check_final_vars(Compiler *c, Decl *d) {
 /* ---- properties ---- */
 
 /* Why property f has no usable accessor `name`. */
-static noreturn void fail_missing_accessor(Compiler *c, Decl *d, Field *f, Atom *name) {
+static _Noreturn void fail_missing_accessor(Compiler *c, Decl *d, Field *f, Atom *name) {
     bool is_static = f->flags & FF_STATIC;
     Field *other = is_static ? decl_member(c, d, name) : decl_static(c, d, name);
     if (other && d->k == D_ABSTRACT)

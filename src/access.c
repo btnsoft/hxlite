@@ -1543,7 +1543,7 @@ bool find_ident(Compiler *c, Atom *name, Pos p, int mode, WithType w, Acc *out) 
 }
 
 /* The error for a name that means nothing. more: something follows it after a dot. */
-static noreturn void fail_unknown_ident(Compiler *c, Atom *name, Pos p, WithType w, bool more) {
+static _Noreturn void fail_unknown_ident(Compiler *c, Atom *name, Pos p, WithType w, bool more) {
     Decl *cls = c->sc->cls;
     if (cls && c->fn && c->fn->is_static && cls->k == D_CLASS && decl_member(c, cls, name))
         FAIL(c, "INVALID_ACCESS", p, "Cannot access %s in static function", name->s);
@@ -2232,7 +2232,7 @@ static TExpr *make_skipped_arg(Compiler *c, Type *t, Pos p) {
 }
 
 /* from is the first parameter of ft without an argument. */
-static noreturn void fail_not_enough_args(Compiler *c, Type *ft, int from, Pos p) {
+static _Noreturn void fail_not_enough_args(Compiler *c, Type *ft, int from, Pos p) {
     Buf b;
     buf_init(&b, c->k->mem);
     buf_puts(&b, "Not enough arguments, expected ");
@@ -2259,7 +2259,7 @@ const char *short_type(Compiler *c, Type *t) {
 }
 
 /* e is the first argument that no parameter takes. */
-noreturn static void fail_too_many_args(Compiler *c, const Expr *e) {
+_Noreturn static void fail_too_many_args(Compiler *c, const Expr *e) {
     if (e->k == E_MACRO && e->a)
         e = e->a;
     FAIL(c, "CALL_ARITY", e->pos, "Too many arguments");
@@ -2498,7 +2498,7 @@ static bool needs_trailing_args(Compiler *c, Type *ft, int i, Pos p) {
     return need;
 }
 
-static noreturn void rethrow_diag(Compiler *c, const Diag *d) {
+static _Noreturn void rethrow_diag(Compiler *c, const Diag *d) {
     c->k->diag = *d;
     hx_rethrow(c->k);
 }
@@ -3138,7 +3138,7 @@ void note_refusal(Compiler *c, Refusals *r) {
 }
 
 /* The same complaint from every candidate is about the argument itself. */
-noreturn void fail_no_overload(Compiler *c, Refusals *r, ExprVec *args, Pos p) {
+_Noreturn void fail_no_overload(Compiler *c, Refusals *r, ExprVec *args, Pos p) {
     probe_args(c, args);
     if (r->n && !r->differ)
         rethrow_diag(c, &r->first);
@@ -3243,7 +3243,7 @@ static bool has_unknown_param(Type *t) {
 }
 
 /* The parameters of nested macro f from `from` on that have to be given, for a message. */
-static noreturn void fail_missing_macro_args(Compiler *c, const Field *f, Type *ft, int from,
+static _Noreturn void fail_missing_macro_args(Compiler *c, const Field *f, Type *ft, int from,
                                              Pos p) {
     const FunArg *params = f->ast->fn->args.v;
     char *all = "";

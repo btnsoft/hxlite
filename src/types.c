@@ -145,7 +145,7 @@ Type *ty_follow_null(Compiler *c, Type *t) {
 }
 
 /* Reports an abstract whose underlying types lead back to itself, with the way there. */
-noreturn void abstract_chain(Compiler *c, Decl *d) {
+_Noreturn void abstract_chain(Compiler *c, Decl *d) {
     const char *chain = d->path->s;
     Decl *last = d;
     for (int i = 0; i < 40; i++) {
