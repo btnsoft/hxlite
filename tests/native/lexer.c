@@ -7,7 +7,7 @@ static Core core;
 static Define *defs;
 
 static char out[4096];
-static jmp_buf oom;
+static MemJump oom;
 
 /* Renders a token stream; diagnostics become "!CODE:line:col". */
 static const char *scan(const char *src) {
@@ -33,7 +33,7 @@ static const char *scan(const char *src) {
 
 int main(void) {
     mem_init(&mem);
-    if (setjmp(oom)) return 2;
+    if (mem_setjmp(oom)) return 2;
     mem.oom = &oom;
     atoms_init(&atoms, &mem);
     lex_keywords(&atoms);

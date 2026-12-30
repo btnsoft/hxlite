@@ -32,9 +32,9 @@ const char out_of_memory[] = "error[MEMORY] Out of memory";
 void set_error(VM *vm, const char *s) {
     vm->diag = NULL;
     size_t n = strlen(s);
-    jmp_buf jb, *old = vm->mem.oom;
+    MemJump jb, *old = vm->mem.oom;
     vm->mem.oom = &jb;
-    if (setjmp(jb)) {
+    if (mem_setjmp(jb)) {
         vm->diag = out_of_memory;
         vm->mem.oom = old;
         return;
@@ -69,11 +69,11 @@ static bool refuse(VM *vm, const char *fmt, ...) {
 /* setjmp costs two system calls on some systems, many times the work of reading a field: what is
  * known not to allocate goes without. The condition has to cover every allocation up to LEAVE. */
 #define ENTER_IF(vm, may_allocate)                                                                 \
-    jmp_buf jb_, *old_ = (vm)->mem.oom;                                                            \
+    MemJump jb_, *old_ = (vm)->mem.oom;                                                            \
     (vm)->diag = NULL;                                                                             \
     if (may_allocate) {                                                                            \
         (vm)->mem.oom = &jb_;                                                                      \
-        if (setjmp(jb_)) {                                                                         \
+        if (mem_setjmp(jb_)) {                                                                     \
             (vm)->mem.oom = old_;                                                                  \
             (vm)->diag = out_of_memory;                                                            \
             return false;                                                                          \
@@ -102,9 +102,9 @@ static void make_room(VM *vm, size_t n) {
 /* The second of two blocks that belong together. Without room for it the first is freed as well and
  * the failure goes on to the recovery point of the caller. */
 static void *alloc_after(VM *vm, void *first, size_t n) {
-    jmp_buf jb, *old = vm->mem.oom;
+    MemJump jb, *old = vm->mem.oom;
     vm->mem.oom = &jb;
-    if (setjmp(jb)) {
+    if (mem_setjmp(jb)) {
         vm->mem.oom = old;
         mem_free(&vm->mem, first);
         mem_oom(&vm->mem);
@@ -583,7 +583,7 @@ typedef struct Outside {
 
 /* The state of the machine that a call from the host leaves as it was, however it ends. */
 typedef struct Saved {
-    jmp_buf *oom;
+    MemJump *oom;
     struct Thread *cur;
     int nframes, ntemps, depth;
     bool noted;
@@ -702,11 +702,11 @@ static bool guarded_call(VM *vm, Proto *p, Value fn, Value *args, int n, Value *
         .noted = vm->noted,
         .scope = vm->scope,
     };
-    jmp_buf jb;
+    MemJump jb;
     vm->mem.oom = &jb;
     vm->busy++;
     const int level = vm->mem.level = vm->busy;
-    if (setjmp(jb)) {
+    if (mem_setjmp(jb)) {
         /* only what has not changed since setjmp may be read here */
         abandon_call(vm, &saved, level, outer, o != NULL);
         return false;

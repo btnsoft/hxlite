@@ -57,6 +57,18 @@
 
 /* ---- memory ---- every block belongs to one VM and is released with it. */
 
+/* Allocation failures unwind synchronously. Darwin's setjmp also saves the thread's
+ * signal mask and alternate stack on every protected host call. Leave them to the host. */
+#if defined(__APPLE__) && !defined(_ANSI_SOURCE) && !defined(HXL_NO_OS)
+typedef sigjmp_buf MemJump;
+#define mem_setjmp(env) sigsetjmp(env, 0)
+#define mem_longjmp(env) siglongjmp(env, 1)
+#else
+typedef jmp_buf MemJump;
+#define mem_setjmp(env) setjmp(env)
+#define mem_longjmp(env) longjmp(env, 1)
+#endif
+
 /* Stands in front of every block. Live blocks form a ring through Mem.head, idle ones a list
  * through next. */
 typedef struct MemHdr {
@@ -74,7 +86,7 @@ typedef struct Mem {
     struct Mem *up;     /* also charged for everything allocated here */
     long fail_after;    /* test hook: <0 disabled, otherwise allocations left before failure */
     int level;          /* host calls inside of each other */
-    jmp_buf *oom;       /* active recovery point; required while allocating */
+    MemJump *oom;       /* active recovery point; required while allocating */
     size_t idle;        /* bytes in spare blocks, not part of used */
     MemHdr *spare[17];  /* freed blocks kept for reuse, by size in units of 16 bytes */
 } Mem;
@@ -3071,7 +3083,7 @@ static void mem_init(Mem *m) {
 
 static _Noreturn void mem_oom(Mem *m) {
     if (m->oom)
-        longjmp(*m->oom, 1);
+        mem_longjmp(*m->oom);
     /* Unreachable by construction: every entry point installs a recovery point. */
     fputs("hxl: allocation outside a protected region\n", stderr);
     exit(70);
@@ -79266,9 +79278,9 @@ const char hxl_i_out_of_memory[] = "error[MEMORY] Out of memory";
 static void set_error(VM *vm, const char *s) {
     vm->diag = NULL;
     size_t n = strlen(s);
-    jmp_buf jb, *old = vm->mem.oom;
+    MemJump jb, *old = vm->mem.oom;
     vm->mem.oom = &jb;
-    if (setjmp(jb)) {
+    if (mem_setjmp(jb)) {
         vm->diag = hxl_i_out_of_memory;
         vm->mem.oom = old;
         return;
@@ -79303,11 +79315,11 @@ static bool refuse_host(VM *vm, const char *fmt, ...) {
 /* setjmp costs two system calls on some systems, many times the work of reading a field: what is
  * known not to allocate goes without. The condition has to cover every allocation up to LEAVE. */
 #define ENTER_IF(vm, may_allocate)                                                                 \
-    jmp_buf jb_, *old_ = (vm)->mem.oom;                                                            \
+    MemJump jb_, *old_ = (vm)->mem.oom;                                                            \
     (vm)->diag = NULL;                                                                             \
     if (may_allocate) {                                                                            \
         (vm)->mem.oom = &jb_;                                                                      \
-        if (setjmp(jb_)) {                                                                         \
+        if (mem_setjmp(jb_)) {                                                                     \
             (vm)->mem.oom = old_;                                                                  \
             (vm)->diag = hxl_i_out_of_memory;                                                            \
             return false;                                                                          \
@@ -79336,9 +79348,9 @@ static void make_room(VM *vm, size_t n) {
 /* The second of two blocks that belong together. Without room for it the first is freed as well and
  * the failure goes on to the recovery point of the caller. */
 static void *alloc_after(VM *vm, void *first, size_t n) {
-    jmp_buf jb, *old = vm->mem.oom;
+    MemJump jb, *old = vm->mem.oom;
     vm->mem.oom = &jb;
-    if (setjmp(jb)) {
+    if (mem_setjmp(jb)) {
         vm->mem.oom = old;
         mem_free(&vm->mem, first);
         mem_oom(&vm->mem);
@@ -79817,7 +79829,7 @@ typedef struct Outside {
 
 /* The state of the machine that a call from the host leaves as it was, however it ends. */
 typedef struct Saved {
-    jmp_buf *oom;
+    MemJump *oom;
     struct Thread *cur;
     int nframes, ntemps, depth;
     bool noted;
@@ -79936,11 +79948,11 @@ static bool guarded_call(VM *vm, Proto *p, Value fn, Value *args, int n, Value *
         .noted = vm->noted,
         .scope = vm->scope,
     };
-    jmp_buf jb;
+    MemJump jb;
     vm->mem.oom = &jb;
     vm->busy++;
     const int level = vm->mem.level = vm->busy;
-    if (setjmp(jb)) {
+    if (mem_setjmp(jb)) {
         /* only what has not changed since setjmp may be read here */
         abandon_call(vm, &saved, level, outer, o != NULL);
         return false;
@@ -81727,9 +81739,9 @@ static bool prepare_candidate(VM *vm, VM *old) {
     vm->mem.up = &old->mem; /* the limit covers both */
     vm->mem.fail_after = old->mem.fail_after;
     old->mem.fail_after = -1;
-    jmp_buf jb;
+    MemJump jb;
     vm->mem.oom = &jb;
-    if (setjmp(jb)) {
+    if (mem_setjmp(jb)) {
         vm->mem.oom = NULL;
         vm->mem.fail_after = -1;
         return false;
@@ -81754,10 +81766,10 @@ static bool accept_candidate(VM *vm, VM *old, const HxlReload *how, Move *m) {
     if (!how->state_count || !old->pr.compiled || !old->pr.inited)
         return true;
 
-    jmp_buf jb;
+    MemJump jb;
     const bool gc = vm->gc_off;
     vm->mem.oom = &jb;
-    if (setjmp(jb)) { /* the candidate goes away as a whole, with map and todo */
+    if (mem_setjmp(jb)) { /* the candidate goes away as a whole, with map and todo */
         vm->mem.oom = NULL;
         vm->mem.fail_after = -1;
         vm->diag = hxl_i_out_of_memory;
@@ -81802,9 +81814,9 @@ static void commit_candidate(VM *vm, VM *old, Move *m) {
 
 /* A copy of the text in that memory, NULL when it has no room. */
 static char *copy_message(Mem *mem, const char *text) {
-    jmp_buf jb;
+    MemJump jb;
     mem->oom = &jb;
-    if (setjmp(jb)) {
+    if (mem_setjmp(jb)) {
         mem->oom = NULL;
         return NULL;
     }
@@ -81914,9 +81926,9 @@ HxlVM *hxl_new(void) {
     if (!vm)
         return NULL;
     mem_init(&vm->mem);
-    jmp_buf jb;
+    MemJump jb;
     vm->mem.oom = &jb;
-    if (setjmp(jb)) {
+    if (mem_setjmp(jb)) {
         mem_free_all(&vm->mem);
         free(vm);
         return NULL;
@@ -82319,11 +82331,11 @@ typedef struct Job {
 static bool hxl_build_with(VM *vm, const char *file, const char *src, size_t len, const FileLoader *loader,
                     const BuildOptions *opt) {
     vm->diag = NULL;
-    jmp_buf jb;
+    MemJump jb;
     vm->mem.oom = &jb;
     vm->building = true;
     Job *volatile job = NULL;       /* set while there is one to free */
-    if (setjmp(jb)) {
+    if (mem_setjmp(jb)) {
         /* Out of memory, at any point below. Nothing here may allocate. */
         vm->building = false;
         vm->mem.oom = NULL;

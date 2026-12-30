@@ -15,6 +15,18 @@
 
 /* ---- memory ---- every block belongs to one VM and is released with it. */
 
+/* Allocation failures unwind synchronously. Darwin's setjmp also saves the thread's
+ * signal mask and alternate stack on every protected host call. Leave them to the host. */
+#if defined(__APPLE__) && !defined(_ANSI_SOURCE) && !defined(HXL_NO_OS)
+typedef sigjmp_buf MemJump;
+#define mem_setjmp(env) sigsetjmp(env, 0)
+#define mem_longjmp(env) siglongjmp(env, 1)
+#else
+typedef jmp_buf MemJump;
+#define mem_setjmp(env) setjmp(env)
+#define mem_longjmp(env) longjmp(env, 1)
+#endif
+
 /* Stands in front of every block. Live blocks form a ring through Mem.head, idle ones a list
  * through next. */
 typedef struct MemHdr {
@@ -32,7 +44,7 @@ typedef struct Mem {
     struct Mem *up;     /* also charged for everything allocated here */
     long fail_after;    /* test hook: <0 disabled, otherwise allocations left before failure */
     int level;          /* host calls inside of each other */
-    jmp_buf *oom;       /* active recovery point; required while allocating */
+    MemJump *oom;       /* active recovery point; required while allocating */
     size_t idle;        /* bytes in spare blocks, not part of used */
     MemHdr *spare[17];  /* freed blocks kept for reuse, by size in units of 16 bytes */
 } Mem;

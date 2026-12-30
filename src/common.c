@@ -23,7 +23,7 @@ void mem_init(Mem *m) {
 
 _Noreturn void mem_oom(Mem *m) {
     if (m->oom)
-        longjmp(*m->oom, 1);
+        mem_longjmp(*m->oom);
     /* Unreachable by construction: every entry point installs a recovery point. */
     fputs("hxl: allocation outside a protected region\n", stderr);
     exit(70);

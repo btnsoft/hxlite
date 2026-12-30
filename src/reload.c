@@ -415,9 +415,9 @@ static bool prepare_candidate(VM *vm, VM *old) {
     vm->mem.up = &old->mem; /* the limit covers both */
     vm->mem.fail_after = old->mem.fail_after;
     old->mem.fail_after = -1;
-    jmp_buf jb;
+    MemJump jb;
     vm->mem.oom = &jb;
-    if (setjmp(jb)) {
+    if (mem_setjmp(jb)) {
         vm->mem.oom = NULL;
         vm->mem.fail_after = -1;
         return false;
@@ -442,10 +442,10 @@ static bool accept_candidate(VM *vm, VM *old, const HxlReload *how, Move *m) {
     if (!how->state_count || !old->pr.compiled || !old->pr.inited)
         return true;
 
-    jmp_buf jb;
+    MemJump jb;
     const bool gc = vm->gc_off;
     vm->mem.oom = &jb;
-    if (setjmp(jb)) { /* the candidate goes away as a whole, with map and todo */
+    if (mem_setjmp(jb)) { /* the candidate goes away as a whole, with map and todo */
         vm->mem.oom = NULL;
         vm->mem.fail_after = -1;
         vm->diag = out_of_memory;
@@ -490,9 +490,9 @@ static void commit_candidate(VM *vm, VM *old, Move *m) {
 
 /* A copy of the text in that memory, NULL when it has no room. */
 static char *copy_message(Mem *mem, const char *text) {
-    jmp_buf jb;
+    MemJump jb;
     mem->oom = &jb;
-    if (setjmp(jb)) {
+    if (mem_setjmp(jb)) {
         mem->oom = NULL;
         return NULL;
     }

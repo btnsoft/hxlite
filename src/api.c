@@ -20,9 +20,9 @@ HxlVM *hxl_new(void) {
     if (!vm)
         return NULL;
     mem_init(&vm->mem);
-    jmp_buf jb;
+    MemJump jb;
     vm->mem.oom = &jb;
-    if (setjmp(jb)) {
+    if (mem_setjmp(jb)) {
         mem_free_all(&vm->mem);
         free(vm);
         return NULL;
@@ -425,11 +425,11 @@ typedef struct Job {
 bool hxl_build_with(VM *vm, const char *file, const char *src, size_t len, const FileLoader *loader,
                     const BuildOptions *opt) {
     vm->diag = NULL;
-    jmp_buf jb;
+    MemJump jb;
     vm->mem.oom = &jb;
     vm->building = true;
     Job *volatile job = NULL;       /* set while there is one to free */
-    if (setjmp(jb)) {
+    if (mem_setjmp(jb)) {
         /* Out of memory, at any point below. Nothing here may allocate. */
         vm->building = false;
         vm->mem.oom = NULL;

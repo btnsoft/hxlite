@@ -5,7 +5,7 @@
 static Mem mem;
 static AtomTable atoms;
 static Core core;
-static jmp_buf oom;
+static MemJump oom;
 static char out[1 << 16];
 
 static void put(const char *s) { strncat(out, s, sizeof out - strlen(out) - 1); }
@@ -94,7 +94,7 @@ static int bulk(int argc, char **argv) {
 
 int main(int argc, char **argv) {
     mem_init(&mem);
-    if (setjmp(oom)) return 2;
+    if (mem_setjmp(oom)) return 2;
     mem.oom = &oom;
     atoms_init(&atoms, &mem);
     lex_keywords(&atoms);
