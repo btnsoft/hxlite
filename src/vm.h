@@ -54,6 +54,7 @@ static inline double named_nan(void) {
 
 typedef enum {
     O_STR,
+    O_NATIVE_STRING, /* immutable bytes indexed by byte, also stored in Str */
     O_ARR,
     O_ANON,
     O_INST,

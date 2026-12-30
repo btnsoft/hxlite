@@ -1226,7 +1226,7 @@ uint32_t str_hash(Str *s) {
 static uint32_t key_hash(MapO *m, Value k) {
     if (m->mode == MAP_INT)
         return (uint32_t)order_hash_int(as_int(k));
-    if (k.t == V_OBJ && k.u.o->kind == O_STR)
+    if (k.t == V_OBJ && (k.u.o->kind == O_STR || k.u.o->kind == O_NATIVE_STRING))
         return str_hash(AS(Str, k));
     if (k.t == V_OBJ) /* objects never move */
         return (uint32_t)((uintptr_t)k.u.o >> 4) * 2654435761u >> 7;

@@ -280,7 +280,7 @@ FN(b_valid) {
 
 FN(b_of) {
     UNUSED;
-    if (!is_obj(a[0], O_STR))
+    if (!is_obj(a[0], O_STR) && !is_obj(a[0], O_NATIVE_STRING))
         return vm_unexpected(vm, a[0], "string");
     Str *s = AS(Str, a[0]);
     BytesO *b = bytes_new(vm, (int)s->len);
@@ -368,6 +368,89 @@ FN(b_part) {
     *ret = OBJV(copy);
     return true;
 }
+
+/* eval.NativeString has the same storage as a string, but byte indexes and its own
+ * identity under Dynamic. Only the conversion back to String counts characters. */
+#define NEED_NS(i)                                                                                 \
+    do {                                                                                           \
+        if (!is_obj(a[i], O_NATIVE_STRING))                                                        \
+            return vm_unexpected(vm, a[i], "native string");                                       \
+    } while (0)
+
+static Str *ns_raw(VM *vm, size_t length) {
+    Str *s = str_raw(vm, length);
+    s->h.kind = O_NATIVE_STRING;
+    s->cps = s->len;
+    return s;
+}
+
+FN(ns_copy) {
+    UNUSED;
+    const void *data;
+    size_t length;
+    if (is_obj(a[0], O_STR)) {
+        data = AS(Str, a[0])->s;
+        length = AS(Str, a[0])->len;
+    } else {
+        NEED_BYTES(0);
+        data = BYTES(0)->b;
+        length = (size_t)BYTES(0)->n;
+    }
+    Str *s = ns_raw(vm, length);
+    memcpy(s->s, data, length);
+    *ret = OBJV(s);
+    return true;
+}
+
+FN(ns_size) {
+    UNUSED;
+    NEED_NS(0);
+    *ret = INTV((int32_t)AS(Str, a[0])->len);
+    return true;
+}
+
+FN(ns_code) {
+    UNUSED;
+    NEED_NS(0);
+    NEED_INT(1);
+    Str *s = AS(Str, a[0]);
+    uint32_t i = (uint32_t)as_int(a[1]);
+    if (i >= s->len)
+        return vm_throw(vm, "index out of bounds");
+    *ret = INTV((unsigned char)s->s[i]);
+    return true;
+}
+
+FN(ns_slice) {
+    UNUSED;
+    NEED_NS(0);
+    NEED_INT(1);
+    if (a[2].t != V_NULL)
+        NEED_INT(2);
+    Str *s = AS(Str, a[0]);
+    int start = as_int(a[1]), length = a[2].t == V_NULL ? (int)s->len : as_int(a[2]);
+    if (start < 0 || start > (int)s->len || length < 0)
+        return vm_throw(vm, "Invalid arguments for eval.NativeString.sub");
+    int left = (int)s->len - start;
+    Str *part = ns_raw(vm, (size_t)(length > left ? left : length));
+    memcpy(part->s, s->s + start, part->len);
+    *ret = OBJV(part);
+    return true;
+}
+
+FN(ns_concat) {
+    UNUSED;
+    NEED_NS(0);
+    NEED_NS(1);
+    Str *x = AS(Str, a[0]), *y = AS(Str, a[1]);
+    Str *s = ns_raw(vm, (size_t)x->len + y->len);
+    memcpy(s->s, x->s, x->len);
+    memcpy(s->s + x->len, y->s, y->len);
+    *ret = OBJV(s);
+    return true;
+}
+
+#undef NEED_NS
 
 /* ---- floating point bits ----
  *
@@ -599,6 +682,12 @@ Native io_native(const char *name) {
         {"haxe.Resource.listNames", res_names},
         {"haxe.Resource.raw", res_raw},
         {"haxe.macro.Context.flags", build_flags},
+        {"eval._NativeString.NativeStringData.copy", ns_copy},
+        {"eval._NativeString.NativeStringData.size", ns_size},
+        {"eval._NativeString.NativeStringData.code", ns_code},
+        {"eval._NativeString.NativeStringData.slice", ns_slice},
+        {"eval._NativeString.NativeStringData.bytes", b_of},
+        {"eval._NativeString.NativeStringData.concat", ns_concat},
         {"haxe.io.RawBytes.alloc", b_alloc},
         {"haxe.io.RawBytes.size", b_len},
         {"haxe.io.RawBytes.get", b_get},

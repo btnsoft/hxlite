@@ -181,8 +181,14 @@ static Ctor *find_same_ctor(Move *m, Ctor *old) {
 static Obj *make_counterpart(Move *m, Obj *o) {
     VM *to = m->to;
     switch (o->kind) {
-    case O_STR:
-        return &str_new(to, ((Str *)o)->s, ((Str *)o)->len)->h;
+    case O_NATIVE_STRING:
+    case O_STR: {
+        Str *s = (Str *)o, *copy = str_raw(to, s->len);
+        memcpy(copy->s, s->s, s->len);
+        copy->h.kind = o->kind;
+        copy->cps = s->cps;
+        return &copy->h;
+    }
     case O_ARR: {
         Obj *copy = &arr_new(to, ((Arr *)o)->n)->h;
         copy->flag = o->flag;

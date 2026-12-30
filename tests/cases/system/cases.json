@@ -2,6 +2,8 @@
   "abstract_class_at_run_time": {"stdout": "Class<_Main.Meters_Impl_> _Main.Meters_Impl_ TObject\n[_new,get_twice,made,parse,times] []\n[10,30,20,7]\n1 1\n5\n"},
   "fixed_width_integers": {"output": "fixed_width_integers.out"},
   "library_internals": {"stdout": "true\naai1hai1hhy1:aR0 true 2\na[a,b] 3\na=a,b=b,t 0\n"},
+  "native_string": {"edge": true, "stdout": "[7,195,169]\nc3\né\nf09f9880\n61006241c3a9f09f9880\n610062\ntrue\nAé😀\nindex out of bounds\nindex out of bounds\nInvalid arguments for eval.NativeString.sub\nInvalid arguments for eval.NativeString.sub\n"},
+  "native_string_dynamic": {"edge": true, "stdout": "TUnknown\nnull\n[true,false,false]\nnull\n[abc,abc]\n[1,1]\n"},
   "thread_from_native": {"stdout": "Main.hx:24: main\n"},
   "wall_clock": {"stdout": "true\n"},
   "bytes_crc_range": {"source": "unit/src/unitstd/haxe/crypto/Crc32.unit.hx", "line": 1, "stdout": "Main.hx:7: -860499545\nMain.hx:7: -54194820\nMain.hx:7: 139757951\nMain.hx:7: -1228127598\nMain.hx:7: 0\n"},

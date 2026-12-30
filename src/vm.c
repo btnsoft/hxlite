@@ -76,6 +76,7 @@ static void free_object(VM *vm, Obj *o) {
     case O_PROCESS:
         os_close_process(o);
         break;
+    case O_NATIVE_STRING:
     case O_STR:
         if (vm->str_at == (Str *)o)
             vm->str_at = NULL;
@@ -106,8 +107,8 @@ static void shade(VM *vm, Gray *g, Value v) {
         return;
     Obj *o = v.u.o;
     o->mark = 1;
-    if (o->kind == O_STR || o->kind == O_BUF || o->kind == O_BYTES || o->kind == O_NATIVE ||
-        o->kind == O_PROCESS)
+    if (o->kind == O_STR || o->kind == O_NATIVE_STRING || o->kind == O_BUF ||
+        o->kind == O_BYTES || o->kind == O_NATIVE || o->kind == O_PROCESS)
         return;
     if (g->n == g->cap) {
         size_t cap = g->cap ? g->cap * 2 : 256;
@@ -590,7 +591,7 @@ bool val_eq(Value a, Value b) {
         return true;
     if (a.u.o->kind != b.u.o->kind)
         return false;
-    if (a.u.o->kind == O_STR) {
+    if (a.u.o->kind == O_STR || a.u.o->kind == O_NATIVE_STRING) {
         Str *x = AS(Str, a), *y = AS(Str, b);
         return x->len == y->len && !memcmp(x->s, y->s, x->len);
     }
@@ -837,6 +838,7 @@ static bool put_value(VM *vm, Buf *b, Value v, int depth) {
     if (vm->ntemps > 200)
         return vm_throw(vm, "Stack overflow");
     switch (v.u.o->kind) {
+    case O_NATIVE_STRING:
     case O_STR:
         buf_put(b, AS(Str, v)->s, AS(Str, v)->len);
         return true;
@@ -913,6 +915,11 @@ static const char *format_int(char *buffer, int32_t v, size_t *length) {
 bool to_str(VM *vm, Value v, Str **out) {
     if (is_obj(v, O_STR)) {
         *out = AS(Str, v);
+        return true;
+    }
+    if (is_obj(v, O_NATIVE_STRING)) {
+        Str *s = AS(Str, v);
+        *out = str_from_bytes(vm, s->s, s->len);
         return true;
     }
     if (v.t == V_INT) {
@@ -1101,6 +1108,7 @@ bool vm_get_field(VM *vm, Value o, Atom *name, Value *out) {
 bool vm_unexpected(VM *vm, Value v, const char *want) {
     static const char *const object_kinds[] = {
         [O_STR] = "VString",
+        [O_NATIVE_STRING] = "VNativeString",
         [O_ARR] = "VArray",
         [O_ANON] = "VObject",
         [O_INST] = "VInstance",
