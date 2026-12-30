@@ -184,7 +184,11 @@ static void scope_end(VM *vm, uint32_t from, uint32_t to) {
         if (slot != UINT32_MAX && vm->refs[slot].live && !vm->refs[slot].kept)
             ref_drop(vm, slot);
     }
-    memmove(vm->borrowed + from, vm->borrowed + to, sizeof *vm->borrowed * (vm->nborrowed - to));
+    if (vm->nborrowed == to + 1)
+        vm->borrowed[from] = vm->borrowed[to];
+    else if (vm->nborrowed > to)
+        memmove(vm->borrowed + from, vm->borrowed + to,
+                sizeof *vm->borrowed * (vm->nborrowed - to));
     vm->nborrowed -= to - from;
 }
 
@@ -665,15 +669,24 @@ static void report_uncaught(VM *vm) {
     buf_free(&b);
 }
 
-/* Hands the result over. What came through Dynamic is checked here, like the arguments of a host
- * function: false when the value does not have the declared type. */
-static bool deliver_result(VM *vm, const Outside *o, Value result) {
+/* What came through Dynamic is checked here, like the arguments of a host function. */
+static bool deliver_result(VM *vm, const Outside *o, Value result, const HxlRef *handle) {
     if (o->ret && o->ret->kind != CORE_VOID && result.t != V_NULL &&
         !tag_accepts(vm, (Tag *)o->ret, result))
         return refuse(vm, "The function returned %.200s, expected %.200s", value_name(vm, result),
                       tag_name(o->ret));
-    if (o->out)
+    if (!o->out)
+        return true;
+    if (handle && result.t == V_OBJ) {
+        /* Nested calls may have grown refs, but the reserved slot and stamp
+         * are stable. Filling it directly avoids dropping and lending it again. */
+        vm->refs[handle->slot].v = result;
+        *o->out = is_obj(result, O_STR)
+                      ? hxl_bytes(AS(Str, result)->s, AS(Str, result)->len)
+                      : (HxlValue){.kind = kind_of(result), .as.ref = *handle};
+    } else {
         *o->out = lend(vm, result, o->ret);
+    }
     return true;
 }
 
@@ -730,23 +743,24 @@ static bool guarded_call(VM *vm, Proto *p, Value fn, Value *args, int n, Value *
     /* A handle must still fit after the script has committed a side effect.
      * Keep its slot out of reach of nested calls and their borrowed values. */
     const bool reserve = needs_result_ref(o);
+    HxlRef handle;
     if (reserve) {
-        ref_new(vm, NULLV);
+        handle = ref_new(vm, NULLV);
         vm->scope = vm->nborrowed;
     }
     bool ok = p ? vm_call_proto(vm, p, args, n, ret) : vm_run(vm, fn, args, n, ret);
+    const bool threw = !ok && !vm->exiting;
+    if (o && ok && !vm->exiting)
+        ok = deliver_result(vm, o, *ret, reserve ? &handle : NULL);
     if (reserve) {
-        /* lend() can now reuse both the handle and the borrow-list entry. */
-        scope_end(vm, saved.scope, saved.scope + 1);
+        if (!ok || vm->exiting || ret->t != V_OBJ)
+            scope_end(vm, saved.scope, saved.scope + 1);
         vm->scope = saved.scope;
     }
-
-    if (!ok && !vm->exiting)
+    if (threw)
         report_uncaught(vm);
     else
         vm->has_thrown = false; /* what a host function got to see on the way is not the result */
-    if (o && ok && !vm->exiting)
-        ok = deliver_result(vm, o, *ret);
     restore_saved(vm, &saved);
     vm->mem.level = --vm->busy;
     if (outer)
