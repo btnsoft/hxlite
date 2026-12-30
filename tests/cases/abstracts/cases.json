@@ -49,6 +49,8 @@
   "exact_conversion_first": {"source": "unit/src/unit/issues/Issue3494.hx", "line": 1, "stdout": "Main.hx:9: 2\n"},
   "extern_abs_op": {"edge": true, "stdout": "Main.hx:2: hellox\n"},
   "fn_abs_pos": {"edge": true, "error": {"code": "ABSTRACT_TYPE", "line": 2}},
+  "from_partial_binding": {"edge": true, "stdout": "Fail(error)\nOk(1)\n"},
+  "from_partial_binding_invalid": {"edge": true, "error": {"code": "TYPE_MISMATCH", "line": 14}},
   "from_result_type": {"source": "unit/src/unit/TestType.hx", "line": 1, "error": {"code": "TYPE_MISMATCH", "line": 2, "haxe": "Int should be U"}},
   "from_two": {"edge": true, "error": {"code": "ABSTRACT_TYPE", "line": 1}},
   "fromto": {"edge": true, "error": {"code": "ABSTRACT_TYPE", "line": 1}},

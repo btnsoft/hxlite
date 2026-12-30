@@ -8973,8 +8973,14 @@ static bool equate(Compiler *c, Type *a, Type *b, int mode) {
     b = ty_resolve(b);
     if (a == b)
         return true;
-    if (a->k == TY_MONO || b->k == TY_MONO)
-        return link_mono(c, a, b, false);
+    if (a->k == TY_MONO || b->k == TY_MONO) {
+        /* A failed constraint must not leave a link for the next conversion candidate. */
+        int mark = trail_mark(c);
+        if (link_mono(c, a, b, false))
+            return true;
+        trail_undo(c, mark);
+        return false;
+    }
 
     /* Dynamic */
     bool a_dynamic = is_plain_dynamic(a), b_dynamic = is_plain_dynamic(b);
@@ -9262,12 +9268,15 @@ static bool convert_side(Compiler *c, Type *a, Type *b, Type *abstract_type, boo
         if (conversion_function(d, i, to))
             continue;
         Type *target = ty_apply(c, &d->params, abstract_type->i.p, ty_cast_target(c, d, i, to));
+        if (exact) {
+            /* Earlier parameters constrain the following candidates even if a later one
+             * differs. A generic @:from must not infer them again from the whole value. */
+            if (to ? equate(c, target, b, EQ_STRICT) : equate(c, a, target, EQ_RIGHT_DYN))
+                return true;
+            continue;
+        }
         int mark = trail_mark(c);
-        bool ok;
-        if (exact)
-            ok = to ? ty_eq(c, target, b, EQ_STRICT) : ty_eq(c, a, target, EQ_RIGHT_DYN);
-        else
-            ok = to ? unify(c, target, b, casts_behind) : unify(c, a, target, casts_behind);
+        bool ok = to ? unify(c, target, b, casts_behind) : unify(c, a, target, casts_behind);
         if (ok)
             return true;
         trail_undo(c, mark);
