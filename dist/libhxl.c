@@ -249,7 +249,11 @@ typedef struct Diag {
     char code[24];
     Pos pos;
     char *msg;              /* arena or tracked memory */
+    struct Diag *next;      /* further errors that were found together with this one */
+    bool follows;           /* only a consequence of an error that is noted already */
 } Diag;
+
+typedef VEC(Diag) Diags;
 
 /* A warning or an info; the code is the name Haxe gives the kind of warning. */
 typedef struct Note {
@@ -272,7 +276,9 @@ typedef struct Core {
     ErrFrame *err;
     bool classic;           /* explicit CLI message.reporting=classic */
     Diag diag;              /* the error that is being raised */
-    Diag late;              /* one reported by a macro that carried on */
+    Diags errors;           /* those that compiling went on after, see recover() */
+    Diags tentative;        /* the same inside of attempt(), which may take them back */
+    int unfinished;         /* declarations being worked on; an error leaves them half done */
     VEC(Note) notes;
     const char *arg;        /* argument the next error is about, consumed by it */
     bool arg_opt;
@@ -281,7 +287,9 @@ typedef struct Core {
     int depth;              /* recursion guard for the recursive descent stages */
 } Core;
 
-/* Records the diagnostic and leaves by longjmp to the innermost ErrFrame. */
+/* Both record the diagnostic in Core.diag. hx_fail() then leaves by longjmp to the innermost
+ * ErrFrame. */
+static void hx_describe(Core *c, const char *code, Pos p, const char *fmt, ...);
 static _Noreturn void hx_fail(Core *c, const char *code, Pos p, const char *fmt, ...);
 static _Noreturn void hx_rethrow(Core *c);           /* leaves again with the diagnostic at hand */
 static char *hx_sprintf(Core *c, const char *fmt, ...);
@@ -1496,6 +1504,8 @@ struct Compiler {
     bool folding;             /* an inline variable gets its value: matches and blocks count */
     void *codegen;            /* the Gen of code.c, kept for bodies that are added later */
     int depth_typing;         /* bodies and declarations being worked on inside each other */
+    VEC(Atom *) lost_names;   /* missing for a reason that is noted as an error already */
+    int trying;               /* calls of attempt() around the code being typed */
     bool bodies;              /* every signature is known, bodies are being typed */
     VEC(Field *) cast_fields; /* implicit casts being applied */
     Atom *arg_name;           /* argument being typed, NULL outside of calls */
@@ -1586,9 +1596,15 @@ static inline bool macro_listens(const Compiler *c, MacroEvent event) {
 
 /* Reports an error of the program and leaves through the innermost TRY_BEGIN. An error below an
  * argument of a call also says which one. */
-#define FAIL(c, code, ...)                                                                         \
+#define FAIL(c, code, ...) (NAME_ARGUMENT(c), hx_fail((c)->k, code, __VA_ARGS__))
+#define NAME_ARGUMENT(c)                                                                           \
     ((c)->k->arg = (c)->arg_name ? (c)->arg_name->s : NULL, (c)->k->arg_opt = (c)->arg_opt,        \
-     (c)->k->arg_shown = (c)->arg_shown, hx_fail((c)->k, code, __VA_ARGS__))
+     (c)->k->arg_shown = (c)->arg_shown)
+
+/* The same for a mistake that does not keep the code after it from being checked: notes the error
+ * and returns, unless can_go_on() says no. */
+#define FAIL_LATER(c, code, ...)                                                                   \
+    (NAME_ARGUMENT(c), hx_describe((c)->k, code, __VA_ARGS__), go_on_or_leave(c))
 
 /* The frame fr catches errors between the two. setjmp(fr.jb) belongs to the caller. Nothing of the
  * compiler is restored; attempt() does that. */
@@ -1826,6 +1842,18 @@ static TExpr **add_pos(Compiler *c, Field *f, TExpr **v, int *n, Pos p);
  * that fn has started to type is passed on: that body cannot be typed again. */
 static bool attempt(Compiler *c, void (*fn)(Compiler *, void *), void *ud);
 
+/* Runs fn(c, ud), notes its error in c->k->errors and lets the caller go on; false after one. */
+static bool recover(Compiler *c, void (*fn)(Compiler *, void *), void *ud);
+static bool can_go_on(const Compiler *c); /* whether recover() catches anything here */
+static void go_on_or_leave(Compiler *c);  /* with the error in c->k->diag, see FAIL_LATER */
+static void add_errors(Core *k, Diags *list, const Diag *d); /* d and those that follow it */
+/* FAIL with "text name" for a name that means nothing. One of c->lost_names is not shown. */
+static _Noreturn void fail_unknown(Compiler *c, const char *code, Pos p, const char *text,
+                            const char *name);
+/* Around the work on a declaration, which an error may not leave half done and forgotten. */
+static int begin_declaration(Compiler *c);
+static void end_declaration(Compiler *c, int trying);
+
 /* Why the candidates of an overloaded call were turned down. */
 typedef struct Refusals {
     Diag first;
@@ -1848,9 +1876,11 @@ static Expr *typed_code(Compiler *c, TExpr *e);
 
 /* ---- ops.c: conversions, common types and operators ---- */
 
-/* unify_or_fail() and coerce() let everything pass in untyped code, the _raise forms do not. */
+/* unify_or_fail() and coerce() let everything pass in untyped code, the _raise forms do not.
+ * Outside of arguments the first two note a mismatch and return. */
 static void unify_or_fail(Compiler *c, Type *a, Type *b, Pos p);
 static void unify_or_raise(Compiler *c, Type *a, Type *b, Pos p);
+static void unify_pattern(Compiler *c, Type *a, Type *b, Pos p);
 static _Noreturn void unify_fail(Compiler *c, Type *a, Type *b, Pos p);
 static char *unify_message(Compiler *c, const char **code);  /* reads Compiler.ue */
 static const char *arg_note(Compiler *c);                    /* "" outside of calls */
@@ -2841,35 +2871,6 @@ static bool re_exec(VM *vm, Value *a, int n, Value *ret);
 
 #endif
 
-/* ======== unicode.h ======== */
-/* Character properties used by strings and regular expressions. The tables are in unicode.c, which
- * tools/GenUnicode.hx makes from Unicode 14. */
-#ifndef HXL_UNICODE_H
-#define HXL_UNICODE_H
-
-/* ORDER CAT: general categories. The generated tables hold these numbers, and code asks for whole
- * groups with <= and >=, so the order is fixed. */
-enum {
-    CAT_LU, CAT_LL, CAT_LT, CAT_LM, CAT_LO,                     /* letters */
-    CAT_MN, CAT_MC, CAT_ME,                                     /* marks */
-    CAT_ND, CAT_NL, CAT_NO,                                     /* numbers */
-    CAT_PC, CAT_PD, CAT_PS, CAT_PE, CAT_PI, CAT_PF, CAT_PO,     /* punctuation */
-    CAT_SM, CAT_SC, CAT_SK, CAT_SO,                             /* symbols */
-    CAT_ZS, CAT_ZL, CAT_ZP,                                     /* separators */
-    CAT_CC, CAT_CF, CAT_CS, CAT_CO, CAT_CN                      /* control, format and the rest */
-};
-
-static int uni_cat(uint32_t c);
-static uint32_t uni_upper(uint32_t c);
-static uint32_t uni_lower(uint32_t c);
-/* The next character that only differs in case; following it returns to the start. */
-static uint32_t uni_next_case(uint32_t c);
-/* The number of a script for uni_in_script, negative when there is none of this name. */
-static int uni_script(const char *name, size_t len);
-static bool uni_in_script(uint32_t c, int script);
-
-#endif
-
 /* ======== macro.h ======== */
 /* Compile time execution: a second compiler with its own virtual machine.
  *
@@ -3017,6 +3018,35 @@ static Value fget(Mac *m, Value o, const char *name);      /* null when there is
 /* code.c */
 static Proto *code_add(Compiler *mc, VM *vm, Field *f);
 static Class *code_class(Compiler *mc, VM *vm, Decl *d);
+#endif
+
+/* ======== unicode.h ======== */
+/* Character properties used by strings and regular expressions. The tables are in unicode.c, which
+ * tools/GenUnicode.hx makes from Unicode 14. */
+#ifndef HXL_UNICODE_H
+#define HXL_UNICODE_H
+
+/* ORDER CAT: general categories. The generated tables hold these numbers, and code asks for whole
+ * groups with <= and >=, so the order is fixed. */
+enum {
+    CAT_LU, CAT_LL, CAT_LT, CAT_LM, CAT_LO,                     /* letters */
+    CAT_MN, CAT_MC, CAT_ME,                                     /* marks */
+    CAT_ND, CAT_NL, CAT_NO,                                     /* numbers */
+    CAT_PC, CAT_PD, CAT_PS, CAT_PE, CAT_PI, CAT_PF, CAT_PO,     /* punctuation */
+    CAT_SM, CAT_SC, CAT_SK, CAT_SO,                             /* symbols */
+    CAT_ZS, CAT_ZL, CAT_ZP,                                     /* separators */
+    CAT_CC, CAT_CF, CAT_CS, CAT_CO, CAT_CN                      /* control, format and the rest */
+};
+
+static int uni_cat(uint32_t c);
+static uint32_t uni_upper(uint32_t c);
+static uint32_t uni_lower(uint32_t c);
+/* The next character that only differs in case; following it returns to the start. */
+static uint32_t uni_next_case(uint32_t c);
+/* The number of a script for uni_in_script, negative when there is none of this name. */
+static int uni_script(const char *name, size_t len);
+static bool uni_in_script(uint32_t c, int script);
+
 #endif
 
 /* ======== code.h ======== */
@@ -4091,6 +4121,7 @@ static _Noreturn void hx_rethrow(Core *c) {
         fputs("hxl: diagnostic outside a protected region\n", stderr);
         exit(70);
     }
+    c->diag.set = true;
     mem_longjmp(f->jb);
 }
 
@@ -4135,9 +4166,7 @@ static bool names_argument(const Core *c, const char *code, const char *msg) {
            strcmp(msg, "Cannot use Void as value");
 }
 
-static _Noreturn void hx_fail(Core *c, const char *code, Pos p, const char *fmt, ...) {
-    va_list ap;
-    va_start(ap, fmt);
+static void describe(Core *c, const char *code, Pos p, const char *fmt, va_list ap) {
     va_list copy;
     va_copy(copy, ap);
     int n = vsnprintf(NULL, 0, fmt, copy);
@@ -4145,7 +4174,6 @@ static _Noreturn void hx_fail(Core *c, const char *code, Pos p, const char *fmt,
     c->diag.msg = arena_alloc(&c->arena, (size_t)(n < 0 ? 0 : n) + 1);
     if (n > 0)
         vsnprintf(c->diag.msg, (size_t)n + 1, fmt, ap);
-    va_end(ap);
 
     if (c->arg && names_argument(c, code, c->diag.msg))
         c->diag.msg = (char *)hx_sprintf(c, "%s\nFor %sfunction argument '%s'", c->diag.msg,
@@ -4154,7 +4182,23 @@ static _Noreturn void hx_fail(Core *c, const char *code, Pos p, const char *fmt,
 
     snprintf(c->diag.code, sizeof c->diag.code, "%s", code);
     c->diag.pos = p;
+    c->diag.next = NULL;
+    c->diag.follows = false;
     c->diag.set = true;
+}
+
+static void hx_describe(Core *c, const char *code, Pos p, const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    describe(c, code, p, fmt, ap);
+    va_end(ap);
+}
+
+static _Noreturn void hx_fail(Core *c, const char *code, Pos p, const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    describe(c, code, p, fmt, ap);
+    va_end(ap);
     hx_rethrow(c);
 }
 
@@ -10966,7 +11010,7 @@ static void check_other_target(Compiler *c, Pos p, const char *path) {
  * from a name that nobody knows. */
 static _Noreturn void fail_type_not_found(Compiler *c, Pos p, const char *path) {
     check_other_target(c, p, path);
-    FAIL(c, "TYPE_NOT_FOUND", p, "Type not found : %s", path);
+    fail_unknown(c, "TYPE_NOT_FOUND", p, "Type not found :", path);
 }
 
 static bool is_capitalized(Atom *a) {
@@ -11387,6 +11431,30 @@ static void catch_up_fields(Compiler *c, Module *m) {
     build_late_modules(c);
 }
 
+typedef struct ImportWork {
+    Module *m;
+    TypeDecl *td;
+    int i;
+} ImportWork;
+
+/* Names from an import with an error are missing everywhere, which is no news. */
+static void lose_import(Compiler *c, const TypeDecl *td) {
+    if (td->alias)
+        VPUSH(CA(c), &c->lost_names, td->alias);
+    else
+        VPUSH(CA(c), &c->lost_names, td->import.v[td->import.n - 1].name);
+}
+
+static void try_import(Compiler *c, void *ud) {
+    const ImportWork *w = ud;
+    resolve_import(c, w->m, w->td);
+}
+
+static void try_static_import(Compiler *c, void *ud) {
+    const ImportWork *w = ud;
+    check_static_import(c, &w->m->imports.v[w->i]);
+}
+
 /* Resolves the imports of a module once. Modules that import each other meet in state 1 and go on
  * with the imports resolved so far. Those of import.hx come first, so the module's own ones win. */
 static void module_ready(Compiler *c, Module *m) {
@@ -11397,13 +11465,14 @@ static void module_ready(Compiler *c, Module *m) {
     add_parent_imports(c, m);
     for (int i = 0; i < m->ast->decls.n; i++) {
         TypeDecl *td = m->ast->decls.v[i];
-        if (td->k == TD_IMPORT || td->k == TD_USING)
-            resolve_import(c, m, td);
+        if ((td->k == TD_IMPORT || td->k == TD_USING) &&
+            !recover(c, try_import, &(ImportWork){.m = m, .td = td}))
+            lose_import(c, td);
     }
     m->state = 2;
     m->turn = ++c->turns;
     for (int i = 0; i < m->imports.n; i++)
-        check_static_import(c, &m->imports.v[i]);
+        recover(c, try_static_import, &(ImportWork){.m = m, .i = i});
     c->importing--;
     catch_up_fields(c, m);
 }
@@ -11545,6 +11614,7 @@ static void check_type_paths(Compiler *c, const Module *m, Pos from) {
  * a file for the main module. NULL only while macros exist, for another spelling of a module
  * that is known. */
 static Module *add_module(Compiler *c, Atom *path, SrcFile *f, bool is_std, Pos from) {
+    const int trying = begin_declaration(c);
     Module *m = ANEW(CA(c), Module);
     m->path = path;
     split_path(c, path, &m->pack, &m->name);
@@ -11554,14 +11624,17 @@ static Module *add_module(Compiler *c, Atom *path, SrcFile *f, bool is_std, Pos 
     m->parsed = true;
     m->ast = parse_module(c->k, f, c->defs);
     Atom *declared = join_package(c, m->ast->pack.v, m->ast->pack.n);
-    if (c->mac && from.f && !is_std && has_case_conflict(c, m, declared))
+    if (c->mac && from.f && !is_std && has_case_conflict(c, m, declared)) {
+        end_declaration(c, trying);
         return NULL;
+    }
     register_module(c, m);
     check_package(c, m, f, declared, from);
     declare_types(c, m);
     if (!is_std)
         check_type_paths(c, m, from);
     module_ready(c, m);
+    end_declaration(c, trying);
     return m;
 }
 
@@ -13794,12 +13867,14 @@ static void ensure(Compiler *c, Decl *d, int phase) {
         return;
     }
     hx_enter(c->k, d->npos);
+    const int trying = begin_declaration(c);
     if (d->phase < PH_PARAMS) {
         d->phase = PH_PARAMS;
         build_params(c, d);
     }
     if (phase >= PH_HEADER && d->phase < PH_HEADER) {
         if (d->busy) {
+            end_declaration(c, trying);
             hx_leave(c->k);
             if (d->k == D_TYPEDEF)
                 FAIL(c, "RECURSIVE_TYPE", d->pos, "Recursive typedef is not allowed");
@@ -13828,6 +13903,7 @@ static void ensure(Compiler *c, Decl *d, int phase) {
         d->phase = PH_CHECKED;
         check_decl(c, d);
     }
+    end_declaration(c, trying);
     hx_leave(c->k);
 }
 
@@ -14119,11 +14195,13 @@ static void build_signature(Compiler *c, Field *f) {
 /* Builds the type of a field whatever expression is being typed at the moment. */
 static void resolve_signature(Compiler *c, Field *f) {
     Scope *scope = c->sc;
+    const int trying = begin_declaration(c);
     c->importing++;
     build_signature(c, f);
     c->importing--;
     c->sc = scope;
     build_late_modules(c);
+    end_declaration(c, trying);
 }
 
 /* Whether a field has a body or a value that has not been typed. */
@@ -14228,6 +14306,7 @@ static void type_bodies(Compiler *c, Decl *d) {
 static void type_class(Compiler *c, Decl *d) {
     if (d->phase >= PH_TYPED || d->busy || d->flags & DF_STD)
         return;
+    const int trying = begin_declaration(c);
     ensure(c, d, PH_CHECKED);
     d->phase = PH_TYPED;
     type_bodies(c, d);
@@ -14236,6 +14315,7 @@ static void type_class(Compiler *c, Decl *d) {
     run_late_checks(c);
     if (c->is_macro)
         check_flows(c);
+    end_declaration(c, trying);
 }
 
 /* Whether an argument meets one constraint of its parameter. c->ue has the reason when
@@ -15720,8 +15800,14 @@ static const char *enum_params_text(Compiler *c, Type *t) {
     return hx_sprintf(c->k, "%s>", s);
 }
 
-/* Like try_field(), but a name that nothing knows is an error. Untyped code reads it at run
- * time. */
+static Acc dynamic_field(TExpr *host, Atom *name, Type *t, Pos p, Pos np) {
+    Acc a = make_access(A_DYNFIELD, host, NULL, t, p, np);
+    a.name = name;
+    return a;
+}
+
+/* Like try_field(), but a name that nothing knows is an error, after which its type counts as
+ * not known yet. Untyped code reads it at run time. */
 static Acc field_access(Compiler *c, TExpr *host, Atom *name, Pos p, Pos np, int mode) {
     if (!strcmp(name->s, "new")) {
         bool of_enum = host->t->k == TY_ANON && host->t->an->status == AS_ENUM;
@@ -15731,11 +15817,8 @@ static Acc field_access(Compiler *c, TExpr *host, Atom *name, Pos p, Pos np, int
     Acc a;
     if (try_field(c, host, name, p, np, mode, &a))
         return a;
-    if (c->untyped) {
-        a = make_access(A_DYNFIELD, host, NULL, ty_mono(c), p, np);
-        a.name = name;
-        return a;
-    }
+    if (c->untyped)
+        return dynamic_field(host, name, ty_mono(c), p, np);
 
     Type *t = ty_follow(c, host->t);
     if (t->k == TY_ANON && t->an->status == AS_CLASS && decl_member(c, t->an->of, name))
@@ -15744,8 +15827,9 @@ static Acc field_access(Compiler *c, TExpr *host, Atom *name, Pos p, Pos np, int
         ty_under(c, t); /* an abstract defined through itself is the mistake to report */
     if (t->k == TY_INST && is_void(c, t))
         FAIL(c, "FIELD_NOT_FOUND", np, "Void has no field %s", name->s);
-    FAIL(c, "FIELD_NOT_FOUND", np, "%s%s has no field %s%s", ty_str(c, host->t),
-         enum_params_text(c, t), name->s, suggest_field(c, host->t, name->s)->s);
+    FAIL_LATER(c, "FIELD_NOT_FOUND", np, "%s%s has no field %s%s", ty_str(c, host->t),
+               enum_params_text(c, t), name->s, suggest_field(c, host->t, name->s)->s);
+    return dynamic_field(host, name, ty_mono(c), p, np);
 }
 
 /* ---- identifiers ---- */
@@ -16102,8 +16186,8 @@ static _Noreturn void fail_unknown_ident(Compiler *c, Atom *name, Pos p, WithTyp
             FAIL(c, "TYPE_NOT_FOUND", p, "Module %s does not define type %s", m->path->s, name->s);
     }
     if (more && name->s[0] >= 'A' && name->s[0] <= 'Z')
-        FAIL(c, "TYPE_NOT_FOUND", p, "Type not found : %s", name->s);
-    FAIL(c, "NAME_UNKNOWN", p, "Unknown identifier : %s", name->s);
+        fail_unknown(c, "TYPE_NOT_FOUND", p, "Type not found :", name->s);
+    fail_unknown(c, "NAME_UNKNOWN", p, "Unknown identifier :", name->s);
 }
 
 /* ---- dotted paths ---- */
@@ -16547,7 +16631,7 @@ static TExpr *call_accessor(Compiler *c, Acc *a, bool set, TExpr *value, Pos p) 
             callee->flag2 = CALL_SUPER;
     } else {
         if (a->impl || !a->e)
-            FAIL(c, "INVALID_ACCESS", p, "Could not resolve accessor %s", name->s);
+            fail_unknown(c, "INVALID_ACCESS", p, "Could not resolve accessor", name->s);
         callee = tx(c, X_FIELD, c->t_dyn, p);
         callee->s = name;
         callee->a = a->e;
@@ -16850,6 +16934,7 @@ typedef struct TyperState {
     int cast_fields, open_monos, literals, open_vars;
     bool untyped, priv_access, eq_under;
     bool arg_opt, arg_shown;
+    int trying;
 } TyperState;
 
 static TyperState save_typer_state(Compiler *c) {
@@ -16895,10 +16980,11 @@ static TyperState save_typer_state(Compiler *c) {
         .eq_under = c->eq_under,
         .arg_opt = c->arg_opt,
         .arg_shown = c->arg_shown,
+        .trying = c->trying,
     };
 }
 
-/* Also takes back the type bindings made since, and marks the diagnostic as seen. */
+/* Marks the diagnostic as seen. What was learned about types meanwhile stays. */
 static void restore_typer_state(Compiler *c, const TyperState *s) {
     c->sc = s->sc;
     c->fn = s->fn;
@@ -16907,7 +16993,6 @@ static void restore_typer_state(Compiler *c, const TyperState *s) {
     c->this_var = s->this_var;
     c->arg_name = s->arg_name;
     c->k->depth = s->core_depth;
-    trail_undo(c, s->trail);
     c->ustack.n = s->ustack;
     c->estack.n = s->estack;
     c->vstack.n = s->vstack;
@@ -16943,13 +17028,109 @@ static void restore_typer_state(Compiler *c, const TyperState *s) {
     c->eq_under = s->eq_under;
     c->arg_opt = s->arg_opt;
     c->arg_shown = s->arg_shown;
+    c->trying = s->trying;
     c->k->diag.set = false;
 }
 
+/* Puts the tentative errors from `mark` on in front of the one being raised, if there is one. */
+static void gather_tentative(Compiler *c, int mark, bool raised) {
+    Core *k = c->k;
+    for (int i = k->tentative.n - 1; i >= mark; i--) {
+        Diag *rest = NULL;
+        if (raised) {
+            rest = ANEW(CA(c), Diag);
+            *rest = k->diag;
+        }
+        k->diag = k->tentative.v[i];
+        k->diag.next = rest;
+        raised = true;
+    }
+    k->tentative.n = mark;
+}
+
 /* Run fn under protection. On failure the typer state is rolled back and the diagnostic stays
- * readable in c->k->diag. s is not changed after setjmp, so it needs no volatile. */
+ * readable in c->k->diag. An error that recover() went on after makes the attempt fail as well.
+ * s and mark are not changed after setjmp, so they need no volatile. */
 static bool attempt(Compiler *c, void (*fn)(Compiler *, void *), void *ud) {
-    TyperState s = save_typer_state(c);
+    const TyperState s = save_typer_state(c);
+    const int mark = c->k->tentative.n;
+    ErrFrame fr;
+    TRY_BEGIN(c, fr);
+    if (mem_setjmp(fr.jb) == 0) {
+        c->trying++;
+        fn(c, ud);
+        c->trying--;
+        TRY_END(c, fr);
+        if (c->k->tentative.n == mark)
+            return true;
+        gather_tentative(c, mark, false);
+    } else {
+        TRY_END(c, fr);
+        gather_tentative(c, mark, true);
+        /* A probe may force a field body or a conversion declaration. Its errors cannot be rolled
+         * back with the candidate expression. */
+        if (c->depth_typing > s.depth_typing)
+            hx_rethrow(c->k);
+    }
+    restore_typer_state(c, &s);
+    trail_undo(c, s.trail);
+    return false;
+}
+
+/* ---- going on after an error ---- */
+
+/* Macros are told about the first error, and code of the macro side has to be sound to run. */
+static bool can_go_on(const Compiler *c) {
+    return !c->is_macro && !c->k->caught && !(c->mac && c->mac->cur);
+}
+
+static bool has_error(const Diags *list, const Diag *d) {
+    for (int i = 0; i < list->n; i++) {
+        const Diag *q = &list->v[i];
+        if (q->pos.f == d->pos.f && q->pos.lo == d->pos.lo && q->pos.hi == d->pos.hi &&
+            !strcmp(q->msg, d->msg))
+            return true;
+    }
+    return false;
+}
+
+/* Adds an error and those found with it, each once per place and text. */
+static void add_errors(Core *k, Diags *list, const Diag *d) {
+    for (; d; d = d->next) {
+        bool quiet = d->follows && list == &k->errors && list->n;
+        if (!quiet && !has_error(list, d))
+            VPUSH(&k->arena, list, *d);
+    }
+}
+
+static _Noreturn void fail_unknown(Compiler *c, const char *code, Pos p, const char *text,
+                            const char *name) {
+    NAME_ARGUMENT(c);
+    hx_describe(c->k, code, p, "%s %s", text, name);
+    for (int i = 0; i < c->lost_names.n; i++)
+        c->k->diag.follows |= !strcmp(c->lost_names.v[i]->s, name);
+    hx_rethrow(c->k);
+}
+
+/* Notes the error in c->k->diag, which counts as seen. */
+static void note_error(Compiler *c) {
+    c->k->diag.set = false;
+    c->ue.n = 0;
+    add_errors(c->k, c->trying ? &c->k->tentative : &c->k->errors, &c->k->diag);
+}
+
+/* Runs fn, which works on one part of the program that others do not build on. An error in it is
+ * noted, the result is false and the caller goes on with the next part, so that one compilation
+ * finds the mistakes of all of them. The error goes on to the top when it has left a declaration
+ * half done: what follows would only complain about that.
+ * s and unfinished are not changed after setjmp, so they need no volatile. */
+static bool recover(Compiler *c, void (*fn)(Compiler *, void *), void *ud) {
+    if (!can_go_on(c)) {
+        fn(c, ud);
+        return true;
+    }
+    const TyperState s = save_typer_state(c);
+    const int unfinished = c->k->unfinished;
     ErrFrame fr;
     TRY_BEGIN(c, fr);
     if (mem_setjmp(fr.jb) == 0) {
@@ -16958,12 +17139,34 @@ static bool attempt(Compiler *c, void (*fn)(Compiler *, void *), void *ud) {
         return true;
     }
     TRY_END(c, fr);
-    /* A probe may force a field body or a conversion declaration. Its errors cannot be rolled back
-     * with the candidate expression. */
-    if (c->depth_typing > s.depth_typing)
+    if (c->k->unfinished > unfinished || !strcmp(c->k->diag.code, "LIMIT"))
         hx_rethrow(c->k);
+    const bool saw_return = c->fn && c->fn == s.fn && c->fn->saw_return;
     restore_typer_state(c, &s);
+    if (saw_return)
+        c->fn->saw_return = true;
+    note_error(c);
     return false;
+}
+
+static void go_on_or_leave(Compiler *c) {
+    if (!can_go_on(c))
+        hx_rethrow(c->k);
+    note_error(c);
+}
+
+/* A declaration is worked on whatever expression has asked for it, so errors in it are no longer
+ * part of an attempt. Returns what end_declaration() takes. */
+static int begin_declaration(Compiler *c) {
+    int trying = c->trying;
+    c->trying = 0;
+    c->k->unfinished++;
+    return trying;
+}
+
+static void end_declaration(Compiler *c, int trying) {
+    c->k->unfinished--;
+    c->trying = trying;
 }
 
 typedef struct ArgTry {
@@ -18654,7 +18857,8 @@ static const char *arg_note(Compiler *c) {
                       c->arg_name->s);
 }
 
-static _Noreturn void unify_fail(Compiler *c, Type *a, Type *b, Pos p) {
+/* Puts the reason why a does not unify with b into c->k->diag. */
+static void describe_mismatch(Compiler *c, Type *a, Type *b, Pos p) {
     if (!c->ue.n) {
         UErr e = {.k = UE_CANNOT, .a = a, .b = b};
         VPUSH(CA(c), &c->ue, e);
@@ -18662,7 +18866,21 @@ static _Noreturn void unify_fail(Compiler *c, Type *a, Type *b, Pos p) {
     const char *code;
     char *m = unify_message(c, &code);
     bool nested = !strncmp(m, "error: ", 7); /* this form stands alone */
-    FAIL(c, code, p, "%s%s", m, nested ? "" : arg_note(c));
+    NAME_ARGUMENT(c);
+    hx_describe(c->k, code, p, "%s%s", m, nested ? "" : arg_note(c));
+}
+
+static _Noreturn void unify_fail(Compiler *c, Type *a, Type *b, Pos p) {
+    describe_mismatch(c, a, b, p);
+    hx_rethrow(c->k);
+}
+
+/* The mismatch of an argument ends the call, any other leaves the types as they are written. */
+static void report_mismatch(Compiler *c, Type *a, Type *b, Pos p) {
+    describe_mismatch(c, a, b, p);
+    if (c->arg_name)
+        hx_rethrow(c->k);
+    go_on_or_leave(c);
 }
 
 static void unify_or_raise(Compiler *c, Type *a, Type *b, Pos p) {
@@ -18672,6 +18890,12 @@ static void unify_or_raise(Compiler *c, Type *a, Type *b, Pos p) {
 
 /* Untyped code may put anything anywhere, except into the arguments of a call. */
 static void unify_or_fail(Compiler *c, Type *a, Type *b, Pos p) {
+    if (!ty_unify(c, a, b) && !c->untyped)
+        report_mismatch(c, a, b, p);
+}
+
+/* What does not fit into a pattern makes the case useless, so nothing goes on with it. */
+static void unify_pattern(Compiler *c, Type *a, Type *b, Pos p) {
     if (!ty_unify(c, a, b) && !c->untyped)
         unify_fail(c, a, b, p);
 }
@@ -19089,9 +19313,11 @@ static TExpr *coerce_or_fail(Compiler *c, TExpr *e, Type *t, Pos p, bool strict)
         return apply_cast(c, e, t, &h, p);
     if (ty_unify(c, e->t, t))
         return e; /* an unknown type may have been settled on the way */
-    if (!strict && c->untyped)
-        return e;
-    unify_fail(c, e->t, t, p);
+    if (strict)
+        unify_fail(c, e->t, t, p);
+    if (!c->untyped)
+        report_mismatch(c, e->t, t, p);
+    return e;
 }
 
 static TExpr *coerce(Compiler *c, TExpr *e, Type *t, Pos p) {
@@ -20939,6 +21165,37 @@ static bool is_split_vars(TExpr *e) {
     return e->k == X_BLOCK && e->flag == 1 && !e->v;
 }
 
+typedef struct Statement {
+    Expr *e;
+    WithType want;
+    TExpr *out;
+} Statement;
+
+static void type_statement(Compiler *c, void *ud) {
+    Statement *s = ud;
+    s->out = s->e->k == E_VARS ? type_expr(c, s->e, s->want) : type_apart(c, s->e, s->want);
+}
+
+/* What stands for a statement with an error, or NULL. A function keeps its name and the block its
+ * value, so that nobody complains that they are missing. */
+static TExpr *broken_statement(Compiler *c, const Statement *s) {
+    if (s->e->k == E_FUNCTION && s->e->flag == FK_NAMED)
+        add_local(c, s->e->name, c->t_dyn, s->e->npos)->declared = true;
+    if (s->want.k == W_NOVALUE)
+        return NULL;
+    TExpr *value = tx_null(c, s->e->pos);
+    value->t = c->t_dyn;
+    return value;
+}
+
+/* Types e as if it were the only statement of a block. */
+static TExpr *type_alone(Compiler *c, Expr *e, WithType w) {
+    Statement s = {.e = e, .want = w};
+    if (recover(c, type_statement, &s) || (s.out = broken_statement(c, &s)))
+        return s.out;
+    return tx_block(c, NULL, 0, c->t_void, e->pos);
+}
+
 /* The last statement gives the block its type and gets its expectation. The caller restores the
  * locals. */
 static TExpr *type_block(Compiler *c, Expr *e, WithType w) {
@@ -20946,10 +21203,10 @@ static TExpr *type_block(Compiler *c, Expr *e, WithType w) {
     VEC(TExpr *) out = {0};
     Type *t = c->t_void;
     for (int i = 0; i < n; i++) {
-        Expr *statement = e->args.v[i];
-        WithType want = i == n - 1 ? w : WNONE;
-        TExpr *x =
-            statement->k == E_VARS ? type_expr(c, statement, want) : type_apart(c, statement, want);
+        Statement s = {.e = e->args.v[i], .want = i == n - 1 ? w : WNONE};
+        if (!recover(c, type_statement, &s) && !(s.out = broken_statement(c, &s)))
+            continue;
+        TExpr *x = s.out;
         t = x->t;
         if (is_split_vars(x)) {
             for (int k = 0; k < x->nargs; k++)
@@ -21306,41 +21563,61 @@ static TExpr *type_var_init(Compiler *c, VarDecl *v, Type *t, Pos p) {
     return init;
 }
 
-/* "var a = 1, b;" is one declaration, or a block of them that type_block() spreads out. */
-static TExpr *type_vars(Compiler *c, Expr *e) {
-    TExpr **out = arena_alloc(CA(c), sizeof *out * (size_t)e->vars.n);
-    int n = 0;
-    for (int i = 0; i < e->vars.n; i++) {
-        VarDecl *v = &e->vars.v[i];
-        check_var_name(c, v->name, v->pos, "Variable");
-        Type *t = v->type ? load_ctype(c, c->sc, v->type) : ty_mono(c);
-        if (!v->type)
-            VPUSH(CA(c), &c->open_monos, ((OpenMono){t, e->pos}));
-        if (v->type && !v->init && is_void(c, t))
-            FAIL(c, "INVALID_VALUE", v->pos, "Variables of type Void are not allowed");
-        TExpr *init = v->init ? type_var_init(c, v, t, e->pos) : NULL;
+typedef struct VarStatement {
+    Expr *e;
+    VarDecl *v;
+    TExpr *out;
+} VarStatement;
 
-        /* Haxe 4.3.7 specializes @:generic methods before promoting local statics. Their copies
-         * are ordinary locals, so the initializer must stay in the body where new T(...) can
-         * acquire its constructor. */
-        bool was_static = false;
-        if (v->is_static && !(c->sc->field && (c->sc->field->flags & FF_GENERIC))) {
-            if (!c->sc->cls || !TEMPLATE(c->sc->cls)) {
-                out[n++] = declare_static_local(c, v, t, init, e->pos);
-                continue;
-            }
-            /* A generic class still checks the initializer in the template. Its specialized
-             * bodies have no shared static field. */
-            was_static = init != NULL;
+static void type_var(Compiler *c, void *ud) {
+    VarStatement *s = ud;
+    Expr *e = s->e;
+    VarDecl *v = s->v;
+    check_var_name(c, v->name, v->pos, "Variable");
+    Type *t = v->type ? load_ctype(c, c->sc, v->type) : ty_mono(c);
+    if (!v->type)
+        VPUSH(CA(c), &c->open_monos, ((OpenMono){t, e->pos}));
+    if (v->type && !v->init && is_void(c, t))
+        FAIL(c, "INVALID_VALUE", v->pos, "Variables of type Void are not allowed");
+    TExpr *init = v->init ? type_var_init(c, v, t, e->pos) : NULL;
+
+    /* Haxe 4.3.7 specializes @:generic methods before promoting local statics. Their copies
+     * are ordinary locals, so the initializer must stay in the body where new T(...) can
+     * acquire its constructor. */
+    bool was_static = false;
+    if (v->is_static && !(c->sc->field && (c->sc->field->flags & FF_GENERIC))) {
+        if (!c->sc->cls || !TEMPLATE(c->sc->cls)) {
+            s->out = declare_static_local(c, v, t, init, e->pos);
+            return;
         }
-        Var *l = add_local(c, v->name, t, v->pos);
-        l->was_static = was_static;
-        l->meta = v->meta;
-        l->is_final = v->is_final;
-        l->declared = init != NULL;
-        out[n++] = tx_var(c, l, init, e->pos);
-        if (ty_follow(c, t)->k == TY_MONO)
-            VPUSH(CA(c), &c->open_vars, l);
+        /* A generic class still checks the initializer in the template. Its specialized
+         * bodies have no shared static field. */
+        was_static = init != NULL;
+    }
+    Var *l = add_local(c, v->name, t, v->pos);
+    l->was_static = was_static;
+    l->meta = v->meta;
+    l->is_final = v->is_final;
+    l->declared = init != NULL;
+    s->out = tx_var(c, l, init, e->pos);
+    if (ty_follow(c, t)->k == TY_MONO)
+        VPUSH(CA(c), &c->open_vars, l);
+}
+
+/* "var a = 1, b;" is one declaration, or a block of them that type_block() spreads out. A variable
+ * with an error is Dynamic, so that its uses are no errors as well. */
+static TExpr *type_vars(Compiler *c, Expr *e) {
+    int n = e->vars.n;
+    TExpr **out = arena_alloc(CA(c), sizeof *out * (size_t)n);
+    for (int i = 0; i < n; i++) {
+        VarStatement s = {.e = e, .v = &e->vars.v[i]};
+        if (recover(c, type_var, &s)) {
+            out[i] = s.out;
+            continue;
+        }
+        Var *l = add_local(c, s.v->name, c->t_dyn, s.v->pos);
+        l->declared = true;
+        out[i] = tx_var(c, l, NULL, e->pos);
     }
     if (n == 1)
         return out[0];
@@ -21399,11 +21676,14 @@ static TExpr *default_value(Compiler *c, FunArg *a, Type *t) {
         return a->opt ? tx_null(c, a->pos) : NULL;
     Local *save = c->locals;
     bool in = c->in_default;
+    const int nerrors = c->k->errors.n;
     c->in_default = true;
     TExpr *e = type_expr(c, a->value, WTYPE(t));
     e = coerce(c, e, t, a->value->pos);
     c->in_default = in;
     c->locals = save;
+    if (c->k->errors.n > nerrors) /* there is no value to look at */
+        return tx_null(c, a->pos);
 
     TExpr *constant;
     if (is_const_expr(e)) {
@@ -21452,6 +21732,11 @@ static bool has_super_call(TExpr *e) {
 static bool is_rest_type_typer(Compiler *c, Type *t) {
     t = ty_follow(c, t);
     return t->k == TY_INST && same_type_path(t->i.d, "haxe.Rest");
+}
+
+static void check_missing_return(Compiler *c, void *ud) {
+    TFunc *fn = ud;
+    missing_return(c, fn->body, fn->ret);
 }
 
 /* Types the parameters and the body of a function in a context of its own. self is the receiver
@@ -21507,7 +21792,7 @@ static TFunc *type_body(Compiler *c, FnSpec *s, Pos p, Var *self) {
     if (ret->k == TY_MONO && !fc.saw_return)
         unify_or_fail(c, ret, c->t_void, p);
     else if (!is_void(c, ret))
-        missing_return(c, tf->body, s->ret);
+        recover(c, check_missing_return, tf);
     c->fn = outer;
     c->locals = save;
     return tf;
@@ -23627,7 +23912,9 @@ static Type *load_catch_type(Compiler *c, Expr *e, const Catch *clause, Type *t,
 
 static TExpr *type_try(Compiler *c, Expr *e, WithType w) {
     int n = e->catches.n;
-    TExpr *tried = body_expr(c, e->a, w);
+    Local *outer = c->locals;
+    TExpr *tried = type_alone(c, e->a, w);
+    c->locals = outer;
     if (!n)
         return tried;
     if (!c->catch_support) {
@@ -23652,7 +23939,7 @@ static TExpr *type_try(Compiler *c, Expr *e, WithType w) {
         Var *v = add_local(c, clause->name, t, clause->npos);
         v->declared = true;
         r->catches[i].v = v;
-        r->catches[i].body = type_apart(c, clause->body, w);
+        r->catches[i].body = type_alone(c, clause->body, w);
         c->locals = save;
     }
 
@@ -23669,6 +23956,27 @@ static TExpr *type_try(Compiler *c, Expr *e, WithType w) {
     for (int i = 0; i < n; i++)
         r->catches[i].body = meet[last_catch_at + n - 1 - i];
     return r;
+}
+
+typedef struct ReturnValue {
+    Expr *e;
+    bool implicit;
+    Pos p;
+    TExpr *out;
+} ReturnValue;
+
+static void type_return_value(Compiler *c, void *ud) {
+    ReturnValue *r = ud;
+    Type *ret = c->fn->ret;
+    WithType want = is_void(c, ret) ? WVAL : WTYPE(ret);
+    want.implicit = r->implicit;
+    if (r->implicit && is_void(c, ret))
+        want = WNONE;
+    c->fn_value_ok = true;
+    TExpr *x = type_expr(c, r->e, want);
+    if (x->k == X_SUPER)
+        FAIL(c, "INVALID_VALUE", x->pos, "Cannot use super as value");
+    r->out = r->implicit && is_void(c, ret) ? x : coerce(c, x, ret, r->p);
 }
 
 /* implicit: the result of an arrow function, which may be Void without being a statement. */
@@ -23693,19 +24001,18 @@ static TExpr *type_return(Compiler *c, Expr *e, WithType w, bool implicit) {
         return r;
     }
 
-    WithType want = is_void(c, f->ret) ? WVAL : WTYPE(f->ret);
-    want.implicit = implicit;
-    if (implicit && is_void(c, f->ret))
-        want = WNONE;
+    ReturnValue value = {.e = e->a, .implicit = implicit, .p = p};
     bool old = c->fn_value_ok;
-    c->fn_value_ok = true;
-    TExpr *x = type_expr(c, e->a, want);
+    bool ok = recover(c, type_return_value, &value);
     c->fn_value_ok = old;
-    if (x->k == X_SUPER)
-        FAIL(c, "INVALID_VALUE", x->pos, "Cannot use super as value");
+    if (!ok) { /* the function still returns something, of a type that nobody knows */
+        f->saw_return = true;
+        r->a = tx_null(c, p);
+        return r;
+    }
+    TExpr *x = value.out;
     if (implicit && is_void(c, f->ret))
         return x;
-    x = coerce(c, x, f->ret, p);
     f->saw_return = true;
     if (is_void(c, x->t) && is_void(c, f->ret)) {
         /* "return f();" of a Void call: {f(); return;} */
@@ -24251,12 +24558,14 @@ typedef struct BodyState {
     Atom *arg_name;
     bool untyped, priv_access, fn_value_ok, eq_under, in_default;
     int depth, bypass;
+    int trying;
     /* lengths of lists: what lies above them belongs to this body */
     int cast_fields, open_monos, literals, trail, open_vars;
 } BodyState;
 
 static BodyState enter_field_body(Compiler *c, Field *f) {
     const BodyState outer = {
+        .trying = begin_declaration(c),
         .sc = c->sc,
         .fn = c->fn,
         .locals = c->locals,
@@ -24312,6 +24621,7 @@ static void leave_field_body(Compiler *c, const BodyState *outer) {
     c->k->depth = outer->depth;
     c->bypass = outer->bypass;
     c->cast_fields.n = outer->cast_fields;
+    end_declaration(c, outer->trying);
 }
 
 /* Whether a method of the program was written without a body where it needs one. */
@@ -24377,6 +24687,7 @@ static void type_field_init(Compiler *c, Field *f) {
         .ret = c->t_dyn,
     };
     c->fn = &fc;
+    const int nerrors = c->k->errors.n;
     check_may_have_init(c, f);
     Type *want = is_enum_value ? d->under : f->type;
     TExpr *e = type_expr(c, fd->init, WTYPE(want));
@@ -24392,7 +24703,7 @@ static void type_field_init(Compiler *c, Field *f) {
             if (value && value->k != X_NULL)
                 e = cast_expr(c, e, want, e->pos); /* null keeps the type it was given */
         }
-        if (f->read == ACC_INLINE && !fold_value(c, e))
+        if (f->read == ACC_INLINE && c->k->errors.n == nerrors && !fold_value(c, e))
             FAIL(c, "INLINE", fd->pos, "Inline variable initialization must be a constant value");
         if (fd->type)
             unify_or_fail(c, f->type, ty_inst_monos(c, d), fd->pos);
@@ -24406,6 +24717,10 @@ static void type_field_init(Compiler *c, Field *f) {
     if (!is_enum_value && fd->init->k != E_PAREN)
         e = float_constant(c, e, f->type);
     f->expr = e;
+    if (c->k->errors.n > nerrors) { /* there is no value to look at */
+        c->fn = NULL;
+        return;
+    }
     VPUSH(CA(c), &c->flows, ((FlowCheck){e, NULL, f->scope})); /* it may hold functions */
     if (f->read == ACC_INLINE) {
         f->constant = fold_value(c, e);
@@ -24446,6 +24761,10 @@ static void wrap_abstract_ctor(Compiler *c, TFunc *tf, Var *self, Decl *d, Pos p
     tf->ret = d->self;
 }
 
+static void check_override_of(Compiler *c, void *ud) {
+    check_overriding(c, ud);
+}
+
 static void type_method_body(Compiler *c, Field *f, const BodyState *outer) {
     const FieldDecl *fd = f->ast;
     Decl *d = f->owner;
@@ -24474,7 +24793,7 @@ static void type_method_body(Compiler *c, Field *f, const BodyState *outer) {
     } else if (is_ctor) {
         Type *owner;
         if (d->super && find_ctor(c, d->super, &owner) && !has_super_call(tf->body))
-            FAIL(c, "CONSTRUCTOR", fd->fn->body->pos, "Missing super constructor call");
+            FAIL_LATER(c, "CONSTRUCTOR", fd->fn->body->pos, "Missing super constructor call");
     }
     f->expr = tx(c, X_FUNC, f->type, f->pos);
     f->expr->fn = tf;
@@ -24492,7 +24811,7 @@ static void type_method_body(Compiler *c, Field *f, const BodyState *outer) {
     }
     close_literals(c, outer->literals);
     close_open_monos(c, outer->open_monos);
-    check_overriding(c, f);
+    recover(c, check_override_of, f);
 }
 
 /* Types the initializer or function of a field into f->expr, once. While that runs f->body is 1:
@@ -25286,7 +25605,7 @@ static Var *bind_name(PCtx *x, Atom *name, Type *t, Pos p, bool is_final) {
             FAIL(c, "PATTERN", p, "Variable %s must appear exactly once in each sub-pattern",
                  name->s);
         v = first->v;
-        unify_or_fail(c, t, v->type, first->pos);
+        unify_pattern(c, t, v->type, first->pos);
     } else {
         v = add_local(c, name, t, p);
         v->declared = true;
@@ -25421,7 +25740,7 @@ static Pat *type_constant_pattern(PCtx *x, Expr *e, Type *t, bool *mutable, bool
         if (!found)
             FAIL(c, "PATTERN", e->pos, "Cannot use this type as a value");
     }
-    unify_or_fail(c, found, t, e->pos);
+    unify_pattern(c, found, t, e->pos);
     p->pos = e->pos;
     return p;
 }
@@ -25671,7 +25990,7 @@ static Pat *type_call_pattern(PCtx *x, Expr *e, Type *t) {
         ft = ty_follow(c, inst_params(c, &ctor->owner->params, own, NULL));
         VPUSH(CA(c), &x->ctors, ((OpenedParams){&ctor->params, monos}));
     }
-    unify_or_fail(c, ft->fn.ret, t, e->pos);
+    unify_pattern(c, ft->fn.ret, t, e->pos);
 
     Pat *p = new_pattern(c, P_CON, e->a->pos);
     p->ck = C_ENUM;
@@ -25742,7 +26061,7 @@ static Pat *type_literal_pattern(PCtx *x, Expr *e, Type *t) {
              "String interpolation is not allowed in case patterns");
     TExpr *value = type_expr(c, e, WVAL);
     if (!is_any_type(c, t))
-        unify_or_fail(c, value->t, t, p);
+        unify_pattern(c, value->t, t, p);
     return new_const_pattern(c, value, p);
 }
 
@@ -25753,7 +26072,7 @@ static Pat *type_negative_pattern(PCtx *x, Expr *e, Type *t) {
     TExpr *value = fold_const(c, type_expr(c, e, WVAL));
     if (!value)
         reject_pattern(c, e);
-    unify_or_fail(c, value->t, t, e->pos);
+    unify_pattern(c, value->t, t, e->pos);
     return new_const_pattern(c, value, e->pos);
 }
 
@@ -28432,11 +28751,42 @@ static Expr *join_alternatives(Compiler *c, const ExprVec *pats) {
     return all;
 }
 
+/* One case for a subject of type t. */
+typedef struct CaseWork {
+    PCtx *x;
+    Type *t;
+    Expr *pattern, *guard, *body;
+    WithType w;
+    TypedCase *out;
+} CaseWork;
+
+static void type_case_parts(Compiler *c, void *ud) {
+    const CaseWork *k = ud;
+    TypedCase *out = k->out;
+    out->pat = type_pattern(k->x, k->pattern, k->t);
+    if (has_null_pattern(out->pat))
+        c->null_pattern_count++;
+    close_params(c, k->x->scopes, k->x->nscopes);
+    close_params(c, k->x->ctors.v, k->x->ctors.n);
+    if (k->guard)
+        out->guard = coerce(c, type_expr(c, k->guard, WVAL), c->t_bool, k->guard->pos);
+
+    if (!k->body) {
+        if (k->w.k == W_TYPE)
+            unify_or_fail(c, c->t_void, k->w.t, k->pattern->pos);
+        out->body = tx_block(c, NULL, 0, c->t_void, out->pos);
+    } else if (k->w.k == W_TYPE) {
+        Type *want = open_type(k->x, k->w.t);
+        out->body = coerce(c, type_apart(c, k->body, WTYPE(want)), want, k->body->pos);
+    } else {
+        out->body = type_apart(c, k->body, k->w);
+    }
+}
+
 /* Types pattern, guard and body of one case for a subject of type t. The guard and the body see the
- * variables of the pattern. */
-static void type_case(Compiler *c, Type *t, ExprVec *pats, Expr *guard, Expr *body, WithType w,
+ * variables of the pattern. False after an error, when the other cases can still be looked at. */
+static bool type_case(Compiler *c, Type *t, ExprVec *pats, Expr *guard, Expr *body, WithType w,
                       bool postfix, Pos p, TypedCase *out) {
-    Expr *pattern = join_alternatives(c, pats);
     PatternLocals bound = {0};
     OpenedParams scopes[MAX_OPENED_SCOPES];
     PCtx x = {.c = c,
@@ -28462,23 +28812,12 @@ static void type_case(Compiler *c, Type *t, ExprVec *pats, Expr *guard, Expr *bo
     }
 
     out->pos = p;
-    out->pat = type_pattern(&x, pattern, t);
-    if (has_null_pattern(out->pat))
-        c->null_pattern_count++;
-    close_params(c, scopes, x.nscopes);
-    close_params(c, x.ctors.v, x.ctors.n);
-    if (guard)
-        out->guard = coerce(c, type_expr(c, guard, WVAL), c->t_bool, guard->pos);
-
-    if (!body) {
-        if (w.k == W_TYPE)
-            unify_or_fail(c, c->t_void, w.t, pattern->pos);
-        out->body = tx_block(c, NULL, 0, c->t_void, p);
-    } else if (w.k == W_TYPE) {
-        Type *want = open_type(&x, w.t);
-        out->body = coerce(c, type_apart(c, body, WTYPE(want)), want, body->pos);
-    } else
-        out->body = type_apart(c, body, w);
+    CaseWork work = {&x, t, join_alternatives(c, pats), guard, body, w, out};
+    bool ok = true;
+    if (postfix)
+        type_case_parts(c, &work);
+    else
+        ok = recover(c, type_case_parts, &work);
 
     if (c->fn)
         c->fn->ret = ret;
@@ -28486,6 +28825,7 @@ static void type_case(Compiler *c, Type *t, ExprVec *pats, Expr *guard, Expr *bo
     for (Local *l = locals; l && x.nscopes; l = l->up)
         l->v->type = local_types.v[i++];
     c->locals = locals;
+    return ok;
 }
 
 /* ---- subjects and rows ---- */
@@ -28641,7 +28981,8 @@ static void check_tuple_variables(Switch *s) {
     }
 }
 
-static void type_cases(Switch *s, WithType w) {
+/* False when a case has an error. The switch cannot be judged as a whole then. */
+static bool type_cases(Switch *s, WithType w) {
     Compiler *c = s->c;
     Expr *e = s->e;
     int written = e->cases.n;
@@ -28649,15 +28990,27 @@ static void type_cases(Switch *s, WithType w) {
     s->cases = arena_alloc(CA(c), sizeof *s->cases * (size_t)(s->ncases + 1));
     ExprVec wild = {0};
     VPUSH(CA(c), &wild, mk_ident(c->k, "_", e->pos));
+    bool ok = true;
     for (int i = 0; i < written; i++) {
         Case *k = &e->cases.v[i];
-        type_case(c, s->values.t, &k->pats, k->guard, k->body, w, false, k->pos, &s->cases[i]);
+        ok &= type_case(c, s->values.t, &k->pats, k->guard, k->body, w, false, k->pos,
+                        &s->cases[i]);
     }
     if (e->has_default) {
         Pos pos = e->b ? e->b->pos : e->npos;
-        type_case(c, s->values.t, &wild, NULL, e->b, w, false, pos, &s->cases[written]);
+        ok &= type_case(c, s->values.t, &wild, NULL, e->b, w, false, pos, &s->cases[written]);
     }
-    check_tuple_variables(s);
+    if (ok)
+        check_tuple_variables(s);
+    return ok;
+}
+
+/* Takes the place of a switch with an error: no type and no missing return is worth a complaint. */
+static TExpr *broken_switch(Switch *s, WithType w) {
+    Compiler *c = s->c;
+    TExpr *r = tx(c, X_THROW, w.k == W_TYPE ? w.t : c->t_dyn, s->e->pos);
+    r->a = tx_null(c, s->e->pos);
+    return r;
 }
 
 /* The common type of the bodies, which are converted to it. */
@@ -28924,7 +29277,10 @@ static TExpr *type_switch(Compiler *c, Expr *e, WithType w) {
     CaseType want = choose_case_type(c, w);
     int null_pattern_count = c->null_pattern_count; /* of the switch around this one */
     c->null_pattern_count = 0;
-    type_cases(&s, want.w);
+    if (!type_cases(&s, want.w)) {
+        c->null_pattern_count = null_pattern_count;
+        return broken_switch(&s, w);
+    }
     s.pre = arena_alloc(CA(c), sizeof(TExpr *) * (size_t)(s.values.n + 2));
     s.subjects = make_subjects(c, &s.values, s.pre, &s.npre);
     s.out = tx(c, X_SWITCH, c->t_void, p);
@@ -29579,17 +29935,23 @@ static void check_flow(Compiler *c, TExpr *body, Var *abs_this) {
     walk_flow(&a, body);
 }
 
-/* Looks for locals without a value once all bodies are known to be right, so that errors of typing
- * come first. Each body is checked in its own scope, whose @:haxe.warning settings warn() asks. */
-static void check_flows(Compiler *c) {
+/* A body is checked in its own scope, whose @:haxe.warning settings warn() asks. */
+static void check_one_flow(Compiler *c, void *ud) {
+    const FlowCheck *q = ud;
     Scope *old = c->sc;
+    c->sc = q->sc;
+    check_flow(c, q->body, q->self);
+    c->sc = old;
+}
+
+/* Looks for locals without a value once all bodies are known to be right, so that errors of typing
+ * come first. */
+static void check_flows(Compiler *c) {
     for (int i = 0; i < c->flows.n; i++) {
         FlowCheck q = c->flows.v[i];
-        c->sc = q.sc;
-        check_flow(c, q.body, q.self);
+        recover(c, check_one_flow, &q);
     }
     c->flows.n = 0;
-    c->sc = old;
 }
 
 /* ---- inline constructors ----
@@ -33114,8 +33476,18 @@ static void check_requested_accessors(Compiler *c, Decl *d, Field *f, Decl *in) 
     }
 }
 
+typedef struct InterfaceField {
+    Decl *d;
+    Type *it;
+    Field *f;
+} InterfaceField;
+
 /* Finds what d has for one field of the interface instance `it` and queues the comparison. */
-static void check_interface_field(Compiler *c, Decl *d, Type *it, Field *f) {
+static void check_interface_field(Compiler *c, void *ud) {
+    const InterfaceField *q = ud;
+    Decl *d = q->d;
+    Type *it = q->it;
+    Field *f = q->f;
     Decl *in = it->i.d;
     Type *t = field_type_in(c, f, it);
     Type *owner = NULL;
@@ -33159,8 +33531,10 @@ static void check_interface(Compiler *c, Decl *d, Type *it, int depth) {
         memcpy(sorted, in->fields.v, sizeof *sorted * (size_t)in->fields.n);
     qsort(sorted, (size_t)in->fields.n, sizeof *sorted, by_name);
     for (int i = 0; i < in->fields.n; i++) {
-        for (int k = 0; k < overload_count(sorted[i]); k++)
-            check_interface_field(c, d, it, get_overload(sorted[i], k));
+        for (int k = 0; k < overload_count(sorted[i]); k++) {
+            InterfaceField q = {d, it, get_overload(sorted[i], k)};
+            recover(c, check_interface_field, &q);
+        }
     }
 }
 
@@ -33219,25 +33593,29 @@ static const char *show_method(Compiler *c, Field *f) {
 
 /* The methods follow the error. The classic format shows where each of them is declared. */
 static _Noreturn void fail_unimplemented(Compiler *c, Decl *d, const MissingMethods *list) {
+    Core *k = c->k;
     bool one = list->n == 1;
-    const char *advice = hx_sprintf(c->k, "Implement %s or make %s abstract as well",
-                                    one ? "it" : "them", d->name->s);
-    const char *more = "";
-    if (c->k->classic)
-        note(c->k, false, "", d->npos, advice);
-    else
-        more = hx_join(c->k, "\n", advice, "");
-    for (int i = 0; i < list->n; i++) {
+    char *advice = hx_sprintf(k, "Implement %s or make %s abstract as well", one ? "it" : "them",
+                              d->name->s);
+    const char *more = k->classic ? "" : hx_join(k, "\n", advice, "");
+    Diag *lines = NULL; /* of the classic format */
+    for (int i = list->n - 1; i >= 0; i--) {
         Field *f = list->v[i].f;
-        const char *method = show_method(c, f);
-        if (c->k->classic)
-            note(c->k, false, "", f->npos, hx_join(c->k, "... ", method, ""));
-        else
-            more = hx_join(c->k, more, "\n", method);
+        Diag *line = ANEW(CA(c), Diag);
+        *line = (Diag){.pos = f->npos, .msg = hx_join(k, "... ", show_method(c, f), ""),
+                       .next = lines};
+        lines = line;
     }
-    FAIL(c, "MISSING_FIELD", d->npos,
-         "This class extends abstract class %s but doesn't implement the following method%s%s",
-         d->super->i.d->path->s, one ? "" : "s", more);
+    for (int i = 0; i < list->n && !k->classic; i++)
+        more = hx_join(k, more, "\n", show_method(c, list->v[i].f));
+    hx_describe(k, "MISSING_FIELD", d->npos,
+                "This class extends abstract class %s but doesn't implement the following method%s%s",
+                d->super->i.d->path->s, one ? "" : "s", more);
+    if (k->classic) {
+        k->diag.next = ANEW(CA(c), Diag);
+        *k->diag.next = (Diag){.pos = d->npos, .msg = advice, .next = lines};
+    }
+    hx_rethrow(k);
 }
 
 /* LC_ABSTRACT: a class that is not abstract has every method its abstract parents ask for. */
@@ -33341,6 +33719,7 @@ static _Noreturn void fail_missing_accessor(Compiler *c, Decl *d, Field *f, Atom
         FAIL(c, "INVALID_DECLARATION", other->pos,
              "Method %s is no valid accessor for %s because it is %sstatic", name->s, f->name->s,
              is_static ? "not " : "");
+    VPUSH(CA(c), &c->lost_names, name);
     FAIL(c, "MISSING_FIELD", f->pos, "Method %s required by property %s is missing", name->s,
          f->name->s);
 }
@@ -33409,16 +33788,21 @@ static void check_setter(Compiler *c, Field *f) {
     c->sc = old;
 }
 
+static void check_property(Compiler *c, void *ud) {
+    Field *f = ud;
+    if (has_setter(f))
+        check_accessor_check(c, f->owner, f, true, false);
+    if (has_getter_check(f))
+        check_accessor_check(c, f->owner, f, false, false);
+}
+
 static void check_properties(Compiler *c, Decl *d) {
     for (int is_static = 0; is_static < 2; is_static++) {
         for (int i = 0; i < (is_static ? d->statics.n : d->fields.n); i++) {
             Field *f = is_static ? d->statics.v[i] : d->fields.v[i];
             if (f->owner != d || f->kind != F_VAR || !f->ast || f->ast->kind != FD_PROP)
                 continue;
-            if (has_setter(f))
-                check_accessor_check(c, d, f, true, false);
-            if (has_getter_check(f))
-                check_accessor_check(c, d, f, false, false);
+            recover(c, check_property, f);
         }
     }
 }
@@ -33596,7 +33980,8 @@ static void add_final_check(Compiler *c, Decl *d) {
     add_late_check(c, (LateCheck){.k = LC_FINALS, .stage = 2, .d = d});
 }
 
-static void run_late_check(Compiler *c, const LateCheck *q) {
+static void run_late_check(Compiler *c, void *ud) {
+    const LateCheck *q = ud;
     Decl *d = q->d;
     Scope *old = c->sc;
     c->sc = scope_new(c, d->mod, d, NULL, tp_push(c, &d->params, NULL));
@@ -33637,8 +34022,13 @@ static void run_late_checks(Compiler *c) {
             round[i].d->mod->late = i;
         qsort(round, (size_t)n, sizeof *round, by_late_order);
         for (int i = 0; i < n; i++)
-            run_late_check(c, &round[i]);
+            recover(c, run_late_check, &round[i]);
     }
+}
+
+static void check_override_in_scope(Compiler *c, void *ud) {
+    Field *f = ud;
+    check_override(c, f->owner, f);
 }
 
 /* Methods are compared with those they override by check_overriding(), after their bodies. */
@@ -33650,10 +34040,10 @@ static void check_overridden_vars(Compiler *c, Decl *d) {
                 continue;
             if (d->super) {
                 if (f->kind == F_VAR)
-                    check_override(c, d, f);
+                    recover(c, check_override_in_scope, f);
             } else if (f->flags & FF_OVERRIDE) {
-                FAIL(c, "OVERRIDE", f->pos,
-                     "Invalid modifier: override on field of class that has no parent");
+                FAIL_LATER(c, "OVERRIDE", f->pos,
+                       "Invalid modifier: override on field of class that has no parent");
             }
         }
     }
@@ -33837,7 +34227,8 @@ static void check_not_overridden(Compiler *c, const InlineCheck *q) {
     }
 }
 
-static void check_inline_request(Compiler *c, const InlineCheck *q) {
+static void check_inline_request(Compiler *c, void *ud) {
+    const InlineCheck *q = ud;
     Field *f = q->f;
     if (f->expr && f->expr->k == X_FUNC) {
         TExpr *r = find_early_return(f->expr->fn->body, true);
@@ -33866,7 +34257,7 @@ static void check_types_done(Compiler *c) {
         FAIL(c, "RECURSIVE_TYPE", c->abs_cycles.v[0]->pos,
              "Abstract underlying type cannot be recursive");
     for (int i = 0; i < c->inline_checks.n; i++)
-        check_inline_request(c, &c->inline_checks.v[i]);
+        recover(c, check_inline_request, &c->inline_checks.v[i]);
 }
 
 /* ======== natives_io.c ======== */
@@ -45583,20 +45974,19 @@ static bool ctx_error(VM *vm, Value *a, int n, Value *r) {
     return false;
 }
 
-/* reportError(message, pos): the macro goes on, the compilation does not succeed. The first report
- * is kept; inside another macro it works like error(). */
+/* reportError(message, pos): the macro goes on, the compilation does not succeed. Inside another
+ * macro it works like error(). */
 static bool ctx_report_error(VM *vm, Value *a, int n, Value *r) {
     Mac *m = vm->mac;
     if (!m || m->cur->up)
         return ctx_error(vm, a, n, r);
     Core *k = m->cur->c->k;
-    if (k->late.set)
-        return true;
     Str *s = is_obj(a[0], O_STR) ? AS(Str, a[0]) : NULL;
-    k->late = (Diag){.set = true,
-                     .code = "MACRO_CONTEXT",
-                     .pos = n > 1 ? un_pos(a[1], m->cur->pos) : m->cur->pos,
-                     .msg = s ? arena_strndup(&k->arena, s->s, s->len) : (char *)""};
+    const Diag error = {.set = true,
+                        .code = "MACRO_CONTEXT",
+                        .pos = n > 1 ? un_pos(a[1], m->cur->pos) : m->cur->pos,
+                        .msg = s ? arena_strndup(&k->arena, s->s, s->len) : (char *)""};
+    add_errors(k, &k->errors, &error);
     return true;
 }
 
@@ -82254,12 +82644,8 @@ static void reset_program(VM *vm) {
     arena_free(&vm->code);
 }
 
-/* Makes the diagnostic of k the error of the VM: the error comes first, what macros had to say
- * after it. `fallback` names the file for an error without a place, or is NULL. */
-static void format_diag(VM *vm, Core *k, const char *fallback, Buf *notes) {
-    Buf b;
-    buf_init(&b, &vm->mem);
-    Diag *d = &k->diag;
+/* Appends one error. `fallback` names the file for one without a place, or is NULL. */
+static void show_error(VM *vm, const Core *k, Buf *b, const Diag *d, const char *fallback) {
     SrcFile *f = d->pos.f;
     int lo = d->pos.lo;
     /* a place in interpolated code is shown in the file that contains the literal */
@@ -82268,13 +82654,25 @@ static void format_diag(VM *vm, Core *k, const char *fallback, Buf *notes) {
         f = f->outer;
     }
     if (k->classic || (!f && lo < 0 && vm->invocation)) {
-        classic_message(&b, d->pos, "", d->msg ? d->msg : "");
+        classic_message(b, d->pos, "", d->msg ? d->msg : "");
     } else {
         if (f)
-            buf_printf(&b, "%s:%d:%d: ", f->path, src_line(f, lo), src_col(f, lo));
+            buf_printf(b, "%s:%d:%d: ", f->path, src_line(f, lo), src_col(f, lo));
         else if (fallback)
-            buf_printf(&b, "%s:1:1: ", fallback);
-        buf_printf(&b, "error[%s] %s", d->code, d->msg ? d->msg : "");
+            buf_printf(b, "%s:1:1: ", fallback);
+        buf_printf(b, "error[%s] %s", d->code, d->msg ? d->msg : "");
+    }
+}
+
+/* Makes the errors of k the error of the VM, in the order they were found. What macros had to say
+ * follows them. */
+static void format_errors(VM *vm, const Core *k, const char *fallback, Buf *notes) {
+    Buf b;
+    buf_init(&b, &vm->mem);
+    for (int i = 0; i < k->errors.n; i++) {
+        if (i)
+            buf_putc(&b, '\n');
+        show_error(vm, k, &b, &k->errors.v[i], fallback);
     }
     if (notes->n) {
         buf_putc(&b, '\n');
@@ -82402,13 +82800,13 @@ static Module *load_modules(Compiler *c, Atom *path, const BuildOptions *opt, De
 }
 
 /* Types every body. onAfterTyping runs again with the new types as long as its listeners add some,
- * and not at all once an error is waiting in Core.late. */
+ * and not at all once there is an error. */
 static void type_program(Compiler *c, Module *m) {
     Core *k = c->k;
     compile_all(c, m);
     check_types_done(c);
     int seen = -1;
-    while (macro_listens(c, MACRO_AFTER_TYPING) && !k->late.set && seen != c->decls.n) {
+    while (macro_listens(c, MACRO_AFTER_TYPING) && !k->errors.n && seen != c->decls.n) {
         seen = c->decls.n;
         macro_hook(c, MACRO_AFTER_TYPING, NULL);
         c->announced = seen;
@@ -82417,18 +82815,21 @@ static void type_program(Compiler *c, Module *m) {
     }
 }
 
-/* Checks that need the whole typed program. An error that a macro reported and survived counts
- * now, after those that the checks find. */
-static void check_program(Compiler *c) {
+/* Ends the build when there are errors that it went on after. */
+static void stop_after_errors(Compiler *c) {
     Core *k = c->k;
+    if (!k->errors.n)
+        return;
+    k->diag = k->errors.v[0];
+    hx_rethrow(k);
+}
+
+/* Checks that need the whole typed program, and one without mistakes. */
+static void check_program(Compiler *c) {
     check_std_names(c);
     check_null_safety(c);
     check_flows(c);
     check_inlined_voids(c);
-    if (k->late.set) {
-        k->diag = k->late;
-        hx_rethrow(k);
-    }
 }
 
 /* Whether onAfterGenerate waits until main has run, as the CLI wants it for a program it starts. */
@@ -82522,7 +82923,9 @@ static bool build_program(VM *vm, Core *k, Compiler *c, const BuildInput *in) {
     Decl *main = NULL;
     Module *m = load_modules(c, path, opt, &main);
     type_program(c, m);
+    stop_after_errors(c);
     check_program(c);
+    stop_after_errors(c);
 
     main = find_entry_point(vm, c, m, main);
     c->entry = main ? decl_static(c, main, ATOM(c, "main")) : NULL;
@@ -82565,15 +82968,14 @@ static bool build_program(VM *vm, Core *k, Compiler *c, const BuildInput *in) {
     return true;
 }
 
-/* Turns the diagnostic that ended a build into the error of the VM. */
+/* Turns the errors of a build into the error of the VM. The one that ended it is in Core.diag. */
 static void report_failed_build(VM *vm, Core *k, const char *file) {
     Buf notes;
     buf_init(&notes, &vm->mem);
     show_notes(k, &notes);
     mac_release(vm);
-    if (k->late.set)
-        k->diag = k->late;
-    format_diag(vm, k, file, &notes);
+    add_errors(k, &k->errors, &k->diag);
+    format_errors(vm, k, file, &notes);
     buf_free(&notes);
     vm->gc_off = false;
 }

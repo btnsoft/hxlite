@@ -1010,6 +1010,7 @@ _Noreturn void hx_rethrow(Core *c) {
         fputs("hxl: diagnostic outside a protected region\n", stderr);
         exit(70);
     }
+    c->diag.set = true;
     mem_longjmp(f->jb);
 }
 
@@ -1054,9 +1055,7 @@ static bool names_argument(const Core *c, const char *code, const char *msg) {
            strcmp(msg, "Cannot use Void as value");
 }
 
-_Noreturn void hx_fail(Core *c, const char *code, Pos p, const char *fmt, ...) {
-    va_list ap;
-    va_start(ap, fmt);
+static void describe(Core *c, const char *code, Pos p, const char *fmt, va_list ap) {
     va_list copy;
     va_copy(copy, ap);
     int n = vsnprintf(NULL, 0, fmt, copy);
@@ -1064,7 +1063,6 @@ _Noreturn void hx_fail(Core *c, const char *code, Pos p, const char *fmt, ...) {
     c->diag.msg = arena_alloc(&c->arena, (size_t)(n < 0 ? 0 : n) + 1);
     if (n > 0)
         vsnprintf(c->diag.msg, (size_t)n + 1, fmt, ap);
-    va_end(ap);
 
     if (c->arg && names_argument(c, code, c->diag.msg))
         c->diag.msg = (char *)hx_sprintf(c, "%s\nFor %sfunction argument '%s'", c->diag.msg,
@@ -1073,7 +1071,23 @@ _Noreturn void hx_fail(Core *c, const char *code, Pos p, const char *fmt, ...) {
 
     snprintf(c->diag.code, sizeof c->diag.code, "%s", code);
     c->diag.pos = p;
+    c->diag.next = NULL;
+    c->diag.follows = false;
     c->diag.set = true;
+}
+
+void hx_describe(Core *c, const char *code, Pos p, const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    describe(c, code, p, fmt, ap);
+    va_end(ap);
+}
+
+_Noreturn void hx_fail(Core *c, const char *code, Pos p, const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    describe(c, code, p, fmt, ap);
+    va_end(ap);
     hx_rethrow(c);
 }
 

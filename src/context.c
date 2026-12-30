@@ -2600,20 +2600,19 @@ static bool ctx_error(VM *vm, Value *a, int n, Value *r) {
     return false;
 }
 
-/* reportError(message, pos): the macro goes on, the compilation does not succeed. The first report
- * is kept; inside another macro it works like error(). */
+/* reportError(message, pos): the macro goes on, the compilation does not succeed. Inside another
+ * macro it works like error(). */
 static bool ctx_report_error(VM *vm, Value *a, int n, Value *r) {
     Mac *m = vm->mac;
     if (!m || m->cur->up)
         return ctx_error(vm, a, n, r);
     Core *k = m->cur->c->k;
-    if (k->late.set)
-        return true;
     Str *s = is_obj(a[0], O_STR) ? AS(Str, a[0]) : NULL;
-    k->late = (Diag){.set = true,
-                     .code = "MACRO_CONTEXT",
-                     .pos = n > 1 ? un_pos(a[1], m->cur->pos) : m->cur->pos,
-                     .msg = s ? arena_strndup(&k->arena, s->s, s->len) : (char *)""};
+    const Diag error = {.set = true,
+                        .code = "MACRO_CONTEXT",
+                        .pos = n > 1 ? un_pos(a[1], m->cur->pos) : m->cur->pos,
+                        .msg = s ? arena_strndup(&k->arena, s->s, s->len) : (char *)""};
+    add_errors(k, &k->errors, &error);
     return true;
 }
 

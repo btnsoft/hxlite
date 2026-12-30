@@ -54,6 +54,8 @@ HxlVM *hxl_new(void);
 void hxl_free(HxlVM *vm);         /* ignored while the VM is running, that is inside a host function */
 
 /* Borrowed diagnostic. After failure it is nonempty until the next operation.
+ * A failed compilation lists every error it found, each starting on a new line with
+ * "file:line:column: error[CODE]". Lines that start otherwise belong to the error above them.
  * Uncaught script exceptions include available callers, innermost first. */
 const char *hxl_error(const HxlVM *vm);
 

@@ -899,7 +899,7 @@ static void check_other_target(Compiler *c, Pos p, const char *path) {
  * from a name that nobody knows. */
 _Noreturn void fail_type_not_found(Compiler *c, Pos p, const char *path) {
     check_other_target(c, p, path);
-    FAIL(c, "TYPE_NOT_FOUND", p, "Type not found : %s", path);
+    fail_unknown(c, "TYPE_NOT_FOUND", p, "Type not found :", path);
 }
 
 static bool is_capitalized(Atom *a) {
@@ -1320,6 +1320,30 @@ static void catch_up_fields(Compiler *c, Module *m) {
     build_late_modules(c);
 }
 
+typedef struct ImportWork {
+    Module *m;
+    TypeDecl *td;
+    int i;
+} ImportWork;
+
+/* Names from an import with an error are missing everywhere, which is no news. */
+static void lose_import(Compiler *c, const TypeDecl *td) {
+    if (td->alias)
+        VPUSH(CA(c), &c->lost_names, td->alias);
+    else
+        VPUSH(CA(c), &c->lost_names, td->import.v[td->import.n - 1].name);
+}
+
+static void try_import(Compiler *c, void *ud) {
+    const ImportWork *w = ud;
+    resolve_import(c, w->m, w->td);
+}
+
+static void try_static_import(Compiler *c, void *ud) {
+    const ImportWork *w = ud;
+    check_static_import(c, &w->m->imports.v[w->i]);
+}
+
 /* Resolves the imports of a module once. Modules that import each other meet in state 1 and go on
  * with the imports resolved so far. Those of import.hx come first, so the module's own ones win. */
 void module_ready(Compiler *c, Module *m) {
@@ -1330,13 +1354,14 @@ void module_ready(Compiler *c, Module *m) {
     add_parent_imports(c, m);
     for (int i = 0; i < m->ast->decls.n; i++) {
         TypeDecl *td = m->ast->decls.v[i];
-        if (td->k == TD_IMPORT || td->k == TD_USING)
-            resolve_import(c, m, td);
+        if ((td->k == TD_IMPORT || td->k == TD_USING) &&
+            !recover(c, try_import, &(ImportWork){.m = m, .td = td}))
+            lose_import(c, td);
     }
     m->state = 2;
     m->turn = ++c->turns;
     for (int i = 0; i < m->imports.n; i++)
-        check_static_import(c, &m->imports.v[i]);
+        recover(c, try_static_import, &(ImportWork){.m = m, .i = i});
     c->importing--;
     catch_up_fields(c, m);
 }
@@ -1478,6 +1503,7 @@ static void check_type_paths(Compiler *c, const Module *m, Pos from) {
  * a file for the main module. NULL only while macros exist, for another spelling of a module
  * that is known. */
 Module *add_module(Compiler *c, Atom *path, SrcFile *f, bool is_std, Pos from) {
+    const int trying = begin_declaration(c);
     Module *m = ANEW(CA(c), Module);
     m->path = path;
     split_path(c, path, &m->pack, &m->name);
@@ -1487,14 +1513,17 @@ Module *add_module(Compiler *c, Atom *path, SrcFile *f, bool is_std, Pos from) {
     m->parsed = true;
     m->ast = parse_module(c->k, f, c->defs);
     Atom *declared = join_package(c, m->ast->pack.v, m->ast->pack.n);
-    if (c->mac && from.f && !is_std && has_case_conflict(c, m, declared))
+    if (c->mac && from.f && !is_std && has_case_conflict(c, m, declared)) {
+        end_declaration(c, trying);
         return NULL;
+    }
     register_module(c, m);
     check_package(c, m, f, declared, from);
     declare_types(c, m);
     if (!is_std)
         check_type_paths(c, m, from);
     module_ready(c, m);
+    end_declaration(c, trying);
     return m;
 }
 
@@ -3727,12 +3756,14 @@ void ensure(Compiler *c, Decl *d, int phase) {
         return;
     }
     hx_enter(c->k, d->npos);
+    const int trying = begin_declaration(c);
     if (d->phase < PH_PARAMS) {
         d->phase = PH_PARAMS;
         build_params(c, d);
     }
     if (phase >= PH_HEADER && d->phase < PH_HEADER) {
         if (d->busy) {
+            end_declaration(c, trying);
             hx_leave(c->k);
             if (d->k == D_TYPEDEF)
                 FAIL(c, "RECURSIVE_TYPE", d->pos, "Recursive typedef is not allowed");
@@ -3761,6 +3792,7 @@ void ensure(Compiler *c, Decl *d, int phase) {
         d->phase = PH_CHECKED;
         check_decl(c, d);
     }
+    end_declaration(c, trying);
     hx_leave(c->k);
 }
 
@@ -4052,11 +4084,13 @@ static void build_signature(Compiler *c, Field *f) {
 /* Builds the type of a field whatever expression is being typed at the moment. */
 static void resolve_signature(Compiler *c, Field *f) {
     Scope *scope = c->sc;
+    const int trying = begin_declaration(c);
     c->importing++;
     build_signature(c, f);
     c->importing--;
     c->sc = scope;
     build_late_modules(c);
+    end_declaration(c, trying);
 }
 
 /* Whether a field has a body or a value that has not been typed. */
@@ -4161,6 +4195,7 @@ static void type_bodies(Compiler *c, Decl *d) {
 void type_class(Compiler *c, Decl *d) {
     if (d->phase >= PH_TYPED || d->busy || d->flags & DF_STD)
         return;
+    const int trying = begin_declaration(c);
     ensure(c, d, PH_CHECKED);
     d->phase = PH_TYPED;
     type_bodies(c, d);
@@ -4169,6 +4204,7 @@ void type_class(Compiler *c, Decl *d) {
     run_late_checks(c);
     if (c->is_macro)
         check_flows(c);
+    end_declaration(c, trying);
 }
 
 /* Whether an argument meets one constraint of its parameter. c->ue has the reason when

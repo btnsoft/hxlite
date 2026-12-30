@@ -18,6 +18,7 @@
  *
  * Sections: typed tree constructors, visibility, field access, identifiers, dotted paths, reading,
  * arguments, inlined calls, overloads, calls, writing, expression to access, array access. */
+#include "macro.h"
 #include "typer.h"
 
 #include <stdio.h>
@@ -1190,8 +1191,14 @@ static const char *enum_params_text(Compiler *c, Type *t) {
     return hx_sprintf(c->k, "%s>", s);
 }
 
-/* Like try_field(), but a name that nothing knows is an error. Untyped code reads it at run
- * time. */
+static Acc dynamic_field(TExpr *host, Atom *name, Type *t, Pos p, Pos np) {
+    Acc a = make_access(A_DYNFIELD, host, NULL, t, p, np);
+    a.name = name;
+    return a;
+}
+
+/* Like try_field(), but a name that nothing knows is an error, after which its type counts as
+ * not known yet. Untyped code reads it at run time. */
 Acc field_access(Compiler *c, TExpr *host, Atom *name, Pos p, Pos np, int mode) {
     if (!strcmp(name->s, "new")) {
         bool of_enum = host->t->k == TY_ANON && host->t->an->status == AS_ENUM;
@@ -1201,11 +1208,8 @@ Acc field_access(Compiler *c, TExpr *host, Atom *name, Pos p, Pos np, int mode) 
     Acc a;
     if (try_field(c, host, name, p, np, mode, &a))
         return a;
-    if (c->untyped) {
-        a = make_access(A_DYNFIELD, host, NULL, ty_mono(c), p, np);
-        a.name = name;
-        return a;
-    }
+    if (c->untyped)
+        return dynamic_field(host, name, ty_mono(c), p, np);
 
     Type *t = ty_follow(c, host->t);
     if (t->k == TY_ANON && t->an->status == AS_CLASS && decl_member(c, t->an->of, name))
@@ -1214,8 +1218,9 @@ Acc field_access(Compiler *c, TExpr *host, Atom *name, Pos p, Pos np, int mode) 
         ty_under(c, t); /* an abstract defined through itself is the mistake to report */
     if (t->k == TY_INST && is_void(c, t))
         FAIL(c, "FIELD_NOT_FOUND", np, "Void has no field %s", name->s);
-    FAIL(c, "FIELD_NOT_FOUND", np, "%s%s has no field %s%s", ty_str(c, host->t),
-         enum_params_text(c, t), name->s, suggest_field(c, host->t, name->s)->s);
+    FAIL_LATER(c, "FIELD_NOT_FOUND", np, "%s%s has no field %s%s", ty_str(c, host->t),
+               enum_params_text(c, t), name->s, suggest_field(c, host->t, name->s)->s);
+    return dynamic_field(host, name, ty_mono(c), p, np);
 }
 
 /* ---- identifiers ---- */
@@ -1572,8 +1577,8 @@ static _Noreturn void fail_unknown_ident(Compiler *c, Atom *name, Pos p, WithTyp
             FAIL(c, "TYPE_NOT_FOUND", p, "Module %s does not define type %s", m->path->s, name->s);
     }
     if (more && name->s[0] >= 'A' && name->s[0] <= 'Z')
-        FAIL(c, "TYPE_NOT_FOUND", p, "Type not found : %s", name->s);
-    FAIL(c, "NAME_UNKNOWN", p, "Unknown identifier : %s", name->s);
+        fail_unknown(c, "TYPE_NOT_FOUND", p, "Type not found :", name->s);
+    fail_unknown(c, "NAME_UNKNOWN", p, "Unknown identifier :", name->s);
 }
 
 /* ---- dotted paths ---- */
@@ -2017,7 +2022,7 @@ static TExpr *call_accessor(Compiler *c, Acc *a, bool set, TExpr *value, Pos p) 
             callee->flag2 = CALL_SUPER;
     } else {
         if (a->impl || !a->e)
-            FAIL(c, "INVALID_ACCESS", p, "Could not resolve accessor %s", name->s);
+            fail_unknown(c, "INVALID_ACCESS", p, "Could not resolve accessor", name->s);
         callee = tx(c, X_FIELD, c->t_dyn, p);
         callee->s = name;
         callee->a = a->e;
@@ -2320,6 +2325,7 @@ typedef struct TyperState {
     int cast_fields, open_monos, literals, open_vars;
     bool untyped, priv_access, eq_under;
     bool arg_opt, arg_shown;
+    int trying;
 } TyperState;
 
 static TyperState save_typer_state(Compiler *c) {
@@ -2365,10 +2371,11 @@ static TyperState save_typer_state(Compiler *c) {
         .eq_under = c->eq_under,
         .arg_opt = c->arg_opt,
         .arg_shown = c->arg_shown,
+        .trying = c->trying,
     };
 }
 
-/* Also takes back the type bindings made since, and marks the diagnostic as seen. */
+/* Marks the diagnostic as seen. What was learned about types meanwhile stays. */
 static void restore_typer_state(Compiler *c, const TyperState *s) {
     c->sc = s->sc;
     c->fn = s->fn;
@@ -2377,7 +2384,6 @@ static void restore_typer_state(Compiler *c, const TyperState *s) {
     c->this_var = s->this_var;
     c->arg_name = s->arg_name;
     c->k->depth = s->core_depth;
-    trail_undo(c, s->trail);
     c->ustack.n = s->ustack;
     c->estack.n = s->estack;
     c->vstack.n = s->vstack;
@@ -2413,13 +2419,109 @@ static void restore_typer_state(Compiler *c, const TyperState *s) {
     c->eq_under = s->eq_under;
     c->arg_opt = s->arg_opt;
     c->arg_shown = s->arg_shown;
+    c->trying = s->trying;
     c->k->diag.set = false;
 }
 
+/* Puts the tentative errors from `mark` on in front of the one being raised, if there is one. */
+static void gather_tentative(Compiler *c, int mark, bool raised) {
+    Core *k = c->k;
+    for (int i = k->tentative.n - 1; i >= mark; i--) {
+        Diag *rest = NULL;
+        if (raised) {
+            rest = ANEW(CA(c), Diag);
+            *rest = k->diag;
+        }
+        k->diag = k->tentative.v[i];
+        k->diag.next = rest;
+        raised = true;
+    }
+    k->tentative.n = mark;
+}
+
 /* Run fn under protection. On failure the typer state is rolled back and the diagnostic stays
- * readable in c->k->diag. s is not changed after setjmp, so it needs no volatile. */
+ * readable in c->k->diag. An error that recover() went on after makes the attempt fail as well.
+ * s and mark are not changed after setjmp, so they need no volatile. */
 bool attempt(Compiler *c, void (*fn)(Compiler *, void *), void *ud) {
-    TyperState s = save_typer_state(c);
+    const TyperState s = save_typer_state(c);
+    const int mark = c->k->tentative.n;
+    ErrFrame fr;
+    TRY_BEGIN(c, fr);
+    if (mem_setjmp(fr.jb) == 0) {
+        c->trying++;
+        fn(c, ud);
+        c->trying--;
+        TRY_END(c, fr);
+        if (c->k->tentative.n == mark)
+            return true;
+        gather_tentative(c, mark, false);
+    } else {
+        TRY_END(c, fr);
+        gather_tentative(c, mark, true);
+        /* A probe may force a field body or a conversion declaration. Its errors cannot be rolled
+         * back with the candidate expression. */
+        if (c->depth_typing > s.depth_typing)
+            hx_rethrow(c->k);
+    }
+    restore_typer_state(c, &s);
+    trail_undo(c, s.trail);
+    return false;
+}
+
+/* ---- going on after an error ---- */
+
+/* Macros are told about the first error, and code of the macro side has to be sound to run. */
+bool can_go_on(const Compiler *c) {
+    return !c->is_macro && !c->k->caught && !(c->mac && c->mac->cur);
+}
+
+static bool has_error(const Diags *list, const Diag *d) {
+    for (int i = 0; i < list->n; i++) {
+        const Diag *q = &list->v[i];
+        if (q->pos.f == d->pos.f && q->pos.lo == d->pos.lo && q->pos.hi == d->pos.hi &&
+            !strcmp(q->msg, d->msg))
+            return true;
+    }
+    return false;
+}
+
+/* Adds an error and those found with it, each once per place and text. */
+void add_errors(Core *k, Diags *list, const Diag *d) {
+    for (; d; d = d->next) {
+        bool quiet = d->follows && list == &k->errors && list->n;
+        if (!quiet && !has_error(list, d))
+            VPUSH(&k->arena, list, *d);
+    }
+}
+
+_Noreturn void fail_unknown(Compiler *c, const char *code, Pos p, const char *text,
+                            const char *name) {
+    NAME_ARGUMENT(c);
+    hx_describe(c->k, code, p, "%s %s", text, name);
+    for (int i = 0; i < c->lost_names.n; i++)
+        c->k->diag.follows |= !strcmp(c->lost_names.v[i]->s, name);
+    hx_rethrow(c->k);
+}
+
+/* Notes the error in c->k->diag, which counts as seen. */
+static void note_error(Compiler *c) {
+    c->k->diag.set = false;
+    c->ue.n = 0;
+    add_errors(c->k, c->trying ? &c->k->tentative : &c->k->errors, &c->k->diag);
+}
+
+/* Runs fn, which works on one part of the program that others do not build on. An error in it is
+ * noted, the result is false and the caller goes on with the next part, so that one compilation
+ * finds the mistakes of all of them. The error goes on to the top when it has left a declaration
+ * half done: what follows would only complain about that.
+ * s and unfinished are not changed after setjmp, so they need no volatile. */
+bool recover(Compiler *c, void (*fn)(Compiler *, void *), void *ud) {
+    if (!can_go_on(c)) {
+        fn(c, ud);
+        return true;
+    }
+    const TyperState s = save_typer_state(c);
+    const int unfinished = c->k->unfinished;
     ErrFrame fr;
     TRY_BEGIN(c, fr);
     if (mem_setjmp(fr.jb) == 0) {
@@ -2428,12 +2530,34 @@ bool attempt(Compiler *c, void (*fn)(Compiler *, void *), void *ud) {
         return true;
     }
     TRY_END(c, fr);
-    /* A probe may force a field body or a conversion declaration. Its errors cannot be rolled back
-     * with the candidate expression. */
-    if (c->depth_typing > s.depth_typing)
+    if (c->k->unfinished > unfinished || !strcmp(c->k->diag.code, "LIMIT"))
         hx_rethrow(c->k);
+    const bool saw_return = c->fn && c->fn == s.fn && c->fn->saw_return;
     restore_typer_state(c, &s);
+    if (saw_return)
+        c->fn->saw_return = true;
+    note_error(c);
     return false;
+}
+
+void go_on_or_leave(Compiler *c) {
+    if (!can_go_on(c))
+        hx_rethrow(c->k);
+    note_error(c);
+}
+
+/* A declaration is worked on whatever expression has asked for it, so errors in it are no longer
+ * part of an attempt. Returns what end_declaration() takes. */
+int begin_declaration(Compiler *c) {
+    int trying = c->trying;
+    c->trying = 0;
+    c->k->unfinished++;
+    return trying;
+}
+
+void end_declaration(Compiler *c, int trying) {
+    c->k->unfinished--;
+    c->trying = trying;
 }
 
 typedef struct ArgTry {

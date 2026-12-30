@@ -318,6 +318,8 @@ struct Compiler {
     bool folding;             /* an inline variable gets its value: matches and blocks count */
     void *codegen;            /* the Gen of code.c, kept for bodies that are added later */
     int depth_typing;         /* bodies and declarations being worked on inside each other */
+    VEC(Atom *) lost_names;   /* missing for a reason that is noted as an error already */
+    int trying;               /* calls of attempt() around the code being typed */
     bool bodies;              /* every signature is known, bodies are being typed */
     VEC(Field *) cast_fields; /* implicit casts being applied */
     Atom *arg_name;           /* argument being typed, NULL outside of calls */
@@ -408,9 +410,15 @@ static inline bool macro_listens(const Compiler *c, MacroEvent event) {
 
 /* Reports an error of the program and leaves through the innermost TRY_BEGIN. An error below an
  * argument of a call also says which one. */
-#define FAIL(c, code, ...)                                                                         \
+#define FAIL(c, code, ...) (NAME_ARGUMENT(c), hx_fail((c)->k, code, __VA_ARGS__))
+#define NAME_ARGUMENT(c)                                                                           \
     ((c)->k->arg = (c)->arg_name ? (c)->arg_name->s : NULL, (c)->k->arg_opt = (c)->arg_opt,        \
-     (c)->k->arg_shown = (c)->arg_shown, hx_fail((c)->k, code, __VA_ARGS__))
+     (c)->k->arg_shown = (c)->arg_shown)
+
+/* The same for a mistake that does not keep the code after it from being checked: notes the error
+ * and returns, unless can_go_on() says no. */
+#define FAIL_LATER(c, code, ...)                                                                   \
+    (NAME_ARGUMENT(c), hx_describe((c)->k, code, __VA_ARGS__), go_on_or_leave(c))
 
 /* The frame fr catches errors between the two. setjmp(fr.jb) belongs to the caller. Nothing of the
  * compiler is restored; attempt() does that. */
@@ -648,6 +656,18 @@ TExpr **add_pos(Compiler *c, Field *f, TExpr **v, int *n, Pos p);
  * that fn has started to type is passed on: that body cannot be typed again. */
 bool attempt(Compiler *c, void (*fn)(Compiler *, void *), void *ud);
 
+/* Runs fn(c, ud), notes its error in c->k->errors and lets the caller go on; false after one. */
+bool recover(Compiler *c, void (*fn)(Compiler *, void *), void *ud);
+bool can_go_on(const Compiler *c); /* whether recover() catches anything here */
+void go_on_or_leave(Compiler *c);  /* with the error in c->k->diag, see FAIL_LATER */
+void add_errors(Core *k, Diags *list, const Diag *d); /* d and those that follow it */
+/* FAIL with "text name" for a name that means nothing. One of c->lost_names is not shown. */
+_Noreturn void fail_unknown(Compiler *c, const char *code, Pos p, const char *text,
+                            const char *name);
+/* Around the work on a declaration, which an error may not leave half done and forgotten. */
+int begin_declaration(Compiler *c);
+void end_declaration(Compiler *c, int trying);
+
 /* Why the candidates of an overloaded call were turned down. */
 typedef struct Refusals {
     Diag first;
@@ -670,9 +690,11 @@ Expr *typed_code(Compiler *c, TExpr *e);
 
 /* ---- ops.c: conversions, common types and operators ---- */
 
-/* unify_or_fail() and coerce() let everything pass in untyped code, the _raise forms do not. */
+/* unify_or_fail() and coerce() let everything pass in untyped code, the _raise forms do not.
+ * Outside of arguments the first two note a mismatch and return. */
 void unify_or_fail(Compiler *c, Type *a, Type *b, Pos p);
 void unify_or_raise(Compiler *c, Type *a, Type *b, Pos p);
+void unify_pattern(Compiler *c, Type *a, Type *b, Pos p);
 _Noreturn void unify_fail(Compiler *c, Type *a, Type *b, Pos p);
 char *unify_message(Compiler *c, const char **code);  /* reads Compiler.ue */
 const char *arg_note(Compiler *c);                    /* "" outside of calls */

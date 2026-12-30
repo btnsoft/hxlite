@@ -207,7 +207,11 @@ typedef struct Diag {
     char code[24];
     Pos pos;
     char *msg;              /* arena or tracked memory */
+    struct Diag *next;      /* further errors that were found together with this one */
+    bool follows;           /* only a consequence of an error that is noted already */
 } Diag;
+
+typedef VEC(Diag) Diags;
 
 /* A warning or an info; the code is the name Haxe gives the kind of warning. */
 typedef struct Note {
@@ -230,7 +234,9 @@ typedef struct Core {
     ErrFrame *err;
     bool classic;           /* explicit CLI message.reporting=classic */
     Diag diag;              /* the error that is being raised */
-    Diag late;              /* one reported by a macro that carried on */
+    Diags errors;           /* those that compiling went on after, see recover() */
+    Diags tentative;        /* the same inside of attempt(), which may take them back */
+    int unfinished;         /* declarations being worked on; an error leaves them half done */
     VEC(Note) notes;
     const char *arg;        /* argument the next error is about, consumed by it */
     bool arg_opt;
@@ -239,7 +245,9 @@ typedef struct Core {
     int depth;              /* recursion guard for the recursive descent stages */
 } Core;
 
-/* Records the diagnostic and leaves by longjmp to the innermost ErrFrame. */
+/* Both record the diagnostic in Core.diag. hx_fail() then leaves by longjmp to the innermost
+ * ErrFrame. */
+void hx_describe(Core *c, const char *code, Pos p, const char *fmt, ...);
 _Noreturn void hx_fail(Core *c, const char *code, Pos p, const char *fmt, ...);
 _Noreturn void hx_rethrow(Core *c);           /* leaves again with the diagnostic at hand */
 char *hx_sprintf(Core *c, const char *fmt, ...);

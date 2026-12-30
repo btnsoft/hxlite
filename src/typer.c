@@ -297,6 +297,37 @@ static bool is_split_vars(TExpr *e) {
     return e->k == X_BLOCK && e->flag == 1 && !e->v;
 }
 
+typedef struct Statement {
+    Expr *e;
+    WithType want;
+    TExpr *out;
+} Statement;
+
+static void type_statement(Compiler *c, void *ud) {
+    Statement *s = ud;
+    s->out = s->e->k == E_VARS ? type_expr(c, s->e, s->want) : type_apart(c, s->e, s->want);
+}
+
+/* What stands for a statement with an error, or NULL. A function keeps its name and the block its
+ * value, so that nobody complains that they are missing. */
+static TExpr *broken_statement(Compiler *c, const Statement *s) {
+    if (s->e->k == E_FUNCTION && s->e->flag == FK_NAMED)
+        add_local(c, s->e->name, c->t_dyn, s->e->npos)->declared = true;
+    if (s->want.k == W_NOVALUE)
+        return NULL;
+    TExpr *value = tx_null(c, s->e->pos);
+    value->t = c->t_dyn;
+    return value;
+}
+
+/* Types e as if it were the only statement of a block. */
+static TExpr *type_alone(Compiler *c, Expr *e, WithType w) {
+    Statement s = {.e = e, .want = w};
+    if (recover(c, type_statement, &s) || (s.out = broken_statement(c, &s)))
+        return s.out;
+    return tx_block(c, NULL, 0, c->t_void, e->pos);
+}
+
 /* The last statement gives the block its type and gets its expectation. The caller restores the
  * locals. */
 static TExpr *type_block(Compiler *c, Expr *e, WithType w) {
@@ -304,10 +335,10 @@ static TExpr *type_block(Compiler *c, Expr *e, WithType w) {
     VEC(TExpr *) out = {0};
     Type *t = c->t_void;
     for (int i = 0; i < n; i++) {
-        Expr *statement = e->args.v[i];
-        WithType want = i == n - 1 ? w : WNONE;
-        TExpr *x =
-            statement->k == E_VARS ? type_expr(c, statement, want) : type_apart(c, statement, want);
+        Statement s = {.e = e->args.v[i], .want = i == n - 1 ? w : WNONE};
+        if (!recover(c, type_statement, &s) && !(s.out = broken_statement(c, &s)))
+            continue;
+        TExpr *x = s.out;
         t = x->t;
         if (is_split_vars(x)) {
             for (int k = 0; k < x->nargs; k++)
@@ -664,41 +695,61 @@ static TExpr *type_var_init(Compiler *c, VarDecl *v, Type *t, Pos p) {
     return init;
 }
 
-/* "var a = 1, b;" is one declaration, or a block of them that type_block() spreads out. */
-static TExpr *type_vars(Compiler *c, Expr *e) {
-    TExpr **out = arena_alloc(CA(c), sizeof *out * (size_t)e->vars.n);
-    int n = 0;
-    for (int i = 0; i < e->vars.n; i++) {
-        VarDecl *v = &e->vars.v[i];
-        check_var_name(c, v->name, v->pos, "Variable");
-        Type *t = v->type ? load_ctype(c, c->sc, v->type) : ty_mono(c);
-        if (!v->type)
-            VPUSH(CA(c), &c->open_monos, ((OpenMono){t, e->pos}));
-        if (v->type && !v->init && is_void(c, t))
-            FAIL(c, "INVALID_VALUE", v->pos, "Variables of type Void are not allowed");
-        TExpr *init = v->init ? type_var_init(c, v, t, e->pos) : NULL;
+typedef struct VarStatement {
+    Expr *e;
+    VarDecl *v;
+    TExpr *out;
+} VarStatement;
 
-        /* Haxe 4.3.7 specializes @:generic methods before promoting local statics. Their copies
-         * are ordinary locals, so the initializer must stay in the body where new T(...) can
-         * acquire its constructor. */
-        bool was_static = false;
-        if (v->is_static && !(c->sc->field && (c->sc->field->flags & FF_GENERIC))) {
-            if (!c->sc->cls || !TEMPLATE(c->sc->cls)) {
-                out[n++] = declare_static_local(c, v, t, init, e->pos);
-                continue;
-            }
-            /* A generic class still checks the initializer in the template. Its specialized
-             * bodies have no shared static field. */
-            was_static = init != NULL;
+static void type_var(Compiler *c, void *ud) {
+    VarStatement *s = ud;
+    Expr *e = s->e;
+    VarDecl *v = s->v;
+    check_var_name(c, v->name, v->pos, "Variable");
+    Type *t = v->type ? load_ctype(c, c->sc, v->type) : ty_mono(c);
+    if (!v->type)
+        VPUSH(CA(c), &c->open_monos, ((OpenMono){t, e->pos}));
+    if (v->type && !v->init && is_void(c, t))
+        FAIL(c, "INVALID_VALUE", v->pos, "Variables of type Void are not allowed");
+    TExpr *init = v->init ? type_var_init(c, v, t, e->pos) : NULL;
+
+    /* Haxe 4.3.7 specializes @:generic methods before promoting local statics. Their copies
+     * are ordinary locals, so the initializer must stay in the body where new T(...) can
+     * acquire its constructor. */
+    bool was_static = false;
+    if (v->is_static && !(c->sc->field && (c->sc->field->flags & FF_GENERIC))) {
+        if (!c->sc->cls || !TEMPLATE(c->sc->cls)) {
+            s->out = declare_static_local(c, v, t, init, e->pos);
+            return;
         }
-        Var *l = add_local(c, v->name, t, v->pos);
-        l->was_static = was_static;
-        l->meta = v->meta;
-        l->is_final = v->is_final;
-        l->declared = init != NULL;
-        out[n++] = tx_var(c, l, init, e->pos);
-        if (ty_follow(c, t)->k == TY_MONO)
-            VPUSH(CA(c), &c->open_vars, l);
+        /* A generic class still checks the initializer in the template. Its specialized
+         * bodies have no shared static field. */
+        was_static = init != NULL;
+    }
+    Var *l = add_local(c, v->name, t, v->pos);
+    l->was_static = was_static;
+    l->meta = v->meta;
+    l->is_final = v->is_final;
+    l->declared = init != NULL;
+    s->out = tx_var(c, l, init, e->pos);
+    if (ty_follow(c, t)->k == TY_MONO)
+        VPUSH(CA(c), &c->open_vars, l);
+}
+
+/* "var a = 1, b;" is one declaration, or a block of them that type_block() spreads out. A variable
+ * with an error is Dynamic, so that its uses are no errors as well. */
+static TExpr *type_vars(Compiler *c, Expr *e) {
+    int n = e->vars.n;
+    TExpr **out = arena_alloc(CA(c), sizeof *out * (size_t)n);
+    for (int i = 0; i < n; i++) {
+        VarStatement s = {.e = e, .v = &e->vars.v[i]};
+        if (recover(c, type_var, &s)) {
+            out[i] = s.out;
+            continue;
+        }
+        Var *l = add_local(c, s.v->name, c->t_dyn, s.v->pos);
+        l->declared = true;
+        out[i] = tx_var(c, l, NULL, e->pos);
     }
     if (n == 1)
         return out[0];
@@ -757,11 +808,14 @@ static TExpr *default_value(Compiler *c, FunArg *a, Type *t) {
         return a->opt ? tx_null(c, a->pos) : NULL;
     Local *save = c->locals;
     bool in = c->in_default;
+    const int nerrors = c->k->errors.n;
     c->in_default = true;
     TExpr *e = type_expr(c, a->value, WTYPE(t));
     e = coerce(c, e, t, a->value->pos);
     c->in_default = in;
     c->locals = save;
+    if (c->k->errors.n > nerrors) /* there is no value to look at */
+        return tx_null(c, a->pos);
 
     TExpr *constant;
     if (is_const_expr(e)) {
@@ -810,6 +864,11 @@ static bool has_super_call(TExpr *e) {
 static bool is_rest_type(Compiler *c, Type *t) {
     t = ty_follow(c, t);
     return t->k == TY_INST && same_type_path(t->i.d, "haxe.Rest");
+}
+
+static void check_missing_return(Compiler *c, void *ud) {
+    TFunc *fn = ud;
+    missing_return(c, fn->body, fn->ret);
 }
 
 /* Types the parameters and the body of a function in a context of its own. self is the receiver
@@ -865,7 +924,7 @@ static TFunc *type_body(Compiler *c, FnSpec *s, Pos p, Var *self) {
     if (ret->k == TY_MONO && !fc.saw_return)
         unify_or_fail(c, ret, c->t_void, p);
     else if (!is_void(c, ret))
-        missing_return(c, tf->body, s->ret);
+        recover(c, check_missing_return, tf);
     c->fn = outer;
     c->locals = save;
     return tf;
@@ -2985,7 +3044,9 @@ static Type *load_catch_type(Compiler *c, Expr *e, const Catch *clause, Type *t,
 
 static TExpr *type_try(Compiler *c, Expr *e, WithType w) {
     int n = e->catches.n;
-    TExpr *tried = body_expr(c, e->a, w);
+    Local *outer = c->locals;
+    TExpr *tried = type_alone(c, e->a, w);
+    c->locals = outer;
     if (!n)
         return tried;
     if (!c->catch_support) {
@@ -3010,7 +3071,7 @@ static TExpr *type_try(Compiler *c, Expr *e, WithType w) {
         Var *v = add_local(c, clause->name, t, clause->npos);
         v->declared = true;
         r->catches[i].v = v;
-        r->catches[i].body = type_apart(c, clause->body, w);
+        r->catches[i].body = type_alone(c, clause->body, w);
         c->locals = save;
     }
 
@@ -3027,6 +3088,27 @@ static TExpr *type_try(Compiler *c, Expr *e, WithType w) {
     for (int i = 0; i < n; i++)
         r->catches[i].body = meet[last_catch_at + n - 1 - i];
     return r;
+}
+
+typedef struct ReturnValue {
+    Expr *e;
+    bool implicit;
+    Pos p;
+    TExpr *out;
+} ReturnValue;
+
+static void type_return_value(Compiler *c, void *ud) {
+    ReturnValue *r = ud;
+    Type *ret = c->fn->ret;
+    WithType want = is_void(c, ret) ? WVAL : WTYPE(ret);
+    want.implicit = r->implicit;
+    if (r->implicit && is_void(c, ret))
+        want = WNONE;
+    c->fn_value_ok = true;
+    TExpr *x = type_expr(c, r->e, want);
+    if (x->k == X_SUPER)
+        FAIL(c, "INVALID_VALUE", x->pos, "Cannot use super as value");
+    r->out = r->implicit && is_void(c, ret) ? x : coerce(c, x, ret, r->p);
 }
 
 /* implicit: the result of an arrow function, which may be Void without being a statement. */
@@ -3051,19 +3133,18 @@ static TExpr *type_return(Compiler *c, Expr *e, WithType w, bool implicit) {
         return r;
     }
 
-    WithType want = is_void(c, f->ret) ? WVAL : WTYPE(f->ret);
-    want.implicit = implicit;
-    if (implicit && is_void(c, f->ret))
-        want = WNONE;
+    ReturnValue value = {.e = e->a, .implicit = implicit, .p = p};
     bool old = c->fn_value_ok;
-    c->fn_value_ok = true;
-    TExpr *x = type_expr(c, e->a, want);
+    bool ok = recover(c, type_return_value, &value);
     c->fn_value_ok = old;
-    if (x->k == X_SUPER)
-        FAIL(c, "INVALID_VALUE", x->pos, "Cannot use super as value");
+    if (!ok) { /* the function still returns something, of a type that nobody knows */
+        f->saw_return = true;
+        r->a = tx_null(c, p);
+        return r;
+    }
+    TExpr *x = value.out;
     if (implicit && is_void(c, f->ret))
         return x;
-    x = coerce(c, x, f->ret, p);
     f->saw_return = true;
     if (is_void(c, x->t) && is_void(c, f->ret)) {
         /* "return f();" of a Void call: {f(); return;} */
@@ -3609,12 +3690,14 @@ typedef struct BodyState {
     Atom *arg_name;
     bool untyped, priv_access, fn_value_ok, eq_under, in_default;
     int depth, bypass;
+    int trying;
     /* lengths of lists: what lies above them belongs to this body */
     int cast_fields, open_monos, literals, trail, open_vars;
 } BodyState;
 
 static BodyState enter_field_body(Compiler *c, Field *f) {
     const BodyState outer = {
+        .trying = begin_declaration(c),
         .sc = c->sc,
         .fn = c->fn,
         .locals = c->locals,
@@ -3670,6 +3753,7 @@ static void leave_field_body(Compiler *c, const BodyState *outer) {
     c->k->depth = outer->depth;
     c->bypass = outer->bypass;
     c->cast_fields.n = outer->cast_fields;
+    end_declaration(c, outer->trying);
 }
 
 /* Whether a method of the program was written without a body where it needs one. */
@@ -3735,6 +3819,7 @@ static void type_field_init(Compiler *c, Field *f) {
         .ret = c->t_dyn,
     };
     c->fn = &fc;
+    const int nerrors = c->k->errors.n;
     check_may_have_init(c, f);
     Type *want = is_enum_value ? d->under : f->type;
     TExpr *e = type_expr(c, fd->init, WTYPE(want));
@@ -3750,7 +3835,7 @@ static void type_field_init(Compiler *c, Field *f) {
             if (value && value->k != X_NULL)
                 e = cast_expr(c, e, want, e->pos); /* null keeps the type it was given */
         }
-        if (f->read == ACC_INLINE && !fold_value(c, e))
+        if (f->read == ACC_INLINE && c->k->errors.n == nerrors && !fold_value(c, e))
             FAIL(c, "INLINE", fd->pos, "Inline variable initialization must be a constant value");
         if (fd->type)
             unify_or_fail(c, f->type, ty_inst_monos(c, d), fd->pos);
@@ -3764,6 +3849,10 @@ static void type_field_init(Compiler *c, Field *f) {
     if (!is_enum_value && fd->init->k != E_PAREN)
         e = float_constant(c, e, f->type);
     f->expr = e;
+    if (c->k->errors.n > nerrors) { /* there is no value to look at */
+        c->fn = NULL;
+        return;
+    }
     VPUSH(CA(c), &c->flows, ((FlowCheck){e, NULL, f->scope})); /* it may hold functions */
     if (f->read == ACC_INLINE) {
         f->constant = fold_value(c, e);
@@ -3804,6 +3893,10 @@ static void wrap_abstract_ctor(Compiler *c, TFunc *tf, Var *self, Decl *d, Pos p
     tf->ret = d->self;
 }
 
+static void check_override_of(Compiler *c, void *ud) {
+    check_overriding(c, ud);
+}
+
 static void type_method_body(Compiler *c, Field *f, const BodyState *outer) {
     const FieldDecl *fd = f->ast;
     Decl *d = f->owner;
@@ -3832,7 +3925,7 @@ static void type_method_body(Compiler *c, Field *f, const BodyState *outer) {
     } else if (is_ctor) {
         Type *owner;
         if (d->super && find_ctor(c, d->super, &owner) && !has_super_call(tf->body))
-            FAIL(c, "CONSTRUCTOR", fd->fn->body->pos, "Missing super constructor call");
+            FAIL_LATER(c, "CONSTRUCTOR", fd->fn->body->pos, "Missing super constructor call");
     }
     f->expr = tx(c, X_FUNC, f->type, f->pos);
     f->expr->fn = tf;
@@ -3850,7 +3943,7 @@ static void type_method_body(Compiler *c, Field *f, const BodyState *outer) {
     }
     close_literals(c, outer->literals);
     close_open_monos(c, outer->open_monos);
-    check_overriding(c, f);
+    recover(c, check_override_of, f);
 }
 
 /* Types the initializer or function of a field into f->expr, once. While that runs f->body is 1:

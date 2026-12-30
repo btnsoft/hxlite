@@ -1,0 +1,69 @@
+{
+  "files": {
+    "Statements.hx": "class Statements {\n    static function count(n:Int):Int {\n        var twice:Int = \"two\";\n        missing(twice);\n        return n + twice;\n    }\n    static function main() {\n        var lost = unknown;\n        lost.anything();\n        if (count(1) > 0) {\n            first;\n            second;\n        }\n        [1, 2].nothing(third);\n        count(\"text\");\n    }\n}\n",
+    "Returns.hx": "class Returns {\n    static function text():String {\n        return 1;\n    }\n    static function number(v:Bool):Int {\n        if (v) return \"one\";\n    }\n    static function main() {\n        text();\n        number(true);\n    }\n}\n",
+    "Cases.hx": "class Cases {\n    static function main() {\n        var n = 3;\n        switch n {\n            case 1: first;\n            case 2: second;\n            case _: n = \"three\";\n        }\n        try fourth catch (e) e.fifth;\n    }\n}\n",
+    "Classes.hx": "interface Shape {\n    function area():Float;\n    function name():String;\n}\nclass Square implements Shape {\n    public function new() {}\n}\nclass Circle extends Square {\n    public function new() super();\n    override function radius():Float return 1;\n}\nclass Classes {\n    static var size(get, never):Int;\n    static function main() {\n        trace(size);\n        new Circle().corners;\n    }\n}\n",
+    "Imports.hx": "import nowhere.Thing;\nimport haxe.ds.Nothing;\n\nclass Imports {\n    static function main() {\n        var a:Thing = null;\n        new Nothing();\n        Thing.start();\n        other;\n    }\n}\n",
+    "Defaults.hx": "class Defaults {\n    static inline var SIZE = { missing; 4; };\n    static function main() {\n        trace(SIZE);\n        other;\n    }\n}\n",
+    "Once.hx": "class Once {\n    static function each(values:Array<Int>) {\n        for (v in values) v.wrong;\n    }\n    static function main() {\n        each([1]);\n        each([2]);\n        var f = (n:Int) -> n.wrong;\n        f(1);\n    }\n}\n"
+  },
+  "cases": {
+    "several_errors_statements": {
+      "args": [
+        "check",
+        "Statements.hx"
+      ],
+      "exit": 1,
+      "stderr": "Statements.hx:3:9: error[TYPE_MISMATCH] String should be Int\nStatements.hx:4:9: error[NAME_UNKNOWN] Unknown identifier : missing\nStatements.hx:8:20: error[NAME_UNKNOWN] Unknown identifier : unknown\nStatements.hx:11:13: error[NAME_UNKNOWN] Unknown identifier : first\nStatements.hx:12:13: error[NAME_UNKNOWN] Unknown identifier : second\nStatements.hx:14:16: error[FIELD_NOT_FOUND] Array<Int> has no field nothing\nStatements.hx:14:24: error[NAME_UNKNOWN] Unknown identifier : third\nStatements.hx:15:15: error[TYPE_MISMATCH] String should be Int\nFor function argument 'n'\n"
+    },
+    "several_errors_returns": {
+      "args": [
+        "check",
+        "Returns.hx"
+      ],
+      "exit": 1,
+      "stderr": "Returns.hx:3:9: error[TYPE_MISMATCH] Int should be String\nReturns.hx:6:16: error[TYPE_MISMATCH] String should be Int\nReturns.hx:6:9: error[MISSING_RETURN] Missing return: Int\n"
+    },
+    "several_errors_cases": {
+      "args": [
+        "check",
+        "Cases.hx"
+      ],
+      "exit": 1,
+      "stderr": "Cases.hx:5:21: error[NAME_UNKNOWN] Unknown identifier : first\nCases.hx:6:21: error[NAME_UNKNOWN] Unknown identifier : second\nCases.hx:7:21: error[TYPE_MISMATCH] String should be Int\nCases.hx:9:13: error[NAME_UNKNOWN] Unknown identifier : fourth\nCases.hx:9:32: error[FIELD_NOT_FOUND] haxe.Exception has no field fifth\n"
+    },
+    "several_errors_classes": {
+      "args": [
+        "check",
+        "Classes.hx"
+      ],
+      "exit": 1,
+      "stderr": "Classes.hx:13:5: error[MISSING_FIELD] Method get_size required by property size is missing\nClasses.hx:5:7: error[MISSING_FIELD] Field area needed by Shape is missing\nClasses.hx:5:7: error[MISSING_FIELD] Field name needed by Shape is missing\nClasses.hx:10:23: error[OVERRIDE] Field radius is declared 'override' but doesn't override any field\nClasses.hx:16:22: error[FIELD_NOT_FOUND] Circle has no field corners\n"
+    },
+    "several_errors_imports": {
+      "args": [
+        "check",
+        "Imports.hx"
+      ],
+      "exit": 1,
+      "stderr": "Imports.hx:1:8: error[TYPE_NOT_FOUND] Type not found : nowhere.Thing\nImports.hx:2:8: error[TYPE_NOT_FOUND] Type not found : haxe.ds.Nothing\nImports.hx:9:9: error[NAME_UNKNOWN] Unknown identifier : other\n"
+    },
+    "several_errors_defaults": {
+      "args": [
+        "check",
+        "Defaults.hx"
+      ],
+      "exit": 1,
+      "stderr": "Defaults.hx:2:32: error[NAME_UNKNOWN] Unknown identifier : missing\nDefaults.hx:5:9: error[NAME_UNKNOWN] Unknown identifier : other\n"
+    },
+    "several_errors_once": {
+      "args": [
+        "check",
+        "Once.hx"
+      ],
+      "exit": 1,
+      "stderr": "Once.hx:3:29: error[FIELD_NOT_FOUND] Int has no field wrong\nOnce.hx:8:30: error[FIELD_NOT_FOUND] Int has no field wrong\n"
+    }
+  }
+}

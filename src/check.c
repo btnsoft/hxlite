@@ -513,8 +513,18 @@ static void check_requested_accessors(Compiler *c, Decl *d, Field *f, Decl *in) 
     }
 }
 
+typedef struct InterfaceField {
+    Decl *d;
+    Type *it;
+    Field *f;
+} InterfaceField;
+
 /* Finds what d has for one field of the interface instance `it` and queues the comparison. */
-static void check_interface_field(Compiler *c, Decl *d, Type *it, Field *f) {
+static void check_interface_field(Compiler *c, void *ud) {
+    const InterfaceField *q = ud;
+    Decl *d = q->d;
+    Type *it = q->it;
+    Field *f = q->f;
     Decl *in = it->i.d;
     Type *t = field_type_in(c, f, it);
     Type *owner = NULL;
@@ -558,8 +568,10 @@ static void check_interface(Compiler *c, Decl *d, Type *it, int depth) {
         memcpy(sorted, in->fields.v, sizeof *sorted * (size_t)in->fields.n);
     qsort(sorted, (size_t)in->fields.n, sizeof *sorted, by_name);
     for (int i = 0; i < in->fields.n; i++) {
-        for (int k = 0; k < overload_count(sorted[i]); k++)
-            check_interface_field(c, d, it, get_overload(sorted[i], k));
+        for (int k = 0; k < overload_count(sorted[i]); k++) {
+            InterfaceField q = {d, it, get_overload(sorted[i], k)};
+            recover(c, check_interface_field, &q);
+        }
     }
 }
 
@@ -618,25 +630,29 @@ static const char *show_method(Compiler *c, Field *f) {
 
 /* The methods follow the error. The classic format shows where each of them is declared. */
 static _Noreturn void fail_unimplemented(Compiler *c, Decl *d, const MissingMethods *list) {
+    Core *k = c->k;
     bool one = list->n == 1;
-    const char *advice = hx_sprintf(c->k, "Implement %s or make %s abstract as well",
-                                    one ? "it" : "them", d->name->s);
-    const char *more = "";
-    if (c->k->classic)
-        note(c->k, false, "", d->npos, advice);
-    else
-        more = hx_join(c->k, "\n", advice, "");
-    for (int i = 0; i < list->n; i++) {
+    char *advice = hx_sprintf(k, "Implement %s or make %s abstract as well", one ? "it" : "them",
+                              d->name->s);
+    const char *more = k->classic ? "" : hx_join(k, "\n", advice, "");
+    Diag *lines = NULL; /* of the classic format */
+    for (int i = list->n - 1; i >= 0; i--) {
         Field *f = list->v[i].f;
-        const char *method = show_method(c, f);
-        if (c->k->classic)
-            note(c->k, false, "", f->npos, hx_join(c->k, "... ", method, ""));
-        else
-            more = hx_join(c->k, more, "\n", method);
+        Diag *line = ANEW(CA(c), Diag);
+        *line = (Diag){.pos = f->npos, .msg = hx_join(k, "... ", show_method(c, f), ""),
+                       .next = lines};
+        lines = line;
     }
-    FAIL(c, "MISSING_FIELD", d->npos,
-         "This class extends abstract class %s but doesn't implement the following method%s%s",
-         d->super->i.d->path->s, one ? "" : "s", more);
+    for (int i = 0; i < list->n && !k->classic; i++)
+        more = hx_join(k, more, "\n", show_method(c, list->v[i].f));
+    hx_describe(k, "MISSING_FIELD", d->npos,
+                "This class extends abstract class %s but doesn't implement the following method%s%s",
+                d->super->i.d->path->s, one ? "" : "s", more);
+    if (k->classic) {
+        k->diag.next = ANEW(CA(c), Diag);
+        *k->diag.next = (Diag){.pos = d->npos, .msg = advice, .next = lines};
+    }
+    hx_rethrow(k);
 }
 
 /* LC_ABSTRACT: a class that is not abstract has every method its abstract parents ask for. */
@@ -740,6 +756,7 @@ static _Noreturn void fail_missing_accessor(Compiler *c, Decl *d, Field *f, Atom
         FAIL(c, "INVALID_DECLARATION", other->pos,
              "Method %s is no valid accessor for %s because it is %sstatic", name->s, f->name->s,
              is_static ? "not " : "");
+    VPUSH(CA(c), &c->lost_names, name);
     FAIL(c, "MISSING_FIELD", f->pos, "Method %s required by property %s is missing", name->s,
          f->name->s);
 }
@@ -808,16 +825,21 @@ void check_setter(Compiler *c, Field *f) {
     c->sc = old;
 }
 
+static void check_property(Compiler *c, void *ud) {
+    Field *f = ud;
+    if (has_setter(f))
+        check_accessor(c, f->owner, f, true, false);
+    if (has_getter(f))
+        check_accessor(c, f->owner, f, false, false);
+}
+
 static void check_properties(Compiler *c, Decl *d) {
     for (int is_static = 0; is_static < 2; is_static++) {
         for (int i = 0; i < (is_static ? d->statics.n : d->fields.n); i++) {
             Field *f = is_static ? d->statics.v[i] : d->fields.v[i];
             if (f->owner != d || f->kind != F_VAR || !f->ast || f->ast->kind != FD_PROP)
                 continue;
-            if (has_setter(f))
-                check_accessor(c, d, f, true, false);
-            if (has_getter(f))
-                check_accessor(c, d, f, false, false);
+            recover(c, check_property, f);
         }
     }
 }
@@ -995,7 +1017,8 @@ void add_final_check(Compiler *c, Decl *d) {
     add_late_check(c, (LateCheck){.k = LC_FINALS, .stage = 2, .d = d});
 }
 
-static void run_late_check(Compiler *c, const LateCheck *q) {
+static void run_late_check(Compiler *c, void *ud) {
+    const LateCheck *q = ud;
     Decl *d = q->d;
     Scope *old = c->sc;
     c->sc = scope_new(c, d->mod, d, NULL, tp_push(c, &d->params, NULL));
@@ -1036,8 +1059,13 @@ void run_late_checks(Compiler *c) {
             round[i].d->mod->late = i;
         qsort(round, (size_t)n, sizeof *round, by_late_order);
         for (int i = 0; i < n; i++)
-            run_late_check(c, &round[i]);
+            recover(c, run_late_check, &round[i]);
     }
+}
+
+static void check_override_in_scope(Compiler *c, void *ud) {
+    Field *f = ud;
+    check_override(c, f->owner, f);
 }
 
 /* Methods are compared with those they override by check_overriding(), after their bodies. */
@@ -1049,10 +1077,10 @@ static void check_overridden_vars(Compiler *c, Decl *d) {
                 continue;
             if (d->super) {
                 if (f->kind == F_VAR)
-                    check_override(c, d, f);
+                    recover(c, check_override_in_scope, f);
             } else if (f->flags & FF_OVERRIDE) {
-                FAIL(c, "OVERRIDE", f->pos,
-                     "Invalid modifier: override on field of class that has no parent");
+                FAIL_LATER(c, "OVERRIDE", f->pos,
+                       "Invalid modifier: override on field of class that has no parent");
             }
         }
     }
@@ -1236,7 +1264,8 @@ static void check_not_overridden(Compiler *c, const InlineCheck *q) {
     }
 }
 
-static void check_inline_request(Compiler *c, const InlineCheck *q) {
+static void check_inline_request(Compiler *c, void *ud) {
+    const InlineCheck *q = ud;
     Field *f = q->f;
     if (f->expr && f->expr->k == X_FUNC) {
         TExpr *r = find_early_return(f->expr->fn->body, true);
@@ -1265,5 +1294,5 @@ void check_types_done(Compiler *c) {
         FAIL(c, "RECURSIVE_TYPE", c->abs_cycles.v[0]->pos,
              "Abstract underlying type cannot be recursive");
     for (int i = 0; i < c->inline_checks.n; i++)
-        check_inline_request(c, &c->inline_checks.v[i]);
+        recover(c, check_inline_request, &c->inline_checks.v[i]);
 }

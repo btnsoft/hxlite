@@ -87,12 +87,8 @@ static void reset_program(VM *vm) {
     arena_free(&vm->code);
 }
 
-/* Makes the diagnostic of k the error of the VM: the error comes first, what macros had to say
- * after it. `fallback` names the file for an error without a place, or is NULL. */
-static void format_diag(VM *vm, Core *k, const char *fallback, Buf *notes) {
-    Buf b;
-    buf_init(&b, &vm->mem);
-    Diag *d = &k->diag;
+/* Appends one error. `fallback` names the file for one without a place, or is NULL. */
+static void show_error(VM *vm, const Core *k, Buf *b, const Diag *d, const char *fallback) {
     SrcFile *f = d->pos.f;
     int lo = d->pos.lo;
     /* a place in interpolated code is shown in the file that contains the literal */
@@ -101,13 +97,25 @@ static void format_diag(VM *vm, Core *k, const char *fallback, Buf *notes) {
         f = f->outer;
     }
     if (k->classic || (!f && lo < 0 && vm->invocation)) {
-        classic_message(&b, d->pos, "", d->msg ? d->msg : "");
+        classic_message(b, d->pos, "", d->msg ? d->msg : "");
     } else {
         if (f)
-            buf_printf(&b, "%s:%d:%d: ", f->path, src_line(f, lo), src_col(f, lo));
+            buf_printf(b, "%s:%d:%d: ", f->path, src_line(f, lo), src_col(f, lo));
         else if (fallback)
-            buf_printf(&b, "%s:1:1: ", fallback);
-        buf_printf(&b, "error[%s] %s", d->code, d->msg ? d->msg : "");
+            buf_printf(b, "%s:1:1: ", fallback);
+        buf_printf(b, "error[%s] %s", d->code, d->msg ? d->msg : "");
+    }
+}
+
+/* Makes the errors of k the error of the VM, in the order they were found. What macros had to say
+ * follows them. */
+static void format_errors(VM *vm, const Core *k, const char *fallback, Buf *notes) {
+    Buf b;
+    buf_init(&b, &vm->mem);
+    for (int i = 0; i < k->errors.n; i++) {
+        if (i)
+            buf_putc(&b, '\n');
+        show_error(vm, k, &b, &k->errors.v[i], fallback);
     }
     if (notes->n) {
         buf_putc(&b, '\n');
@@ -235,13 +243,13 @@ static Module *load_modules(Compiler *c, Atom *path, const BuildOptions *opt, De
 }
 
 /* Types every body. onAfterTyping runs again with the new types as long as its listeners add some,
- * and not at all once an error is waiting in Core.late. */
+ * and not at all once there is an error. */
 static void type_program(Compiler *c, Module *m) {
     Core *k = c->k;
     compile_all(c, m);
     check_types_done(c);
     int seen = -1;
-    while (macro_listens(c, MACRO_AFTER_TYPING) && !k->late.set && seen != c->decls.n) {
+    while (macro_listens(c, MACRO_AFTER_TYPING) && !k->errors.n && seen != c->decls.n) {
         seen = c->decls.n;
         macro_hook(c, MACRO_AFTER_TYPING, NULL);
         c->announced = seen;
@@ -250,18 +258,21 @@ static void type_program(Compiler *c, Module *m) {
     }
 }
 
-/* Checks that need the whole typed program. An error that a macro reported and survived counts
- * now, after those that the checks find. */
-static void check_program(Compiler *c) {
+/* Ends the build when there are errors that it went on after. */
+static void stop_after_errors(Compiler *c) {
     Core *k = c->k;
+    if (!k->errors.n)
+        return;
+    k->diag = k->errors.v[0];
+    hx_rethrow(k);
+}
+
+/* Checks that need the whole typed program, and one without mistakes. */
+static void check_program(Compiler *c) {
     check_std_names(c);
     check_null_safety(c);
     check_flows(c);
     check_inlined_voids(c);
-    if (k->late.set) {
-        k->diag = k->late;
-        hx_rethrow(k);
-    }
 }
 
 /* Whether onAfterGenerate waits until main has run, as the CLI wants it for a program it starts. */
@@ -355,7 +366,9 @@ static bool build_program(VM *vm, Core *k, Compiler *c, const BuildInput *in) {
     Decl *main = NULL;
     Module *m = load_modules(c, path, opt, &main);
     type_program(c, m);
+    stop_after_errors(c);
     check_program(c);
+    stop_after_errors(c);
 
     main = find_entry_point(vm, c, m, main);
     c->entry = main ? decl_static(c, main, ATOM(c, "main")) : NULL;
@@ -398,15 +411,14 @@ static bool build_program(VM *vm, Core *k, Compiler *c, const BuildInput *in) {
     return true;
 }
 
-/* Turns the diagnostic that ended a build into the error of the VM. */
+/* Turns the errors of a build into the error of the VM. The one that ended it is in Core.diag. */
 static void report_failed_build(VM *vm, Core *k, const char *file) {
     Buf notes;
     buf_init(&notes, &vm->mem);
     show_notes(k, &notes);
     mac_release(vm);
-    if (k->late.set)
-        k->diag = k->late;
-    format_diag(vm, k, file, &notes);
+    add_errors(k, &k->errors, &k->diag);
+    format_errors(vm, k, file, &notes);
     buf_free(&notes);
     vm->gc_off = false;
 }

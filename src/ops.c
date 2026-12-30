@@ -230,7 +230,8 @@ const char *arg_note(Compiler *c) {
                       c->arg_name->s);
 }
 
-_Noreturn void unify_fail(Compiler *c, Type *a, Type *b, Pos p) {
+/* Puts the reason why a does not unify with b into c->k->diag. */
+static void describe_mismatch(Compiler *c, Type *a, Type *b, Pos p) {
     if (!c->ue.n) {
         UErr e = {.k = UE_CANNOT, .a = a, .b = b};
         VPUSH(CA(c), &c->ue, e);
@@ -238,7 +239,21 @@ _Noreturn void unify_fail(Compiler *c, Type *a, Type *b, Pos p) {
     const char *code;
     char *m = unify_message(c, &code);
     bool nested = !strncmp(m, "error: ", 7); /* this form stands alone */
-    FAIL(c, code, p, "%s%s", m, nested ? "" : arg_note(c));
+    NAME_ARGUMENT(c);
+    hx_describe(c->k, code, p, "%s%s", m, nested ? "" : arg_note(c));
+}
+
+_Noreturn void unify_fail(Compiler *c, Type *a, Type *b, Pos p) {
+    describe_mismatch(c, a, b, p);
+    hx_rethrow(c->k);
+}
+
+/* The mismatch of an argument ends the call, any other leaves the types as they are written. */
+static void report_mismatch(Compiler *c, Type *a, Type *b, Pos p) {
+    describe_mismatch(c, a, b, p);
+    if (c->arg_name)
+        hx_rethrow(c->k);
+    go_on_or_leave(c);
 }
 
 void unify_or_raise(Compiler *c, Type *a, Type *b, Pos p) {
@@ -248,6 +263,12 @@ void unify_or_raise(Compiler *c, Type *a, Type *b, Pos p) {
 
 /* Untyped code may put anything anywhere, except into the arguments of a call. */
 void unify_or_fail(Compiler *c, Type *a, Type *b, Pos p) {
+    if (!ty_unify(c, a, b) && !c->untyped)
+        report_mismatch(c, a, b, p);
+}
+
+/* What does not fit into a pattern makes the case useless, so nothing goes on with it. */
+void unify_pattern(Compiler *c, Type *a, Type *b, Pos p) {
     if (!ty_unify(c, a, b) && !c->untyped)
         unify_fail(c, a, b, p);
 }
@@ -665,9 +686,11 @@ static TExpr *coerce_or_fail(Compiler *c, TExpr *e, Type *t, Pos p, bool strict)
         return apply_cast(c, e, t, &h, p);
     if (ty_unify(c, e->t, t))
         return e; /* an unknown type may have been settled on the way */
-    if (!strict && c->untyped)
-        return e;
-    unify_fail(c, e->t, t, p);
+    if (strict)
+        unify_fail(c, e->t, t, p);
+    if (!c->untyped)
+        report_mismatch(c, e->t, t, p);
+    return e;
 }
 
 TExpr *coerce(Compiler *c, TExpr *e, Type *t, Pos p) {

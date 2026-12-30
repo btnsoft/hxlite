@@ -545,17 +545,23 @@ void check_flow(Compiler *c, TExpr *body, Var *abs_this) {
     walk(&a, body);
 }
 
-/* Looks for locals without a value once all bodies are known to be right, so that errors of typing
- * come first. Each body is checked in its own scope, whose @:haxe.warning settings warn() asks. */
-void check_flows(Compiler *c) {
+/* A body is checked in its own scope, whose @:haxe.warning settings warn() asks. */
+static void check_one_flow(Compiler *c, void *ud) {
+    const FlowCheck *q = ud;
     Scope *old = c->sc;
+    c->sc = q->sc;
+    check_flow(c, q->body, q->self);
+    c->sc = old;
+}
+
+/* Looks for locals without a value once all bodies are known to be right, so that errors of typing
+ * come first. */
+void check_flows(Compiler *c) {
     for (int i = 0; i < c->flows.n; i++) {
         FlowCheck q = c->flows.v[i];
-        c->sc = q.sc;
-        check_flow(c, q.body, q.self);
+        recover(c, check_one_flow, &q);
     }
     c->flows.n = 0;
-    c->sc = old;
 }
 
 /* ---- inline constructors ----

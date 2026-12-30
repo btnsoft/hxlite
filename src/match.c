@@ -148,7 +148,7 @@ static Var *bind_name(PCtx *x, Atom *name, Type *t, Pos p, bool is_final) {
             FAIL(c, "PATTERN", p, "Variable %s must appear exactly once in each sub-pattern",
                  name->s);
         v = first->v;
-        unify_or_fail(c, t, v->type, first->pos);
+        unify_pattern(c, t, v->type, first->pos);
     } else {
         v = add_local(c, name, t, p);
         v->declared = true;
@@ -283,7 +283,7 @@ static Pat *type_constant_pattern(PCtx *x, Expr *e, Type *t, bool *mutable, bool
         if (!found)
             FAIL(c, "PATTERN", e->pos, "Cannot use this type as a value");
     }
-    unify_or_fail(c, found, t, e->pos);
+    unify_pattern(c, found, t, e->pos);
     p->pos = e->pos;
     return p;
 }
@@ -533,7 +533,7 @@ static Pat *type_call_pattern(PCtx *x, Expr *e, Type *t) {
         ft = ty_follow(c, inst_params(c, &ctor->owner->params, own, NULL));
         VPUSH(CA(c), &x->ctors, ((OpenedParams){&ctor->params, monos}));
     }
-    unify_or_fail(c, ft->fn.ret, t, e->pos);
+    unify_pattern(c, ft->fn.ret, t, e->pos);
 
     Pat *p = new_pattern(c, P_CON, e->a->pos);
     p->ck = C_ENUM;
@@ -604,7 +604,7 @@ static Pat *type_literal_pattern(PCtx *x, Expr *e, Type *t) {
              "String interpolation is not allowed in case patterns");
     TExpr *value = type_expr(c, e, WVAL);
     if (!is_any_type(c, t))
-        unify_or_fail(c, value->t, t, p);
+        unify_pattern(c, value->t, t, p);
     return new_const_pattern(c, value, p);
 }
 
@@ -615,7 +615,7 @@ static Pat *type_negative_pattern(PCtx *x, Expr *e, Type *t) {
     TExpr *value = fold_const(c, type_expr(c, e, WVAL));
     if (!value)
         reject_pattern(c, e);
-    unify_or_fail(c, value->t, t, e->pos);
+    unify_pattern(c, value->t, t, e->pos);
     return new_const_pattern(c, value, e->pos);
 }
 
@@ -3294,11 +3294,42 @@ static Expr *join_alternatives(Compiler *c, const ExprVec *pats) {
     return all;
 }
 
+/* One case for a subject of type t. */
+typedef struct CaseWork {
+    PCtx *x;
+    Type *t;
+    Expr *pattern, *guard, *body;
+    WithType w;
+    TypedCase *out;
+} CaseWork;
+
+static void type_case_parts(Compiler *c, void *ud) {
+    const CaseWork *k = ud;
+    TypedCase *out = k->out;
+    out->pat = type_pattern(k->x, k->pattern, k->t);
+    if (has_null_pattern(out->pat))
+        c->null_pattern_count++;
+    close_params(c, k->x->scopes, k->x->nscopes);
+    close_params(c, k->x->ctors.v, k->x->ctors.n);
+    if (k->guard)
+        out->guard = coerce(c, type_expr(c, k->guard, WVAL), c->t_bool, k->guard->pos);
+
+    if (!k->body) {
+        if (k->w.k == W_TYPE)
+            unify_or_fail(c, c->t_void, k->w.t, k->pattern->pos);
+        out->body = tx_block(c, NULL, 0, c->t_void, out->pos);
+    } else if (k->w.k == W_TYPE) {
+        Type *want = open_type(k->x, k->w.t);
+        out->body = coerce(c, type_apart(c, k->body, WTYPE(want)), want, k->body->pos);
+    } else {
+        out->body = type_apart(c, k->body, k->w);
+    }
+}
+
 /* Types pattern, guard and body of one case for a subject of type t. The guard and the body see the
- * variables of the pattern. */
-static void type_case(Compiler *c, Type *t, ExprVec *pats, Expr *guard, Expr *body, WithType w,
+ * variables of the pattern. False after an error, when the other cases can still be looked at. */
+static bool type_case(Compiler *c, Type *t, ExprVec *pats, Expr *guard, Expr *body, WithType w,
                       bool postfix, Pos p, TypedCase *out) {
-    Expr *pattern = join_alternatives(c, pats);
     PatternLocals bound = {0};
     OpenedParams scopes[MAX_OPENED_SCOPES];
     PCtx x = {.c = c,
@@ -3324,23 +3355,12 @@ static void type_case(Compiler *c, Type *t, ExprVec *pats, Expr *guard, Expr *bo
     }
 
     out->pos = p;
-    out->pat = type_pattern(&x, pattern, t);
-    if (has_null_pattern(out->pat))
-        c->null_pattern_count++;
-    close_params(c, scopes, x.nscopes);
-    close_params(c, x.ctors.v, x.ctors.n);
-    if (guard)
-        out->guard = coerce(c, type_expr(c, guard, WVAL), c->t_bool, guard->pos);
-
-    if (!body) {
-        if (w.k == W_TYPE)
-            unify_or_fail(c, c->t_void, w.t, pattern->pos);
-        out->body = tx_block(c, NULL, 0, c->t_void, p);
-    } else if (w.k == W_TYPE) {
-        Type *want = open_type(&x, w.t);
-        out->body = coerce(c, type_apart(c, body, WTYPE(want)), want, body->pos);
-    } else
-        out->body = type_apart(c, body, w);
+    CaseWork work = {&x, t, join_alternatives(c, pats), guard, body, w, out};
+    bool ok = true;
+    if (postfix)
+        type_case_parts(c, &work);
+    else
+        ok = recover(c, type_case_parts, &work);
 
     if (c->fn)
         c->fn->ret = ret;
@@ -3348,6 +3368,7 @@ static void type_case(Compiler *c, Type *t, ExprVec *pats, Expr *guard, Expr *bo
     for (Local *l = locals; l && x.nscopes; l = l->up)
         l->v->type = local_types.v[i++];
     c->locals = locals;
+    return ok;
 }
 
 /* ---- subjects and rows ---- */
@@ -3503,7 +3524,8 @@ static void check_tuple_variables(Switch *s) {
     }
 }
 
-static void type_cases(Switch *s, WithType w) {
+/* False when a case has an error. The switch cannot be judged as a whole then. */
+static bool type_cases(Switch *s, WithType w) {
     Compiler *c = s->c;
     Expr *e = s->e;
     int written = e->cases.n;
@@ -3511,15 +3533,27 @@ static void type_cases(Switch *s, WithType w) {
     s->cases = arena_alloc(CA(c), sizeof *s->cases * (size_t)(s->ncases + 1));
     ExprVec wild = {0};
     VPUSH(CA(c), &wild, mk_ident(c->k, "_", e->pos));
+    bool ok = true;
     for (int i = 0; i < written; i++) {
         Case *k = &e->cases.v[i];
-        type_case(c, s->values.t, &k->pats, k->guard, k->body, w, false, k->pos, &s->cases[i]);
+        ok &= type_case(c, s->values.t, &k->pats, k->guard, k->body, w, false, k->pos,
+                        &s->cases[i]);
     }
     if (e->has_default) {
         Pos pos = e->b ? e->b->pos : e->npos;
-        type_case(c, s->values.t, &wild, NULL, e->b, w, false, pos, &s->cases[written]);
+        ok &= type_case(c, s->values.t, &wild, NULL, e->b, w, false, pos, &s->cases[written]);
     }
-    check_tuple_variables(s);
+    if (ok)
+        check_tuple_variables(s);
+    return ok;
+}
+
+/* Takes the place of a switch with an error: no type and no missing return is worth a complaint. */
+static TExpr *broken_switch(Switch *s, WithType w) {
+    Compiler *c = s->c;
+    TExpr *r = tx(c, X_THROW, w.k == W_TYPE ? w.t : c->t_dyn, s->e->pos);
+    r->a = tx_null(c, s->e->pos);
+    return r;
 }
 
 /* The common type of the bodies, which are converted to it. */
@@ -3786,7 +3820,10 @@ TExpr *type_switch(Compiler *c, Expr *e, WithType w) {
     CaseType want = choose_case_type(c, w);
     int null_pattern_count = c->null_pattern_count; /* of the switch around this one */
     c->null_pattern_count = 0;
-    type_cases(&s, want.w);
+    if (!type_cases(&s, want.w)) {
+        c->null_pattern_count = null_pattern_count;
+        return broken_switch(&s, w);
+    }
     s.pre = arena_alloc(CA(c), sizeof(TExpr *) * (size_t)(s.values.n + 2));
     s.subjects = make_subjects(c, &s.values, s.pre, &s.npre);
     s.out = tx(c, X_SWITCH, c->t_void, p);
