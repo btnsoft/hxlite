@@ -78,6 +78,11 @@ hxlite aims to match Haxe 4.3.7 `--interp` and only targets its own VM.
 When an HXML project specifies no target, `hxl check` uses Haxe's `cross` platform.
 Macros can inspect the typed program and generate code. To use the Haxe standard
 library in this mode, set `HAXE_STD_PATH` to its `std` directory.
+
+`eval.NativeString` uses byte indexes. `eval.luv` support is limited to clocks,
+results, error messages and basic loop operations. Thread loops use the VM's
+scheduler. Standalone loops have no I/O or timer handles.
+
 `sys.io.Process` supports pipes on Linux, macOS and Windows with `HXL_COMMAND`.
 Pass an argument array to run a program directly. Omitting it runs a shell command.
 Close stdin after writing and drain output before waiting for large commands.
