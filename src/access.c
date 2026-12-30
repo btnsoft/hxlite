@@ -3519,7 +3519,7 @@ TExpr *call_value(Compiler *c, TExpr *fe, ExprVec *args, WithType w, Pos p) {
     }
     if (t->k == TY_DYN) {
         TExpr **v = type_loose_args(c, args);
-        return tx_call(c, fe, v, args->n, t->dyn ? t->dyn : ty_mono(c), p);
+        return tx_call(c, fe, v, args->n, t->dyn ? t->dyn : c->t_dyn, p);
     }
     if (t->k == TY_MONO) {
         TExpr **v = type_loose_args(c, args);

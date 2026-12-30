@@ -18128,7 +18128,7 @@ static TExpr *call_value(Compiler *c, TExpr *fe, ExprVec *args, WithType w, Pos 
     }
     if (t->k == TY_DYN) {
         TExpr **v = type_loose_args(c, args);
-        return tx_call(c, fe, v, args->n, t->dyn ? t->dyn : ty_mono(c), p);
+        return tx_call(c, fe, v, args->n, t->dyn ? t->dyn : c->t_dyn, p);
     }
     if (t->k == TY_MONO) {
         TExpr **v = type_loose_args(c, args);
@@ -19678,13 +19678,10 @@ static bool is_dynamic_source(Compiler *c, TExpr *e) {
     }
     case X_CALL: {
         Type *t = ty_follow(c, e->a->t);
-        return t->k != TY_FUN || ty_follow(c, t->fn.ret)->k == TY_DYN ||
-               (t->fn.ret->k == TY_MONO && e->a->k == X_FIELD && e->a->flag == FA_DYN);
+        return t->k != TY_FUN || ty_follow(c, t->fn.ret)->k == TY_DYN;
     }
     case X_PAREN:
         return is_dynamic_source(c, e->a);
-    case X_IF:
-        return is_dynamic_source(c, e->b) || (e->c && is_dynamic_source(c, e->c));
     default:
         return false;
     }
