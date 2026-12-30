@@ -145,7 +145,10 @@ int32_t order_hash_int(int64_t v);
 /* ---- UTF-8 ---- */
 int utf8_decode(const char *s, size_t n, uint32_t *cp);   /* bytes consumed, >=1 when n>0 */
 int utf8_encode(uint32_t cp, char out[4]);
-bool utf8_valid(const char *s, size_t n);
+bool utf8_validate(const char *s, size_t n, size_t *chars);
+static inline bool utf8_valid(const char *s, size_t n) {
+    return utf8_validate(s, n, NULL);
+}
 size_t utf8_count(const char *s, size_t n);
 
 /* ---- sources ---- */

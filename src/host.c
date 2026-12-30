@@ -355,15 +355,21 @@ static bool take(VM *vm, const HxlValue *h, Value *out) {
     case HXL_FLOAT:
         *out = FLOATV(h->as.f64);
         return true;
-    case HXL_STRING:
+    case HXL_STRING: {
         if (!h->as.string.bytes && h->as.string.length)
             return refuse(vm, "A string without bytes");
         if (h->as.string.length > INT32_MAX - 64)
             return refuse(vm, "The string is too long");
-        if (!utf8_valid(h->as.string.bytes ? h->as.string.bytes : "", h->as.string.length))
+        size_t n = h->as.string.length, chars;
+        if (!utf8_validate(h->as.string.bytes, n, &chars))
             return refuse(vm, "The string is not valid UTF-8");
-        *out = OBJV(str_new(vm, h->as.string.bytes, h->as.string.length));
+        Str *s = str_raw(vm, n);
+        if (n)
+            memcpy(s->s, h->as.string.bytes, n);
+        s->cps = (uint32_t)chars;
+        *out = OBJV(s);
         return true;
+    }
     case HXL_ARRAY:
     case HXL_OBJECT:
     case HXL_FUNCTION:

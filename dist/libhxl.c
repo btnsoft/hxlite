@@ -187,7 +187,10 @@ static int32_t order_hash_int(int64_t v);
 /* ---- UTF-8 ---- */
 static int utf8_decode(const char *s, size_t n, uint32_t *cp);   /* bytes consumed, >=1 when n>0 */
 static int utf8_encode(uint32_t cp, char out[4]);
-static bool utf8_valid(const char *s, size_t n);
+static bool utf8_validate(const char *s, size_t n, size_t *chars);
+static inline bool utf8_valid(const char *s, size_t n) {
+    return utf8_validate(s, n, NULL);
+}
 static size_t utf8_count(const char *s, size_t n);
 
 /* ---- sources ---- */
@@ -3713,10 +3716,20 @@ static int utf8_encode(uint32_t cp, char out[4]) {
     return 4;
 }
 
-static bool utf8_valid(const char *s, size_t n) {
-    size_t i = 0;
+/* Validation already knows the width of each character. Count the extra bytes
+ * so a caller importing a string need not scan the copy a second time. */
+static bool utf8_validate(const char *s, size_t n, size_t *chars) {
+    size_t i = 0, extra = 0;
     while (i < n) {
         if ((unsigned char)s[i] < 0x80) {
+            if (n - i >= sizeof(uint64_t)) {
+                uint64_t word;
+                memcpy(&word, s + i, sizeof word);
+                if (!(word & UINT64_C(0x8080808080808080))) {
+                    i += sizeof word;
+                    continue;
+                }
+            }
             i++;
             continue;
         }
@@ -3725,7 +3738,10 @@ static bool utf8_valid(const char *s, size_t n) {
         if (used == 1) /* only a mistake takes one byte here */
             return false;
         i += (size_t)used;
+        extra += (size_t)used - 1;
     }
+    if (chars)
+        *chars = n - extra;
     return true;
 }
 
@@ -79601,15 +79617,21 @@ static bool take(VM *vm, const HxlValue *h, Value *out) {
     case HXL_FLOAT:
         *out = FLOATV(h->as.f64);
         return true;
-    case HXL_STRING:
+    case HXL_STRING: {
         if (!h->as.string.bytes && h->as.string.length)
             return refuse_host(vm, "A string without bytes");
         if (h->as.string.length > INT32_MAX - 64)
             return refuse_host(vm, "The string is too long");
-        if (!utf8_valid(h->as.string.bytes ? h->as.string.bytes : "", h->as.string.length))
+        size_t n = h->as.string.length, chars;
+        if (!utf8_validate(h->as.string.bytes, n, &chars))
             return refuse_host(vm, "The string is not valid UTF-8");
-        *out = OBJV(str_new(vm, h->as.string.bytes, h->as.string.length));
+        Str *s = str_raw(vm, n);
+        if (n)
+            memcpy(s->s, h->as.string.bytes, n);
+        s->cps = (uint32_t)chars;
+        *out = OBJV(s);
         return true;
+    }
     case HXL_ARRAY:
     case HXL_OBJECT:
     case HXL_FUNCTION:

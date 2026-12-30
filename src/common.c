@@ -653,10 +653,20 @@ int utf8_encode(uint32_t cp, char out[4]) {
     return 4;
 }
 
-bool utf8_valid(const char *s, size_t n) {
-    size_t i = 0;
+/* Validation already knows the width of each character. Count the extra bytes
+ * so a caller importing a string need not scan the copy a second time. */
+bool utf8_validate(const char *s, size_t n, size_t *chars) {
+    size_t i = 0, extra = 0;
     while (i < n) {
         if ((unsigned char)s[i] < 0x80) {
+            if (n - i >= sizeof(uint64_t)) {
+                uint64_t word;
+                memcpy(&word, s + i, sizeof word);
+                if (!(word & UINT64_C(0x8080808080808080))) {
+                    i += sizeof word;
+                    continue;
+                }
+            }
             i++;
             continue;
         }
@@ -665,7 +675,10 @@ bool utf8_valid(const char *s, size_t n) {
         if (used == 1) /* only a mistake takes one byte here */
             return false;
         i += (size_t)used;
+        extra += (size_t)used - 1;
     }
+    if (chars)
+        *chars = n - extra;
     return true;
 }
 
