@@ -249,7 +249,7 @@ TExpr *type_integer_literal(Compiler *c, Expr *e) {
             FAIL(c, "INVALID_VALUE", e->pos, "Cannot represent %s with a 32 bit integer", text);
         TExpr *x = tx(c, X_FLOAT, c->t_float, e->pos);
         size_t used;
-        x->f = hex || bin ? (double)v : hx_strtod(text, strlen(text), &used);
+        x->f = hex || bin ? (double)v : hx_strtod(CA(c)->mem, text, strlen(text), &used);
         return x;
     }
     uint32_t bits = (uint32_t)v;
@@ -270,7 +270,7 @@ static TExpr *type_float(Compiler *c, Expr *e) {
     else if (!strcmp(text, "inf") || !strcmp(text, "infinity"))
         x->f = HUGE_VAL;
     else
-        x->f = hx_strtod(text, e->name->len, &used);
+        x->f = hx_strtod(CA(c)->mem, text, e->name->len, &used);
     x->s2 = as_written(c, e); /* for macros */
     return x;
 }

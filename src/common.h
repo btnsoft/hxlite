@@ -265,7 +265,8 @@ void hx_enter(Core *c, Pos p);
 #define hx_leave(c) ((c)->depth--)
 
 /* Numbers in text. None of these depends on the locale of the host. */
-double hx_strtod(const char *s, size_t n, size_t *used);     /* decimal; used may be NULL */
+/* Reads a decimal number. used may be NULL, and so may m for less than 64 bytes. */
+double hx_strtod(Mem *m, const char *s, size_t n, size_t *used);
 void hx_digits(double d, int precision, char out[48]);       /* %g */
 void hx_fmt_float(double d, char out[48]);
 int32_t hx_f2i(double d);

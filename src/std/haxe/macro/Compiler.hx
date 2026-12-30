@@ -30,21 +30,59 @@ class Compiler {
 		if (path != null) addGlobalMetadata(path, "@:keep", recursive, true, true);
 		if (paths != null) for (p in paths) addGlobalMetadata(p, "@:keep", recursive, true, true);
 	}
-	public static function getOutput():String return "";
-	public static function setOutput(fileOrDir:String):Void {}
+	/* What macros have set. No program is written there. */
+	static var output = "";
+	public static function getOutput():String return output;
+	public static function setOutput(fileOrDir:String):Void output = given(fileOrDir);
 	public static function getDisplayPos():Null<{file:String, pos:Int}> return null;
-	public static function addNativeLib(name:String):Void Context.assertInitMacro();
-	public static function addNativeArg(argument:String):Void {}
+	public static function addNativeLib(name:String):Void {
+		Context.assertInitMacro();
+		var target = Context.defined("cross") ? "cross" : "eval";
+		throw "Target " + target + " does not support native libraries (trying to load " + given(name) + ")";
+	}
+	public static function addNativeArg(argument:String):Void {
+		given(argument);
+		throw "Unsupported platform";
+	}
 	static function addFolder(path:String):Void;
 	public static function addClassPath(path:String):Void {
 		Context.assertInitMacro();
 		addFolder(path);
 	}
 	public static function setCustomJSGenerator(callb:JSGenApi->Void):Void {}
-	public static function registerMetadataDescriptionFile(path:String, ?source:String):Void {}
-	public static function registerDefinesDescriptionFile(path:String, ?source:String):Void {}
-	public static function registerCustomMetadata(meta:MetadataDescription, ?source:String):Void {}
-	public static function registerCustomDefine(define:DefineDescription, ?source:String):Void {}
+	/* Descriptions are for the help of the reference compiler. Here they are only checked. */
+	public static function registerMetadataDescriptionFile(path:String, ?source:String):Void
+		for (meta in readDescriptions(path)) registerCustomMetadata(meta, source);
+	public static function registerDefinesDescriptionFile(path:String, ?source:String):Void
+		for (define in readDescriptions(path)) registerCustomDefine(define, source);
+	public static function registerCustomMetadata(meta:MetadataDescription, ?source:String):Void {
+		checkPlatforms(given(meta).platforms);
+		if (meta.targets != null) for (target in meta.targets) switch given(target) {
+			case Class | ClassField | Abstract | AbstractField | Enum | Typedef | AnyField | Expr | TypeParameter:
+			case _: throw "invalid metadata target " + target;
+		}
+		given(meta.metadata);
+		given(meta.doc);
+	}
+	public static function registerCustomDefine(define:DefineDescription, ?source:String):Void {
+		checkPlatforms(given(define).platforms);
+		given(define.define);
+		given(define.doc);
+	}
+	static function checkPlatforms(platforms:Null<Array<Platform>>):Void
+		if (platforms != null) for (platform in platforms) switch given(platform) {
+			case Cross | Js | Lua | Neko | Flash | Php | Cpp | Cs | Java | Python | Hl | Eval:
+			case _: throw "invalid platform " + platform;
+		}
+	static function readDescriptions<T>(path:String):Array<T> {
+		var content:Dynamic = given(haxe.Json.parse(sys.io.File.getContent(path)));
+		if (!(content is Array)) throw "Unexpected value " + content + ", expected Array";
+		return content;
+	}
+	static function given<T>(value:Null<T>):T {
+		if (value == null) throw "Null Access";
+		return value;
+	}
 
 	static function arguments():Array<String>;
 	static function entryPoint():Null<String>;

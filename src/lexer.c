@@ -880,9 +880,9 @@ static void note_mistake(Lexer *l, Pos p, const char *text) {
 }
 
 /* Decimal or 0x digits of a T_INT or T_FLOAT. */
-static double number_value(const Atom *a) {
+static double number_value(Lexer *l, const Atom *a) {
     if (a->s[0] != '0' || (a->s[1] | 32) != 'x')
-        return hx_strtod(a->s, a->len, NULL);
+        return hx_strtod(l->c->arena.mem, a->s, a->len, NULL);
     double v = 0;
     for (const char *s = a->s + 2; hexdigit(*s); s++)
         v = v * 16 + hexval(*s);
@@ -1034,7 +1034,7 @@ static Cond cond_negative(Lexer *l, Pos *p) {
             hx_fail(l->c, "BAD_DIRECTIVE", *p, "%s", bad_condition);
         return (Cond){.k = C_NULL};
     }
-    double v = number_value(t.a);
+    double v = number_value(l, t.a);
     return (Cond){.k = C_NUM, .n = negative ? -v : v};
 }
 
@@ -1109,7 +1109,7 @@ static Cond cond_operand(Lexer *l, Place place, Pos *p) {
     if (t.kind == T_STR || t.kind == T_SSTR)
         return (Cond){.k = C_STR, .s = t.a->s};
     if (t.kind == T_INT || t.kind == T_FLOAT)
-        return (Cond){.k = C_NUM, .n = number_value(t.a)};
+        return (Cond){.k = C_NUM, .n = number_value(l, t.a)};
     if (t.kind == T_UNOP && t.op == OP_NOT)
         return cond_not(l, p);
 
@@ -1178,7 +1178,7 @@ static void convert_sides(Lexer *l, Cond *a, Cond *b, Pos pa, Pos pb) {
     if ((a->k == C_STR && b->k == C_NUM) || (a->k == C_NUM && b->k == C_STR)) {
         Cond *text = a->k == C_STR ? a : b;
         size_t used, n = strlen(text->s);
-        double v = hx_strtod(text->s, n, &used);
+        double v = hx_strtod(l->c->arena.mem, text->s, n, &used);
         if (n && used == n) {
             text->k = C_NUM;
             text->n = v;
@@ -1400,7 +1400,7 @@ static Token active_token(Lexer *l) {
             if (number.kind != T_INT)
                 hx_fail(l->c, "BAD_DIRECTIVE", at(l, number.lo, number.hi), "Unexpected %s",
                         tok_shown(l->c, &number));
-            const double line = number_value(number.a);
+            const double line = number_value(l, number.a);
             if (line > INT32_MAX)
                 hx_fail(l->c, "BAD_DIRECTIVE", at(l, number.lo, number.hi),
                         "Line number %s is too large", number.a->s);

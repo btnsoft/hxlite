@@ -279,7 +279,7 @@ FN(std_parse_float) {
         return true;
 
     size_t used;
-    double value = hx_strtod(s, (size_t)(p - s), &used);
+    double value = hx_strtod(&vm->mem, s, (size_t)(p - s), &used);
     *ret = FLOATV(negative ? -value : value);
     return true;
 }

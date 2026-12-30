@@ -908,19 +908,13 @@ Pos pos_union(Pos a, Pos b) {
  * *used receives the bytes that belong to the number, 0 when there is none.
  *
  * The longest valid prefix is copied for strtod, which then sees no hexadecimal forms and finds
- * the decimal point its locale wants. The copy is not tracked: this function has no Mem. */
-double hx_strtod(const char *s, size_t n, size_t *used) {
+ * the decimal point its locale wants. */
+double hx_strtod(Mem *m, const char *s, size_t n, size_t *used) {
     const char *point = localeconv()->decimal_point;
     const size_t point_len = strlen(point);
     char small[80], *copy = small;
-    if (n + point_len + 1 > sizeof small) {
-        copy = malloc(n + point_len + 1);
-        if (!copy) {
-            /* without memory only the beginning takes part */
-            copy = small;
-            n = sizeof small - point_len - 1;
-        }
-    }
+    if (n + point_len + 1 > sizeof small)
+        copy = mem_alloc(m, n + point_len + 1);
 
     size_t i = 0, out = 0, digits = 0;
     if (i < n && (s[i] == '-' || s[i] == '+'))
@@ -942,7 +936,7 @@ double hx_strtod(const char *s, size_t n, size_t *used) {
         if (used)
             *used = 0;
         if (copy != small)
-            free(copy);
+            mem_free(m, copy);
         return 0;
     }
 
@@ -963,7 +957,7 @@ double hx_strtod(const char *s, size_t n, size_t *used) {
     copy[out] = 0;
     double d = strtod(copy, NULL);
     if (copy != small)
-        free(copy);
+        mem_free(m, copy);
     if (used)
         *used = i;
     return d;
@@ -991,11 +985,12 @@ void hx_fmt_float(double d, char out[48]) {
         strcpy(out, d > 0 ? "infinity" : "neg_infinity");
         return;
     }
-    /* the shortest of three precisions that reads back as the same number */
+    /* the shortest of three precisions that reads back as the same number; too short to need
+     * memory for that */
     hx_digits(d, 12, out);
-    if (hx_strtod(out, strlen(out), NULL) != d)
+    if (hx_strtod(NULL, out, strlen(out), NULL) != d)
         hx_digits(d, 15, out);
-    if (hx_strtod(out, strlen(out), NULL) != d)
+    if (hx_strtod(NULL, out, strlen(out), NULL) != d)
         hx_digits(d, 18, out);
 }
 

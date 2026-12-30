@@ -1,0 +1,28 @@
+{
+  "files": {
+    "Main.hx": "import haxe.macro.Compiler;\n\nclass Main {\n\tstatic macro function check() {\n\t\tvar log = [];\n\t\tfunction attempt(name:String, f:Void->Void)\n\t\t\tlog.push(name + \": \" + try { f(); \"done\"; } catch (e:Dynamic) Std.string(e));\n\n\t\tlog.push(\"output: '\" + Compiler.getOutput() + \"'\");\n\t\tattempt(\"set output\", () -> Compiler.setOutput(\"bin/game\"));\n\t\tattempt(\"no output\", () -> Compiler.setOutput(null));\n\t\tlog.push(\"output: '\" + Compiler.getOutput() + \"'\");\n\t\tattempt(\"native argument\", () -> Compiler.addNativeArg(\"-O2\"));\n\t\tattempt(\"native library\", () -> Compiler.addNativeLib(\"game.a\"));\n\n\t\tattempt(\"good files\", () -> {\n\t\t\tCompiler.registerMetadataDescriptionFile(\"meta.json\", \"game\");\n\t\t\tCompiler.registerDefinesDescriptionFile(\"defines.json\");\n\t\t});\n\t\tattempt(\"missing metadata\", () -> Compiler.registerMetadataDescriptionFile(\"missing.json\"));\n\t\tattempt(\"missing defines\", () -> Compiler.registerDefinesDescriptionFile(\"missing.json\"));\n\t\tattempt(\"no JSON\", () -> Compiler.registerDefinesDescriptionFile(\"Main.hx\"));\n\t\tattempt(\"no list\", () -> Compiler.registerMetadataDescriptionFile(\"object.json\"));\n\t\tattempt(\"nameless\", () -> Compiler.registerMetadataDescriptionFile(\"defines.json\"));\n\t\tattempt(\"platform\", () -> Compiler.registerCustomDefine({define: \"x\", doc: \"\", platforms: [cast \"amiga\"]}));\n\t\tattempt(\"target\", () -> Compiler.registerCustomMetadata({metadata: \":x\", doc: \"\", targets: [cast \"TLine\"]}));\n\t\treturn macro $v{log.join(\"\\n\")};\n\t}\n\n\tstatic function main()\n\t\tSys.println(check());\n}\n",
+    "meta.json": "[{\"metadata\": \":game\", \"doc\": \"A game\", \"platforms\": [\"eval\"], \"targets\": [\"TClass\"]}]",
+    "defines.json": "[{\"define\": \"game-debug\", \"doc\": \"Cheats\"}]",
+    "object.json": "{\"doc\": \"no list\"}"
+  },
+  "cases": {
+    "compiler_settings": {
+      "args": [
+        "run",
+        "Main.hx"
+      ],
+      "stdout": "output: ''\nset output: done\nno output: Null Access\noutput: 'bin/game'\nnative argument: Unsupported platform\nnative library: Target eval does not support native libraries (trying to load game.a)\ngood files: done\nmissing metadata: Could not read file missing.json\nmissing defines: Could not read file missing.json\nno JSON: Invalid char 105 at position 0\nno list: Unexpected value {doc: no list}, expected Array\nnameless: Null Access\nplatform: invalid platform amiga\ntarget: invalid metadata target TLine\n",
+      "stderr": "Main.hx:14:35: warning This API should only be used from initialization macros.\n"
+    },
+    "native_argument_at_start": {
+      "args": [
+        "check",
+        "--macro",
+        "haxe.macro.Compiler.addNativeArg('-O2')",
+        "Main.hx"
+      ],
+      "exit": 1,
+      "stderr": "--macro:1:1: error[MACRO_CONTEXT] Uncaught exception Unsupported platform\n"
+    }
+  }
+}

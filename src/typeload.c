@@ -2753,10 +2753,10 @@ static void keep_visibility_only(Compiler *c, FieldDecl *fd) {
     fd->access.n = 0;
 }
 
-static double int_literal_value(const char *s) {
+static double int_literal_value(Compiler *c, const char *s) {
     if (s[0] != '0' || s[1] != 'x') {
         size_t used;
-        return hx_strtod(s, strlen(s), &used);
+        return hx_strtod(CA(c)->mem, s, strlen(s), &used);
     }
     double v = 0;
     for (s += 2; *s; s++)
@@ -2781,7 +2781,7 @@ static void prepare_enum_abstract(Compiler *c, Decl *d) {
             continue;
         if (fd->init) {
             if (over_int && fd->init->k == E_INT)
-                next_int = hx_f2i(int_literal_value(fd->init->name->s)) + 1;
+                next_int = hx_f2i(int_literal_value(c, fd->init->name->s)) + 1;
             continue;
         }
         Expr *value = mk_expr(c->k, E_STRING, fd->pos);
