@@ -842,15 +842,8 @@ SrcFile *src_new(Arena *a, const char *path, const char *text, size_t len) {
     return f;
 }
 
-int src_chars(const SrcFile *f, int off) {
-    if (f->chars == f->lines)
-        return off;
-    int i = src_line(f, off) - 1; /* no character crosses the start of a line */
-    return f->chars[i] + (int)utf8_count(f->text + f->lines[i], (size_t)(off - f->lines[i]));
-}
-
 /* The last line that starts at or before the offset. */
-int src_line(const SrcFile *f, int off) {
+static int line_index(const SrcFile *f, int off) {
     int lo = 0, hi = f->nlines - 1;
     while (lo < hi) {
         int mid = lo + (hi - lo + 1) / 2;
@@ -859,11 +852,39 @@ int src_line(const SrcFile *f, int off) {
         else
             hi = mid - 1;
     }
-    return lo + 1;
+    return lo;
+}
+
+int src_chars(const SrcFile *f, int off) {
+    if (f->chars == f->lines)
+        return off;
+    int i = line_index(f, off); /* no character crosses the start of a line */
+    return f->chars[i] + (int)utf8_count(f->text + f->lines[i], (size_t)(off - f->lines[i]));
+}
+
+int src_line(const SrcFile *f, int off) {
+    const int line = line_index(f, off);
+    for (int i = f->marks.n - 1; i >= 0; i--) {
+        const LineMark *mark = &f->marks.v[i];
+        if (mark->line <= line)
+            return (int)((unsigned)mark->shown + (unsigned)(line - mark->line));
+    }
+    return line + 1;
+}
+
+int src_line_start(const SrcFile *f, int off) {
+    return f->lines[line_index(f, off)];
+}
+
+/* The lexer may read a directive more than once. */
+void src_mark_line(Arena *a, SrcFile *f, int off, int shown) {
+    const LineMark mark = {line_index(f, off) + 1, shown};
+    if (!f->marks.n || f->marks.v[f->marks.n - 1].line < mark.line)
+        VPUSH(a, &f->marks, mark);
 }
 
 int src_col(const SrcFile *f, int off) {
-    int start = f->lines[src_line(f, off) - 1];
+    int start = src_line_start(f, off);
     if (off > (int)f->len)
         off = (int)f->len;
     if (off < start)

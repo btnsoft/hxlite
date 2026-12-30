@@ -407,8 +407,8 @@ void classic_message(Buf *b, Pos p, const char *prefix, const char *message) {
         if (f) {
             int first = src_line(f, p.lo), last = src_line(f, p.hi);
             /* without its text only the line table is left, which counts characters */
-            int lo = f->text ? src_col(f, p.lo) : p.lo - f->lines[first - 1] + 1;
-            int hi = f->text ? src_col(f, p.hi) : p.hi - f->lines[last - 1] + 1;
+            int lo = f->text ? src_col(f, p.lo) : p.lo - src_line_start(f, p.lo) + 1;
+            int hi = f->text ? src_col(f, p.hi) : p.hi - src_line_start(f, p.hi) + 1;
             buf_printf(b, "%s:%d: ", f->path, first);
             if (first != last)
                 buf_printf(b, "lines %d-%d : ", first, last);

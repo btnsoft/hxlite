@@ -468,6 +468,23 @@ static SrcFile *new_source(Compiler *c, const char *file, const char *text, size
     return f;
 }
 
+/* Strings may hold half of a surrogate pair at run time, a source file may not. */
+static bool has_surrogate(const SrcFile *f) {
+    const char *end = f->text + f->len;
+    for (const char *s = f->text; (s = memchr(s, 0xED, (size_t)(end - s))); s++) {
+        if ((unsigned char)s[1] >= 0xA0)
+            return true;
+    }
+    return false;
+}
+
+void check_encoding(Compiler *c, SrcFile *f) {
+    const bool ascii = f->chars == f->lines;
+    if (!ascii && (!utf8_valid(f->text, f->len) || has_surrogate(f)))
+        FAIL(c, "LEX_CHAR", ((Pos){f, 0, 0}),
+             "Malformed file. Source files must be encoded with UTF-8.");
+}
+
 /* The name relative to the class path, whatever folder the file was found in. */
 const char *asked_name(const SrcFile *f) {
     return f->asked ? f->asked : f->path;
@@ -1264,6 +1281,7 @@ static void add_import_file(Compiler *c, Module *m, const char *file) {
     if (!load_import_file(c, m, file, &text, &len))
         return;
     SrcFile *f = new_source(c, file, text, len);
+    check_encoding(c, f);
     ModuleDecl *ast = parse_module(c->k, f, c->defs);
     for (int i = 0; i < ast->decls.n; i++) {
         TypeDecl *td = ast->decls.v[i];
@@ -1611,10 +1629,7 @@ Module *load_module(Compiler *c, Atom *path, Pos p, bool required) {
         return NULL;
     }
     SrcFile *f = new_source(c, file, text, len);
-    if (f->chars != f->lines && !utf8_valid(text, len)) {
-        Pos start = {f, 0, 0};
-        FAIL(c, "LEX_CHAR", start, "Malformed file. Source files must be encoded with UTF-8.");
-    }
+    check_encoding(c, f);
     m = add_module(c, path, f, std, p);
     if (!m && required)
         fail_type_not_found(c, p, path->s);

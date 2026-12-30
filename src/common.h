@@ -168,6 +168,11 @@ static inline bool utf8_valid(const char *s, size_t n) {
 size_t utf8_count(const char *s, size_t n);
 
 /* ---- sources ---- */
+/* "#line shown": the lines from index `line` of the table on are counted from there. */
+typedef struct LineMark {
+    int line, shown;
+} LineMark;
+
 typedef struct SrcFile {
     const char *path;       /* as shown to people */
     const char *asked;      /* the name it was loaded by, NULL when that is path */
@@ -176,6 +181,7 @@ typedef struct SrcFile {
     int *lines;             /* byte offset of each line start */
     int *chars;             /* the same in characters, lines itself for plain ASCII */
     int nlines;
+    VEC(LineMark) marks;    /* in the order of their lines */
     bool is_std;
     bool quiet;             /* library code of this name is left out of stack traces */
 
@@ -197,7 +203,9 @@ typedef struct Pos {
 
 SrcFile *src_new(Arena *a, const char *path, const char *text, size_t len);
 int src_chars(const SrcFile *f, int off);     /* characters before an offset, needs the text */
-int src_line(const SrcFile *f, int off);      /* 1-based */
+int src_line(const SrcFile *f, int off);      /* 1-based, or what #line says */
+int src_line_start(const SrcFile *f, int off); /* the entry of the line table */
+void src_mark_line(Arena *a, SrcFile *f, int off, int shown); /* numbers the lines after this one */
 int src_col(const SrcFile *f, int off);       /* 1-based, in characters */
 Pos pos_union(Pos a, Pos b);
 

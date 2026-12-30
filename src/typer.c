@@ -229,6 +229,10 @@ TExpr *type_integer_literal(Compiler *c, Expr *e) {
         return call_static(c, i64, "make", halves, 2, e->pos);
     }
     if (suffix && !strcmp(suffix, "u32")) {
+        if (hex && (over || strlen(digits) > 10))
+            FAIL(c, "INVALID_VALUE", e->pos, "Invalid hexadecimal integer");
+        if (!hex && !bin && (over || v > (uint64_t)INT32_MAX + neg))
+            FAIL(c, "TYPE_MISMATCH", e->pos, "Float should be UInt");
         TExpr *x = tx_int(c, (int32_t)(neg ? 0u - (uint32_t)v : (uint32_t)v), e->pos);
         x->t = ty_inst(c, std_type(c, "UInt"), NULL);
         return x;

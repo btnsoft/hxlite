@@ -594,7 +594,7 @@ struct HxlVM {
     /* the last exception */
     SrcFile *exc_file; /* the innermost place with a source, NULL when there is none */
     bool building;     /* a compilation is under way */
-    int exc_line, exc_col;
+    int exc_at; /* offset in characters */
     /* frames of the last exception, innermost first */
     struct TraceItem {
         Proto *p;

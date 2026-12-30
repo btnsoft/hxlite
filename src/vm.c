@@ -1880,8 +1880,7 @@ static void record_trace(VM *vm) {
             continue;
         first = false;
         vm->exc_file = f->p->file;
-        vm->exc_line = src_line(f->p->file, offset);
-        vm->exc_col = offset - f->p->file->lines[vm->exc_line - 1] + 1;
+        vm->exc_at = offset;
     }
 }
 
@@ -1938,13 +1937,12 @@ bool vm_frames(VM *vm, Value *a, int n, Value *ret) {
             leading = false;
             offset = p->pos[f->pc == p->code ? 0 : (int)(f->pc - p->code) - 1];
         }
-        int line = src_line(p->file, offset);
         arr_push(vm, r, OBJV(str_new(vm, p->cls, strlen(p->cls))));
         arr_push(vm, r, OBJV(str_new(vm, p->name->s, p->name->len)));
         arr_push(vm, r, INTV(p->local));
         arr_push(vm, r, OBJV(str_new(vm, p->file->path, strlen(p->file->path))));
-        arr_push(vm, r, INTV(line));
-        arr_push(vm, r, INTV(offset - p->file->lines[line - 1] + 1));
+        arr_push(vm, r, INTV(src_line(p->file, offset)));
+        arr_push(vm, r, INTV(offset - src_line_start(p->file, offset) + 1));
     }
     vm->ntemps--;
     *ret = OBJV(r);

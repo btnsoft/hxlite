@@ -102,5 +102,6 @@
   "unsigned_numbers": {"source": "unit/src/unit/TestNumericSuffixes.hx", "line": 1, "stdout": "Main.hx:3: 4294967295\nMain.hx:4: true\nMain.hx:6: -1\nMain.hx:8: 4294967295\nMain.hx:9: true\nMain.hx:10: 1410065408\nMain.hx:11: 0\nMain.hx:12: 3\nMain.hx:13: -2\nMain.hx:14: 15\n"},
   "url_decode_malformed": {"source": "unit/src/unitstd/StringTools.unit.hx", "line": 1, "stdout": "Main.hx:4: 100% 100\nMain.hx:4: a%zz azz\nMain.hx:4: %4 4\nMain.hx:4: %41% A\nMain.hx:4: %E9 EXC Malformed\nMain.hx:4: %C3x EXC Malformed\nMain.hx:4: %C3%A9 é\nMain.hx:4: %E2%82%AC €\nMain.hx:4: %F0%9F%98%80 😀\nMain.hx:4: %E2%82 EXC Malformed\nMain.hx:4: a+b%20c a b c\nMain.hx:4: %%41 A\n"},
   "xml_all": {"source": "unit/src/unit/TestMisc.hx", "line": 1, "output": "xml_all.out"},
-  "xml_parser_states": {"source": "unit/src/unit/TestXML.hx", "line": 1, "output": "xml_parser_states.out"}
+  "xml_parser_states": {"source": "unit/src/unit/TestXML.hx", "line": 1, "output": "xml_parser_states.out"},
+  "line_directive": {"stdout": "4\n500\n502\n506\n16\n\nCalled from Main.main (Main.hx line 3 column 13)\n"}
 }

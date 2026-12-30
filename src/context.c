@@ -111,12 +111,7 @@ static Pos uncaught_pos(Mac *m, Pos call) {
         f = ensure_known_file(m, f->path, 0);
     if (!f || vm->exc_native || f->is_std || !f->text)
         return call;
-    int at = 0;
-    for (int line = 1; line < vm->exc_line && at < (int)f->len; at++) {
-        if (f->text[at] == '\n')
-            line++;
-    }
-    at = skip_chars(f, at, vm->exc_col - 1);
+    int at = skip_chars(f, 0, vm->exc_at);
     return (Pos){f, at, at + 1};
 }
 

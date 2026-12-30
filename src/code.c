@@ -1622,6 +1622,8 @@ static SrcFile *kept_file_for(Gen *g, const Proto *p, SrcFile *file) {
     kept->lines = arena_alloc(g->ca, sizeof *kept->lines * (size_t)(kept->nlines + 1));
     memcpy(kept->lines, file->text ? file->chars : file->lines,
            sizeof *kept->lines * (size_t)kept->nlines);
+    for (int i = 0; i < file->marks.n; i++)
+        VPUSH(g->ca, &kept->marks, file->marks.v[i]);
     return file->kept = kept;
 }
 

@@ -210,6 +210,11 @@ static inline bool utf8_valid(const char *s, size_t n) {
 static size_t utf8_count(const char *s, size_t n);
 
 /* ---- sources ---- */
+/* "#line shown": the lines from index `line` of the table on are counted from there. */
+typedef struct LineMark {
+    int line, shown;
+} LineMark;
+
 typedef struct SrcFile {
     const char *path;       /* as shown to people */
     const char *asked;      /* the name it was loaded by, NULL when that is path */
@@ -218,6 +223,7 @@ typedef struct SrcFile {
     int *lines;             /* byte offset of each line start */
     int *chars;             /* the same in characters, lines itself for plain ASCII */
     int nlines;
+    VEC(LineMark) marks;    /* in the order of their lines */
     bool is_std;
     bool quiet;             /* library code of this name is left out of stack traces */
 
@@ -239,7 +245,9 @@ typedef struct Pos {
 
 static SrcFile *src_new(Arena *a, const char *path, const char *text, size_t len);
 static int src_chars(const SrcFile *f, int off);     /* characters before an offset, needs the text */
-static int src_line(const SrcFile *f, int off);      /* 1-based */
+static int src_line(const SrcFile *f, int off);      /* 1-based, or what #line says */
+static int src_line_start(const SrcFile *f, int off); /* the entry of the line table */
+static void src_mark_line(Arena *a, SrcFile *f, int off, int shown); /* numbers the lines after this one */
 static int src_col(const SrcFile *f, int off);       /* 1-based, in characters */
 static Pos pos_union(Pos a, Pos b);
 
@@ -1629,6 +1637,7 @@ static void split_path(Compiler *c, Atom *path, Atom **pack, Atom **name);
 
 /* modules */
 static Module *find_module(Compiler *c, Atom *path); /* NULL when it is not loaded; never loads */
+static void check_encoding(Compiler *c, SrcFile *f); /* refuses a source file that is not UTF-8 */
 static Module *load_module(Compiler *c, Atom *path, Pos p, bool required); /* NULL if missing, or fails */
 /* Parses f and declares its types. NULL, in programs with macros only, when it holds a loaded
  * module again whose name differs in upper and lower case only. */
@@ -2633,7 +2642,7 @@ struct HxlVM {
     /* the last exception */
     SrcFile *exc_file; /* the innermost place with a source, NULL when there is none */
     bool building;     /* a compilation is under way */
-    int exc_line, exc_col;
+    int exc_at; /* offset in characters */
     /* frames of the last exception, innermost first */
     struct TraceItem {
         Proto *p;
@@ -3954,15 +3963,8 @@ static SrcFile *src_new(Arena *a, const char *path, const char *text, size_t len
     return f;
 }
 
-static int src_chars(const SrcFile *f, int off) {
-    if (f->chars == f->lines)
-        return off;
-    int i = src_line(f, off) - 1; /* no character crosses the start of a line */
-    return f->chars[i] + (int)utf8_count(f->text + f->lines[i], (size_t)(off - f->lines[i]));
-}
-
 /* The last line that starts at or before the offset. */
-static int src_line(const SrcFile *f, int off) {
+static int line_index(const SrcFile *f, int off) {
     int lo = 0, hi = f->nlines - 1;
     while (lo < hi) {
         int mid = lo + (hi - lo + 1) / 2;
@@ -3971,11 +3973,39 @@ static int src_line(const SrcFile *f, int off) {
         else
             hi = mid - 1;
     }
-    return lo + 1;
+    return lo;
+}
+
+static int src_chars(const SrcFile *f, int off) {
+    if (f->chars == f->lines)
+        return off;
+    int i = line_index(f, off); /* no character crosses the start of a line */
+    return f->chars[i] + (int)utf8_count(f->text + f->lines[i], (size_t)(off - f->lines[i]));
+}
+
+static int src_line(const SrcFile *f, int off) {
+    const int line = line_index(f, off);
+    for (int i = f->marks.n - 1; i >= 0; i--) {
+        const LineMark *mark = &f->marks.v[i];
+        if (mark->line <= line)
+            return (int)((unsigned)mark->shown + (unsigned)(line - mark->line));
+    }
+    return line + 1;
+}
+
+static int src_line_start(const SrcFile *f, int off) {
+    return f->lines[line_index(f, off)];
+}
+
+/* The lexer may read a directive more than once. */
+static void src_mark_line(Arena *a, SrcFile *f, int off, int shown) {
+    const LineMark mark = {line_index(f, off) + 1, shown};
+    if (!f->marks.n || f->marks.v[f->marks.n - 1].line < mark.line)
+        VPUSH(a, &f->marks, mark);
 }
 
 static int src_col(const SrcFile *f, int off) {
-    int start = f->lines[src_line(f, off) - 1];
+    int start = src_line_start(f, off);
     if (off > (int)f->len)
         off = (int)f->len;
     if (off < start)
@@ -5046,7 +5076,7 @@ typedef struct Cond {
     enum { C_NULL, C_BOOL, C_NUM_lexer, C_STR_lexer, C_VER } k;
     double n;               /* C_BOOL, C_NUM */
     const char *s;          /* C_STR */
-    int ver[3];             /* C_VER */
+    int64_t ver[3];         /* C_VER */
     const char *pre;        /* C_VER: what stands behind the "-", or "" */
 } Cond;
 
@@ -5060,19 +5090,26 @@ static bool truthy_lexer(const Cond *c) {
     }
 }
 
+/* The largest number in a version, that of an Int in the Haxe compiler. */
+#define MAX_VERSION ((INT64_C(1) << 62) - 1)
+
 /* major.minor.patch[-prerelease]. False when the text has another form. */
 static bool read_version(const char *s, Cond *out) {
     for (int i = 0; i < 3; i++) {
         if (!digit(*s))
             return false;
-        while (digit(*s))
-            out->ver[i] = out->ver[i] * 10 + (*s++ - '0');
+        for (; digit(*s); s++) {
+            const int value = *s - '0';
+            if (out->ver[i] > (MAX_VERSION - value) / 10)
+                return false;
+            out->ver[i] = out->ver[i] * 10 + value;
+        }
         if (i < 2 && *s++ != '.')
             return false;
     }
-    if (*s == '-')
+    if (*s == '-' && s[1])
         out->pre = s + 1;
-    return *s == '-' || *s == 0;
+    return *out->pre || *s == 0;
 }
 
 static Cond parse_version(Lexer *l, const char *s, Pos p) {
@@ -5090,8 +5127,8 @@ static int compare_prerelease(const char *a, const char *b) {
     while (*a && *b) {
         if (digit(*a) && digit(*b)) {
             char *a_end, *b_end;
-            long x = strtol(a, &a_end, 10);
-            long y = strtol(b, &b_end, 10);
+            long long x = strtoll(a, &a_end, 10);
+            long long y = strtoll(b, &b_end, 10);
             if (x != y)
                 return x < y ? -1 : 1;
             a = a_end;
@@ -5664,11 +5701,16 @@ static Token active_token(Lexer *l) {
                 hx_fail(l->c, "BAD_DIRECTIVE", at_lexer(l, text.lo, text.hi), "%s", text.a->s);
             hx_fail(l->c, "BAD_DIRECTIVE", at_lexer(l, t.lo, t.hi),
                     "Not implemented for current platform");
-        } else if (!strcmp(name, "line")) {     /* accepted, without an effect */
+        } else if (!strcmp(name, "line")) {
             Token number = raw_token(l);
             if (number.kind != T_INT)
                 hx_fail(l->c, "BAD_DIRECTIVE", at_lexer(l, number.lo, number.hi), "Unexpected %s",
                         tok_shown(l->c, &number));
+            const double line = number_value_lexer(number.a);
+            if (line > INT32_MAX)
+                hx_fail(l->c, "BAD_DIRECTIVE", at_lexer(l, number.lo, number.hi),
+                        "Line number %s is too large", number.a->s);
+            src_mark_line(&l->c->arena, l->f, number.lo, (int)line);
         } else {
             unknown_directive(l, &t);
         }
@@ -5758,6 +5800,8 @@ static int lex_markup(Lexer *l, int start) {
         }
     }
 }
+
+#undef MAX_VERSION
 
 /* ======== parser.c ======== */
 /* Recursive descent parser for the Haxe 4.3 grammar.
@@ -10580,6 +10624,23 @@ static SrcFile *new_source(Compiler *c, const char *file, const char *text, size
     return f;
 }
 
+/* Strings may hold half of a surrogate pair at run time, a source file may not. */
+static bool has_surrogate(const SrcFile *f) {
+    const char *end = f->text + f->len;
+    for (const char *s = f->text; (s = memchr(s, 0xED, (size_t)(end - s))); s++) {
+        if ((unsigned char)s[1] >= 0xA0)
+            return true;
+    }
+    return false;
+}
+
+static void check_encoding(Compiler *c, SrcFile *f) {
+    const bool ascii = f->chars == f->lines;
+    if (!ascii && (!utf8_valid(f->text, f->len) || has_surrogate(f)))
+        FAIL(c, "LEX_CHAR", ((Pos){f, 0, 0}),
+             "Malformed file. Source files must be encoded with UTF-8.");
+}
+
 /* The name relative to the class path, whatever folder the file was found in. */
 static const char *asked_name(const SrcFile *f) {
     return f->asked ? f->asked : f->path;
@@ -11376,6 +11437,7 @@ static void add_import_file(Compiler *c, Module *m, const char *file) {
     if (!load_import_file(c, m, file, &text, &len))
         return;
     SrcFile *f = new_source(c, file, text, len);
+    check_encoding(c, f);
     ModuleDecl *ast = parse_module(c->k, f, c->defs);
     for (int i = 0; i < ast->decls.n; i++) {
         TypeDecl *td = ast->decls.v[i];
@@ -11723,10 +11785,7 @@ static Module *load_module(Compiler *c, Atom *path, Pos p, bool required) {
         return NULL;
     }
     SrcFile *f = new_source(c, file, text, len);
-    if (f->chars != f->lines && !utf8_valid(text, len)) {
-        Pos start = {f, 0, 0};
-        FAIL(c, "LEX_CHAR", start, "Malformed file. Source files must be encoded with UTF-8.");
-    }
+    check_encoding(c, f);
     m = add_module(c, path, f, std, p);
     if (!m && required)
         fail_type_not_found(c, p, path->s);
@@ -21095,6 +21154,10 @@ static TExpr *type_integer_literal(Compiler *c, Expr *e) {
         return call_static(c, i64, "make", halves, 2, e->pos);
     }
     if (suffix && !strcmp(suffix, "u32")) {
+        if (hex && (over || strlen(digits) > 10))
+            FAIL(c, "INVALID_VALUE", e->pos, "Invalid hexadecimal integer");
+        if (!hex && !bin && (over || v > (uint64_t)INT32_MAX + neg))
+            FAIL(c, "TYPE_MISMATCH", e->pos, "Float should be UInt");
         TExpr *x = tx_int(c, (int32_t)(neg ? 0u - (uint32_t)v : (uint32_t)v), e->pos);
         x->t = ty_inst(c, std_type(c, "UInt"), NULL);
         return x;
@@ -32918,8 +32981,8 @@ static void classic_message(Buf *b, Pos p, const char *prefix, const char *messa
         if (f) {
             int first = src_line(f, p.lo), last = src_line(f, p.hi);
             /* without its text only the line table is left, which counts characters */
-            int lo = f->text ? src_col(f, p.lo) : p.lo - f->lines[first - 1] + 1;
-            int hi = f->text ? src_col(f, p.hi) : p.hi - f->lines[last - 1] + 1;
+            int lo = f->text ? src_col(f, p.lo) : p.lo - src_line_start(f, p.lo) + 1;
+            int hi = f->text ? src_col(f, p.hi) : p.hi - src_line_start(f, p.hi) + 1;
             buf_printf(b, "%s:%d: ", f->path, first);
             if (first != last)
                 buf_printf(b, "lines %d-%d : ", first, last);
@@ -43496,12 +43559,7 @@ static Pos uncaught_pos(Mac *m, Pos call) {
         f = ensure_known_file(m, f->path, 0);
     if (!f || vm->exc_native || f->is_std || !f->text)
         return call;
-    int at = 0;
-    for (int line = 1; line < vm->exc_line && at < (int)f->len; at++) {
-        if (f->text[at] == '\n')
-            line++;
-    }
-    at = skip_chars(f, at, vm->exc_col - 1);
+    int at = skip_chars(f, 0, vm->exc_at);
     return (Pos){f, at, at + 1};
 }
 
@@ -51068,6 +51126,8 @@ static SrcFile *kept_file_for(Gen *g, const Proto *p, SrcFile *file) {
     kept->lines = arena_alloc(g->ca, sizeof *kept->lines * (size_t)(kept->nlines + 1));
     memcpy(kept->lines, file->text ? file->chars : file->lines,
            sizeof *kept->lines * (size_t)kept->nlines);
+    for (int i = 0; i < file->marks.n; i++)
+        VPUSH(g->ca, &kept->marks, file->marks.v[i]);
     return file->kept = kept;
 }
 
@@ -58640,8 +58700,7 @@ static void record_trace(VM *vm) {
             continue;
         first = false;
         vm->exc_file = f->p->file;
-        vm->exc_line = src_line(f->p->file, offset);
-        vm->exc_col = offset - f->p->file->lines[vm->exc_line - 1] + 1;
+        vm->exc_at = offset;
     }
 }
 
@@ -58698,13 +58757,12 @@ static bool vm_frames(VM *vm, Value *a, int n, Value *ret) {
             leading = false;
             offset = p->pos[f->pc == p->code ? 0 : (int)(f->pc - p->code) - 1];
         }
-        int line = src_line(p->file, offset);
         arr_push(vm, r, OBJV(str_new(vm, p->cls, strlen(p->cls))));
         arr_push(vm, r, OBJV(str_new(vm, p->name->s, p->name->len)));
         arr_push(vm, r, INTV(p->local));
         arr_push(vm, r, OBJV(str_new(vm, p->file->path, strlen(p->file->path))));
-        arr_push(vm, r, INTV(line));
-        arr_push(vm, r, INTV(offset - p->file->lines[line - 1] + 1));
+        arr_push(vm, r, INTV(src_line(p->file, offset)));
+        arr_push(vm, r, INTV(offset - src_line_start(p->file, offset) + 1));
     }
     vm->ntemps--;
     *ret = OBJV(r);
@@ -82785,8 +82843,10 @@ static void run_initial_macros(Compiler *c, const BuildOptions *opt) {
 static Module *load_modules(Compiler *c, Atom *path, const BuildOptions *opt, Decl **main) {
     /* an initial macro may have asked for the main module already */
     Module *m = path ? find_module(c, path) : NULL;
-    if (path && !m)
+    if (path && !m) {
+        check_encoding(c, c->given);
         m = add_module(c, path, c->given, false, (Pos){0});
+    }
     for (int i = 0; m && i < m->types.n; i++) {
         if (m->types.v[i]->name == m->name)
             *main = m->types.v[i];
@@ -83122,8 +83182,7 @@ static bool report_macro_error(VM *vm, Buf *b, Value v, SrcFile *f) {
     bool in_file = f && !strcmp(f->path, AS(Str, file)->s);
     if (in_file && offset >= 0 && offset <= (int)f->len) {
         /* only the line table is left of the source by now */
-        int line = src_line(f, offset);
-        buf_printf(b, "%d:%d: ", line, offset - f->lines[line - 1] + 1);
+        buf_printf(b, "%d:%d: ", src_line(f, offset), offset - src_line_start(f, offset) + 1);
     }
     buf_put(b, AS(Str, text)->s, AS(Str, text)->len);
     return true;
@@ -83152,7 +83211,7 @@ static void vm_report(VM *vm, Buf *b) {
     bool classic = count && vm->trace[0].p->ends;
     int first_caller = classic && vm->exc_native ? 0 : 1;
     if (f && !classic)
-        buf_printf(b, "%s:%d: ", f->path, vm->exc_line);
+        buf_printf(b, "%s:%d: ", f->path, src_line(f, vm->exc_at));
 
     /* An object's toString() can throw and catch another exception, replacing vm->trace.
      * Keep the original frames for this report. Plain strings need no copy. */

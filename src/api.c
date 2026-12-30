@@ -217,8 +217,10 @@ static void run_initial_macros(Compiler *c, const BuildOptions *opt) {
 static Module *load_modules(Compiler *c, Atom *path, const BuildOptions *opt, Decl **main) {
     /* an initial macro may have asked for the main module already */
     Module *m = path ? find_module(c, path) : NULL;
-    if (path && !m)
+    if (path && !m) {
+        check_encoding(c, c->given);
         m = add_module(c, path, c->given, false, (Pos){0});
+    }
     for (int i = 0; m && i < m->types.n; i++) {
         if (m->types.v[i]->name == m->name)
             *main = m->types.v[i];
@@ -554,8 +556,7 @@ static bool report_macro_error(VM *vm, Buf *b, Value v, SrcFile *f) {
     bool in_file = f && !strcmp(f->path, AS(Str, file)->s);
     if (in_file && offset >= 0 && offset <= (int)f->len) {
         /* only the line table is left of the source by now */
-        int line = src_line(f, offset);
-        buf_printf(b, "%d:%d: ", line, offset - f->lines[line - 1] + 1);
+        buf_printf(b, "%d:%d: ", src_line(f, offset), offset - src_line_start(f, offset) + 1);
     }
     buf_put(b, AS(Str, text)->s, AS(Str, text)->len);
     return true;
@@ -584,7 +585,7 @@ void vm_report(VM *vm, Buf *b) {
     bool classic = count && vm->trace[0].p->ends;
     int first_caller = classic && vm->exc_native ? 0 : 1;
     if (f && !classic)
-        buf_printf(b, "%s:%d: ", f->path, vm->exc_line);
+        buf_printf(b, "%s:%d: ", f->path, src_line(f, vm->exc_at));
 
     /* An object's toString() can throw and catch another exception, replacing vm->trace.
      * Keep the original frames for this report. Plain strings need no copy. */

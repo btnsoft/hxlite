@@ -443,6 +443,7 @@ void split_path(Compiler *c, Atom *path, Atom **pack, Atom **name);
 
 /* modules */
 Module *find_module(Compiler *c, Atom *path); /* NULL when it is not loaded; never loads */
+void check_encoding(Compiler *c, SrcFile *f); /* refuses a source file that is not UTF-8 */
 Module *load_module(Compiler *c, Atom *path, Pos p, bool required); /* NULL if missing, or fails */
 /* Parses f and declares its types. NULL, in programs with macros only, when it holds a loaded
  * module again whose name differs in upper and lower case only. */

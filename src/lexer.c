@@ -770,7 +770,7 @@ typedef struct Cond {
     enum { C_NULL, C_BOOL, C_NUM, C_STR, C_VER } k;
     double n;               /* C_BOOL, C_NUM */
     const char *s;          /* C_STR */
-    int ver[3];             /* C_VER */
+    int64_t ver[3];         /* C_VER */
     const char *pre;        /* C_VER: what stands behind the "-", or "" */
 } Cond;
 
@@ -784,19 +784,26 @@ static bool truthy(const Cond *c) {
     }
 }
 
+/* The largest number in a version, that of an Int in the Haxe compiler. */
+#define MAX_VERSION ((INT64_C(1) << 62) - 1)
+
 /* major.minor.patch[-prerelease]. False when the text has another form. */
 static bool read_version(const char *s, Cond *out) {
     for (int i = 0; i < 3; i++) {
         if (!digit(*s))
             return false;
-        while (digit(*s))
-            out->ver[i] = out->ver[i] * 10 + (*s++ - '0');
+        for (; digit(*s); s++) {
+            const int value = *s - '0';
+            if (out->ver[i] > (MAX_VERSION - value) / 10)
+                return false;
+            out->ver[i] = out->ver[i] * 10 + value;
+        }
         if (i < 2 && *s++ != '.')
             return false;
     }
-    if (*s == '-')
+    if (*s == '-' && s[1])
         out->pre = s + 1;
-    return *s == '-' || *s == 0;
+    return *out->pre || *s == 0;
 }
 
 static Cond parse_version(Lexer *l, const char *s, Pos p) {
@@ -814,8 +821,8 @@ static int compare_prerelease(const char *a, const char *b) {
     while (*a && *b) {
         if (digit(*a) && digit(*b)) {
             char *a_end, *b_end;
-            long x = strtol(a, &a_end, 10);
-            long y = strtol(b, &b_end, 10);
+            long long x = strtoll(a, &a_end, 10);
+            long long y = strtoll(b, &b_end, 10);
             if (x != y)
                 return x < y ? -1 : 1;
             a = a_end;
@@ -1388,11 +1395,16 @@ static Token active_token(Lexer *l) {
                 hx_fail(l->c, "BAD_DIRECTIVE", at(l, text.lo, text.hi), "%s", text.a->s);
             hx_fail(l->c, "BAD_DIRECTIVE", at(l, t.lo, t.hi),
                     "Not implemented for current platform");
-        } else if (!strcmp(name, "line")) {     /* accepted, without an effect */
+        } else if (!strcmp(name, "line")) {
             Token number = raw_token(l);
             if (number.kind != T_INT)
                 hx_fail(l->c, "BAD_DIRECTIVE", at(l, number.lo, number.hi), "Unexpected %s",
                         tok_shown(l->c, &number));
+            const double line = number_value(number.a);
+            if (line > INT32_MAX)
+                hx_fail(l->c, "BAD_DIRECTIVE", at(l, number.lo, number.hi),
+                        "Line number %s is too large", number.a->s);
+            src_mark_line(&l->c->arena, l->f, number.lo, (int)line);
         } else {
             unknown_directive(l, &t);
         }

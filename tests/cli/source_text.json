@@ -1,0 +1,13 @@
+{
+  "args": ["run", "Main.hx"],
+  "cases": {
+    "line_errors": {"files": {"Main.hx": "class Main { static function main() { \n#line 500\n\t\tmissing;\n#line 3\n\t\tthrow other;\n\t } }\n"}, "exit": 1, "stderr": "Main.hx:500:3: error[NAME_UNKNOWN] Unknown identifier : missing\nMain.hx:3:9: error[NAME_UNKNOWN] Unknown identifier : other\n"},
+    "line_too_large": {"files": {"Main.hx": "class Main { static function main() { \n#line 2147483648\n\t\ttrace(1);\n\t } }\n"}, "exit": 1, "stderr": "Main.hx:2:7: error[BAD_DIRECTIVE] Line number 2147483648 is too large\n"},
+    "line_macro_position": {"files": {"Main.hx": "class Main {\n\tstatic macro function fail() {\n#line 70\n\t\tthrow \"boom\";\n\t}\n\tstatic function main() fail();\n}\n"}, "exit": 1, "stderr": "Main.hx:70:3: error[MACRO_CONTEXT] Uncaught exception boom\n"},
+    "version_order": {"files": {"Main.hx": "class Main { static function main() { #if (version(\"4294967297.0.0\") > version(\"1.0.0\")) trace(\"later\"); #else trace(\"wrong\"); #end #if (version(\"1.0.4611686018427387903\") > version(\"1.0.4611686018427387902\")) trace(\"later\"); #end } }\n"}, "stdout": "Main.hx:1: later\nMain.hx:1: later\n"},
+    "version_too_large": {"files": {"Main.hx": "class Main { static function main() { #if (version(\"1.4611686018427387904.0\") > version(\"1.0.0\")) #end } }\n"}, "exit": 1, "stderr": "Main.hx:1:52: error[BAD_DIRECTIVE] Invalid version string \"1.4611686018427387904.0\". Should follow SemVer.\n"},
+    "version_empty_prerelease": {"files": {"Main.hx": "class Main { static function main() { #if (version(\"1.0.0-\") < version(\"2.0.0\")) #end } }\n"}, "exit": 1, "stderr": "Main.hx:1:52: error[BAD_DIRECTIVE] Invalid version string \"1.0.0-\". Should follow SemVer.\n"},
+    "unsigned_fits": {"files": {"Main.hx": "class Main { static function main() { trace(2147483647u32, 0xFFFFFFFFu32, -1u32); } }\n"}, "stdout": "Main.hx:1: 2147483647,4294967295,4294967295\n"},
+    "unsigned_too_large": {"files": {"Main.hx": "class Main { static function main() { var a = 2147483648u32; var b = -2147483649u32; var c = 99999999999999999999999u32; var d = 0x1FFFFFFFFu32; } }\n"}, "exit": 1, "stderr": "Main.hx:1:47: error[TYPE_MISMATCH] Float should be UInt\nMain.hx:1:70: error[TYPE_MISMATCH] Float should be UInt\nMain.hx:1:94: error[TYPE_MISMATCH] Float should be UInt\nMain.hx:1:130: error[INVALID_VALUE] Invalid hexadecimal integer\n"}
+  }
+}
