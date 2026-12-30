@@ -40161,10 +40161,10 @@ static void generic_constructor(Compiler *c, TExpr *e, Type *expected) {
     Decl *d = t->i.d;
     for (int i = 0; i < d->params.n; i++) {
         const Decl *param = d->params.v[i].d;
-        if (!has_unknown_argument(t->i.p[i], 0) || param->cons.n)
+        if (!has_unknown_argument(t->i.p[i], 0))
             continue;
         /* Only consult the expected type after inferring from the arguments.
-         * A generic parameter in that context may itself still be open. */
+         * A constraint limits the choice but does not specify a concrete type. */
         Type *wanted = expected ? ty_follow(c, expected) : NULL;
         if (!wanted || wanted->k != TY_INST || wanted->i.d != d)
             FAIL(c, "GENERIC", e->pos, "Could not determine type for parameter %s", param->name->s);

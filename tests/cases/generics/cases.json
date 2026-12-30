@@ -25,6 +25,8 @@
   "generic_class_static_refused": {"source": "unit/src/unit/TestGeneric.hx", "line": 9, "error": {"code": "GENERIC", "line": 4, "haxe": "A generic class can't have static fields"}},
   "generic_class_statics": {"source": "unit/src/unit/TestMisc.hx", "line": 1, "error": {"code": "GENERIC", "line": 1, "haxe": "A generic class can't have static fields"}},
   "generic_const_undetermined_use": {"edge": true, "error": {"code": "GENERIC", "line": 2}},
+  "generic_constraint_inferred": {"edge": true, "stdout": "Box_Int\nBox_Float\n"},
+  "generic_constraint_unresolved": {"edge": true, "error": {"code": "GENERIC", "line": 8}},
   "generic_constructor_dynamic": {"source": "unit/src/unit/issues/Issue3804.hx", "line": 10, "error": {"code": "TYPE_MISMATCH", "line": 9, "haxe": "Holder_Int should be Holder_Dynamic"}},
   "generic_constructor_expected": {"source": "unit/src/unit/issues/Issue3804.hx", "line": 10, "stdout": "Main.hx:6: ok\n"},
   "generic_constructor_inferred": {"source": "unit/src/unit/issues/Issue3804.hx", "line": 10, "stdout": "true\n"},
