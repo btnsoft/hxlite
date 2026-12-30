@@ -15,8 +15,9 @@
 
 /* ---- memory ---- every block belongs to one VM and is released with it. */
 
-/* Allocation failures unwind synchronously. Darwin's setjmp also saves the thread's
- * signal mask and alternate stack on every protected host call. Leave them to the host. */
+/* Failures unwind synchronously. Darwin's setjmp also saves the signal mask and the alternate
+ * stack, which costs system calls, and its longjmp gives the mask of this thread to all the
+ * others. Leave them to the host. */
 #if defined(__APPLE__) && !defined(_ANSI_SOURCE) && !defined(HXL_NO_OS)
 typedef sigjmp_buf MemJump;
 #define mem_setjmp(env) sigsetjmp(env, 0)
@@ -217,7 +218,7 @@ typedef struct Note {
 
 /* A place errors unwind to. The frames form a stack through Core.err. */
 typedef struct ErrFrame {
-    jmp_buf jb;
+    MemJump jb;
     struct ErrFrame *up;
 } ErrFrame;
 

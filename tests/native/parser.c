@@ -52,7 +52,7 @@ static const char *ex(const char *src) {
     core.err = &ef;
     core.depth = 0;
     SrcFile *f = src_new(&core.arena, "T.hx", src, strlen(src));
-    if (setjmp(ef.jb)) return fail_text();
+    if (mem_setjmp(ef.jb)) return fail_text();
     dump(parse_expr_string(&core, f, NULL, 0, false));
     return out;
 }
@@ -62,7 +62,7 @@ static const char *mod(const char *src) {
     core.err = &ef;
     core.depth = 0;
     SrcFile *f = src_new(&core.arena, "T.hx", src, strlen(src));
-    if (setjmp(ef.jb)) return fail_text();
+    if (mem_setjmp(ef.jb)) return fail_text();
     ModuleDecl *m = parse_module(&core, f, NULL);
     snprintf(out, sizeof out, "%d", m->decls.n);
     return out;
@@ -81,7 +81,7 @@ static int bulk(int argc, char **argv) {
         core.err = &ef;
         core.depth = 0;
         SrcFile *f = src_new(&core.arena, argv[i], text, n);
-        if (setjmp(ef.jb)) {
+        if (mem_setjmp(ef.jb)) {
             printf("%s:%d: %s %s\n", argv[i], src_line(core.diag.pos.f, core.diag.pos.lo), core.diag.code, core.diag.msg);
             bad++;
             continue;

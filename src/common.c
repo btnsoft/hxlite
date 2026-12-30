@@ -1010,7 +1010,7 @@ _Noreturn void hx_rethrow(Core *c) {
         fputs("hxl: diagnostic outside a protected region\n", stderr);
         exit(70);
     }
-    longjmp(f->jb, 1);
+    mem_longjmp(f->jb);
 }
 
 char *hx_sprintf(Core *c, const char *fmt, ...) {

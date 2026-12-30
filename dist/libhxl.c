@@ -57,8 +57,9 @@
 
 /* ---- memory ---- every block belongs to one VM and is released with it. */
 
-/* Allocation failures unwind synchronously. Darwin's setjmp also saves the thread's
- * signal mask and alternate stack on every protected host call. Leave them to the host. */
+/* Failures unwind synchronously. Darwin's setjmp also saves the signal mask and the alternate
+ * stack, which costs system calls, and its longjmp gives the mask of this thread to all the
+ * others. Leave them to the host. */
 #if defined(__APPLE__) && !defined(_ANSI_SOURCE) && !defined(HXL_NO_OS)
 typedef sigjmp_buf MemJump;
 #define mem_setjmp(env) sigsetjmp(env, 0)
@@ -259,7 +260,7 @@ typedef struct Note {
 
 /* A place errors unwind to. The frames form a stack through Core.err. */
 typedef struct ErrFrame {
-    jmp_buf jb;
+    MemJump jb;
     struct ErrFrame *up;
 } ErrFrame;
 
@@ -4090,7 +4091,7 @@ static _Noreturn void hx_rethrow(Core *c) {
         fputs("hxl: diagnostic outside a protected region\n", stderr);
         exit(70);
     }
-    longjmp(f->jb, 1);
+    mem_longjmp(f->jb);
 }
 
 static char *hx_sprintf(Core *c, const char *fmt, ...) {
@@ -11920,7 +11921,7 @@ static Type *load_default_type(Compiler *c, TParam *p) {
         return p->def;
     ErrFrame fr;
     TRY_BEGIN(c, fr);
-    if (setjmp(fr.jb) == 0) {
+    if (mem_setjmp(fr.jb) == 0) {
         p->def = p->t;
         p->def = load_ctype(c, p->d->scope, p->def_ast);
         TRY_END(c, fr);
@@ -13523,7 +13524,7 @@ static void build_fields(Compiler *c, Decl *d) {
     Scope *scope = c->sc;
     int depth = c->k->depth;
     TRY_BEGIN(c, fr);
-    if (setjmp(fr.jb) == 0) {
+    if (mem_setjmp(fr.jb) == 0) {
         build_each(c, d, &made);
         TRY_END(c, fr);
         d->making = false;
@@ -16951,7 +16952,7 @@ static bool attempt(Compiler *c, void (*fn)(Compiler *, void *), void *ud) {
     TyperState s = save_typer_state(c);
     ErrFrame fr;
     TRY_BEGIN(c, fr);
-    if (setjmp(fr.jb) == 0) {
+    if (mem_setjmp(fr.jb) == 0) {
         fn(c, ud);
         TRY_END(c, fr);
         return true;
@@ -46174,7 +46175,7 @@ static TExpr *type_in_context(Mac *m, Value v) {
 
     ErrFrame fr;
     TRY_BEGIN(c, fr);
-    if (setjmp(fr.jb)) {
+    if (mem_setjmp(fr.jb)) {
         TRY_END(c, fr);
         c->k->caught = caught;
         c->reflect_expr = reflect;
@@ -47498,7 +47499,7 @@ static Value enter_macro(Mac *m, MacCtx *x, Field *f, Value *a, int n) {
     bool gc = vm->gc_off;
     ErrFrame fr;
     TRY_BEGIN(x->c, fr);
-    if (setjmp(fr.jb) != 0) {
+    if (mem_setjmp(fr.jb) != 0) {
         TRY_END(x->c, fr);
         leave_macro(m, x, gc);
         hx_rethrow(x->c->k);
@@ -82632,7 +82633,7 @@ static bool hxl_build_with(VM *vm, const char *file, const char *src, size_t len
     const BuildInput in = {file, shown, src, len, loader, opt};
 
     bool ok = false;
-    if (setjmp(j->top.jb) == 0)
+    if (mem_setjmp(j->top.jb) == 0)
         ok = build_program(vm, &j->core, c, &in);
     else
         report_failed_build(vm, &j->core, file);

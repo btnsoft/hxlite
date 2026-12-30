@@ -3192,7 +3192,7 @@ static TExpr *type_in_context(Mac *m, Value v) {
 
     ErrFrame fr;
     TRY_BEGIN(c, fr);
-    if (setjmp(fr.jb)) {
+    if (mem_setjmp(fr.jb)) {
         TRY_END(c, fr);
         c->k->caught = caught;
         c->reflect_expr = reflect;
@@ -4516,7 +4516,7 @@ static Value enter_macro(Mac *m, MacCtx *x, Field *f, Value *a, int n) {
     bool gc = vm->gc_off;
     ErrFrame fr;
     TRY_BEGIN(x->c, fr);
-    if (setjmp(fr.jb) != 0) {
+    if (mem_setjmp(fr.jb) != 0) {
         TRY_END(x->c, fr);
         leave_macro(m, x, gc);
         hx_rethrow(x->c->k);

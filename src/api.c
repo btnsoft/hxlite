@@ -466,7 +466,7 @@ bool hxl_build_with(VM *vm, const char *file, const char *src, size_t len, const
     const BuildInput in = {file, shown, src, len, loader, opt};
 
     bool ok = false;
-    if (setjmp(j->top.jb) == 0)
+    if (mem_setjmp(j->top.jb) == 0)
         ok = build_program(vm, &j->core, c, &in);
     else
         report_failed_build(vm, &j->core, file);

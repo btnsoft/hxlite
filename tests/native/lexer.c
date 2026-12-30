@@ -16,7 +16,7 @@ static const char *scan(const char *src) {
     out[0] = 0;
     SrcFile *f = src_new(&core.arena, "T.hx", src, strlen(src));
     core.err = &ef;
-    if (setjmp(ef.jb)) {
+    if (mem_setjmp(ef.jb)) {
         snprintf(out + strlen(out), 200, "!%s:%d:%d", core.diag.code, src_line(core.diag.pos.f, core.diag.pos.lo),
                  src_col(core.diag.pos.f, core.diag.pos.lo));
         return out;

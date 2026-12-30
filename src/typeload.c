@@ -1854,7 +1854,7 @@ Type *load_default_type(Compiler *c, TParam *p) {
         return p->def;
     ErrFrame fr;
     TRY_BEGIN(c, fr);
-    if (setjmp(fr.jb) == 0) {
+    if (mem_setjmp(fr.jb) == 0) {
         p->def = p->t;
         p->def = load_ctype(c, p->d->scope, p->def_ast);
         TRY_END(c, fr);
@@ -3457,7 +3457,7 @@ static void build_fields(Compiler *c, Decl *d) {
     Scope *scope = c->sc;
     int depth = c->k->depth;
     TRY_BEGIN(c, fr);
-    if (setjmp(fr.jb) == 0) {
+    if (mem_setjmp(fr.jb) == 0) {
         build_each(c, d, &made);
         TRY_END(c, fr);
         d->making = false;

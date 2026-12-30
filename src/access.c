@@ -2422,7 +2422,7 @@ bool attempt(Compiler *c, void (*fn)(Compiler *, void *), void *ud) {
     TyperState s = save_typer_state(c);
     ErrFrame fr;
     TRY_BEGIN(c, fr);
-    if (setjmp(fr.jb) == 0) {
+    if (mem_setjmp(fr.jb) == 0) {
         fn(c, ud);
         TRY_END(c, fr);
         return true;

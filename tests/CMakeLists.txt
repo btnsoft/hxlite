@@ -25,6 +25,9 @@ foreach(name api reload reload_arrays reload_settings return_room trace_room unc
              permissions process border border_values exceptions events modules host_entry)
     hxl_test(api ${name})
 endforeach()
+if(NOT WIN32)
+    hxl_test(api compile_signals)
+endif()
 # Bound the loop and regular-expression regressions.
 set_tests_properties(vm host_entry PROPERTIES TIMEOUT 30)
 
