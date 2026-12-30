@@ -36,6 +36,10 @@ class EventLoop {
 	var cut = false;
 	var promised = 0;
 	var started = false;
+	/* A cancelled timer keeps the eval loop alive until the next turn. */
+	var closing = false;
+	var notified = false;
+	var handle:Null<eval.luv.Loop>;
 	/* the loop of the main thread also runs the events of haxe.MainLoop */
 	final outer:Bool;
 
@@ -44,6 +48,7 @@ class EventLoop {
 	public function repeat(event:Void->Void, intervalMs:Int):EventHandler {
 		var r = new Repeated(event, intervalMs / 1000);
 		schedule(r);
+		notified = true;
 		NativeThread.wake();
 		return r;
 	}
@@ -53,10 +58,13 @@ class EventLoop {
 		repeated.insert(i, r);
 	}
 	public function cancel(eventHandler:EventHandler):Void {
-		repeated.remove(eventHandler);
+		if (repeated.remove(eventHandler)) closing = true;
 		NativeThread.wake();
 	}
-	public function promise():Void promised++;
+	public function promise():Void {
+		promised++;
+		notified = true;
+	}
 	public function run(event:Void->Void):Void {
 		pending.push(event);
 		NativeThread.wake();
@@ -106,6 +114,8 @@ class EventLoop {
 	 * for the next round. */
 	function round(now:Float, resume = false):Bool {
 		if (!resume) {
+			closing = false;
+			notified = false;
 			due = [for (r in repeated) if (r.due <= now) r];
 			taken = pending;
 			pending = [];
