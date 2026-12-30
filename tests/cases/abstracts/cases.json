@@ -54,6 +54,7 @@
   "fromto": {"edge": true, "error": {"code": "ABSTRACT_TYPE", "line": 1}},
   "fromto2": {"edge": true, "error": {"code": "ABSTRACT_TYPE", "line": 2}},
   "hint_from_candidates": {"stdout": "String\nNull<Dynamic>\nArray<Dynamic>\nOutcome<Array<Dynamic>>\nArray<?>\n"},
+  "impl_static_access": {"edge": true, "stdout": "on\non\n42\n"},
   "op_bad": {"edge": true, "error": {"code": "FIELD_NOT_FOUND", "line": 1}},
   "operator_declared_twice": {"source": "unit/src/unit/TestType.hx", "line": 8, "stdout": "Main.hx:8: false,true\n"},
   "operator_foreign_types": {"source": "unit/src/unit/MyAbstract.hx", "line": 1, "error": {"code": "OPERATOR_TYPE", "line": 2, "haxe": "The left or right argument type must be Money"}},

@@ -16007,6 +16007,15 @@ static Decl *resolve_type_name(Compiler *c, Expr **parts, int n, int *used) {
     Pos p = parts[0]->pos;
     *used = 1;
     Decl *d = resolve_name(c, c->sc, name, p);
+    /* A build macro can emit A_Impl_.field from Context.getLocalClass().
+     * The implementation class is private to A's module. Its statics live on A. */
+    const size_t suffix = sizeof "_Impl_" - 1;
+    if (!d && n > 1 && name->len > suffix && !strcmp(name->s + name->len - suffix, "_Impl_")) {
+        Atom *base = atom_n(c->at, name->s, name->len - suffix);
+        Decl *local = find_module_type(c->sc->mod, base);
+        if (local && local->k == D_ABSTRACT && decl_static(c, local, parts[1]->name))
+            return local;
+    }
     if (d && d->k == D_PARAM && !meta_has(d->meta, ":const")) {
         /* a value is asked for: types of that name are looked at as well */
         Scope outside = *c->sc;
