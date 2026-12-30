@@ -9,6 +9,7 @@
   "build_on_abstract": {"edge": true, "stdout": "", "exit": 1, "stderr": "X.hx:1:1: error[MACRO_CONTEXT] Macro should be called on a class\n"},
   "build_order_modules": {"stdout": "Main.hx:10: Main First Second a.TwoMore a.Two a.Three a.One b.Late \n"},
   "build_waiting_first": {"stdout": "Main.hx:7: p.Other p.After { p.Before p.Plain } p.Child \n"},
+  "constant_type_reference": {"edge": true, "stdout": "I255 I255 TInst(I255,[]) 255\nI0xF I0xF TInst(I0xF,[]) 0xF\nF1.25 F1.25 TInst(F1.25,[]) 1.25\nSred Sred TInst(Sred,[]) \"red\"\nExpr Expr TInst(Expr,[]) true\n"},
   "conversion_keeps_typedef": {"stdout": "Promise<Point>\nPoint\nSame\nNull<Point>\nPair<Int>\n{ x : Int }\n"},
   "define_twice": {"source": "unit/src/unit/TestMacro.hx", "line": 1, "error": {"code": "DUPLICATE_NAME", "line": 4, "haxe": "Type name Y is redefined from module Y (c27b99ef299ec8be1dd2c83314f8ba2e)"}},
   "define_without_name": {"source": "unit/src/unit/TestMacro.hx", "line": 1, "error": {"code": "PARSE_IDENTIFIER", "line": 4, "haxe": "Type name should start with an uppercase letter"}},

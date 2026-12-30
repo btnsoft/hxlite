@@ -43162,10 +43162,25 @@ API(ref_get) {
     *r = ref_value(m, AS(Handle, a[0]));
 }
 
+/* A constant given as a type argument is a class named after it: I5, F1.5, Stext or Expr. */
+static const char *constant_param_name(Mac *m, const Decl *d) {
+    const Expr *e = d->scope; /* such a declaration keeps its expression there */
+    char mark = 0;
+    if (e->k == E_INT)
+        mark = 'I';
+    else if (e->k == E_FLOAT)
+        mark = 'F';
+    else if (e->k == E_STRING)
+        mark = 'S';
+    return mark ? hx_sprintf(C->k, "%c%s", mark, e->name->s) : "Expr";
+}
+
 static const char *ref_text(Mac *m, const Handle *h) {
     switch (h->tag) {
     case H_CLASS: {
         Decl *d = h->p;
+        if (d->flags & DF_CONST_PARAM)
+            return constant_param_name(m, d);
         return d->k == D_ABSTRACT ? impl_path(C, d) : d->path->s;
     }
     case H_ENUM:
@@ -43469,20 +43484,6 @@ static Value class_kind_val(Mac *m, Decl *d) {
     return mk_enum(m, "Type.ClassKind", kind, NULL, 0);
 }
 
-/* A constant given as a type argument is a class named after it: I5, F1.5, Stext or Expr. */
-static void set_constant_param_names(Mac *m, AnonO *o, Decl *d) {
-    const Expr *e = d->scope; /* such a declaration keeps its expression there */
-    char mark = 0;
-    if (e->k == E_INT)
-        mark = 'I';
-    else if (e->k == E_FLOAT)
-        mark = 'F';
-    else if (e->k == E_STRING)
-        mark = 'S';
-    SET("name", mark ? str(m, hx_sprintf(C->k, "%c%s", mark, e->name->s)) : str(m, "Expr"));
-    SET("module", str_atom(m->vm, C->sc && C->sc->mod ? C->sc->mod->path : d->name));
-}
-
 /* A class without a constructor of its own has one all the same when it inherits one or has variables
  * to initialize. Its own build macros do not see it yet. */
 static bool has_implied_ctor(Compiler *c, const Mac *m, Decl *d) {
@@ -43573,8 +43574,10 @@ static Value class_val(Mac *m, Decl *d) {
         SET("meta", meta_access(m, ensure_impl_meta(C, d)));
         SET("doc", NULLV);
     }
-    if (d->flags & DF_CONST_PARAM)
-        set_constant_param_names(m, o, d);
+    if (d->flags & DF_CONST_PARAM) {
+        SET("name", str(m, constant_param_name(m, d)));
+        SET("module", str_atom(m->vm, C->sc && C->sc->mod ? C->sc->mod->path : d->name));
+    }
     SET("kind", class_kind_val(m, d));
     SET("isInterface", BOOLV(d->k == D_INTERFACE));
     SET("isFinal", BOOLV(d->flags & (DF_FINAL | DF_MODULE_FIELDS) || d->k == D_ABSTRACT ||
