@@ -57604,7 +57604,13 @@ static void ensure_stack(VM *vm) {
  * vm_try_leaf goes without the guard, for functions that can do neither. Within the loop, calls of
  * bytecode do not come here at all: see `call` in run. */
 
+/* GCC builds of the single-file library may lack CMake's -falign-functions.
+ * On x86-64, shifting this loop by half a cache line can slow dispatch markedly. */
+#if defined(__GNUC__) && defined(__x86_64__) && !defined(__clang__)
+static bool run(VM *vm, Value *result) __attribute__((aligned(64)));
+#else
 static bool run(VM *vm, Value *result);
+#endif
 
 /* The core types count their arguments, everything else only notices. */
 static bool throw_too_many(VM *vm, Proto *p, int n) {
