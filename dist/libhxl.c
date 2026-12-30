@@ -33181,19 +33181,67 @@ static bool is_implemented(Compiler *c, Decl *d, Field *f, Type *t, Decl *stop) 
     return false;
 }
 
-/* In the classic format the methods are listed as notes of their own behind the error. */
-static void note_unimplemented(Compiler *c, Decl *d, Field *f, bool first) {
-    if (!c->k->classic)
-        return;
-    if (first)
-        note(c->k, false, "", d->npos,
-             hx_sprintf(c->k, "Implement it or make %s abstract as well", d->name->s));
-    note(c->k, false, "", f->npos, hx_sprintf(c->k, "... %s()", f->name->s));
+typedef struct MissingMethod {
+    Field *f;
+    Type *t; /* seen from the class that lacks it */
+} MissingMethod;
+
+typedef VEC(MissingMethod) MissingMethods;
+
+/* Keeps the list in the order of names. An abstract method that a nearer parent declares again
+ * is asked for once. */
+static void add_missing(Compiler *c, MissingMethods *list, Field *f, Type *t) {
+    int at = 0;
+    for (int i = 0; i < list->n; i++) {
+        const MissingMethod *m = &list->v[i];
+        int order = strcmp(m->f->name->s, f->name->s);
+        if (order == 0 && same_overload_args(c, m->f, m->t, f, t))
+            return;
+        if (order <= 0)
+            at = i + 1;
+    }
+    VPUSH(CA(c), list, ((MissingMethod){f, t}));
+    memmove(list->v + at + 1, list->v + at, sizeof *list->v * (size_t)(list->n - 1 - at));
+    list->v[at] = (MissingMethod){f, t};
+}
+
+/* "name(a:Int, b:String)", with the types as they are declared. */
+static const char *show_method(Compiler *c, Field *f) {
+    Type *t = ty_follow(c, field_type(c, f));
+    const char *args = "";
+    for (int i = 0; t->k == TY_FUN && i < t->fn.n; i++) {
+        const TArg *arg = &t->fn.a[i];
+        args = hx_sprintf(c->k, "%s%s%s:%s", args, i ? ", " : "", arg->name->s, ty_str(c, arg->t));
+    }
+    return hx_sprintf(c->k, "%s(%s)", f->name->s, args);
+}
+
+/* The methods follow the error. The classic format shows where each of them is declared. */
+static _Noreturn void fail_unimplemented(Compiler *c, Decl *d, const MissingMethods *list) {
+    bool one = list->n == 1;
+    const char *advice = hx_sprintf(c->k, "Implement %s or make %s abstract as well",
+                                    one ? "it" : "them", d->name->s);
+    const char *more = "";
+    if (c->k->classic)
+        note(c->k, false, "", d->npos, advice);
+    else
+        more = hx_join(c->k, "\n", advice, "");
+    for (int i = 0; i < list->n; i++) {
+        Field *f = list->v[i].f;
+        const char *method = show_method(c, f);
+        if (c->k->classic)
+            note(c->k, false, "", f->npos, hx_join(c->k, "... ", method, ""));
+        else
+            more = hx_join(c->k, more, "\n", method);
+    }
+    FAIL(c, "MISSING_FIELD", d->npos,
+         "This class extends abstract class %s but doesn't implement the following method%s%s",
+         d->super->i.d->path->s, one ? "" : "s", more);
 }
 
 /* LC_ABSTRACT: a class that is not abstract has every method its abstract parents ask for. */
 static void check_abstract_methods(Compiler *c, Decl *d) {
-    int missing = 0;
+    MissingMethods missing = {0};
     for (Type *q = d->super; q; q = get_super(c, q)) {
         Decl *parent = q->i.d;
         ensure(c, parent, PH_CHECKED);
@@ -33203,17 +33251,14 @@ static void check_abstract_methods(Compiler *c, Decl *d) {
                 Field *g = get_overload(f, k);
                 if (!(g->flags & FF_ABSTRACT))
                     continue;
-                if (is_implemented(c, d, g, field_type_in(c, g, q), parent))
-                    continue;
-                note_unimplemented(c, d, g, missing == 0);
-                missing++;
+                Type *t = field_type_in(c, g, q);
+                if (!is_implemented(c, d, g, t, parent))
+                    add_missing(c, &missing, g, t);
             }
         }
     }
-    if (missing)
-        FAIL(c, "MISSING_FIELD", d->npos,
-             "This class extends abstract class %s but doesn't implement the following method%s",
-             d->super->i.d->path->s, missing == 1 ? "" : "s");
+    if (missing.n)
+        fail_unimplemented(c, d, &missing);
 }
 
 /* ---- final fields ---- */

@@ -1,0 +1,34 @@
+{
+  "files": {
+    "Main.hx": "abstract class S {\n    public function new() {}\n    abstract function f():Int;\n}\nclass T extends S {}\nclass Main { static function main() { new T(); } }\n",
+    "Several.hx": "abstract class R<X> {\n    public function new() {}\n    abstract function z(x:X):Int;\n    abstract function b(n:Int = 3, ...rest:Int):Int;\n}\nabstract class S extends R<Int> {\n    abstract function c(?s:String, m:Map<String, Int>):Int;\n    abstract function a(cb:Int->Void):Int;\n}\nclass T extends S {}\nclass Several { static function main() { new T(); } }\n",
+    "Repeated.hx": "abstract class R {\n    public function new() {}\n    abstract function f(x:Int):Int;\n}\nabstract class S extends R {\n    abstract function f(x:Int):Int;\n}\nclass T extends S {}\nclass Repeated { static function main() { new T(); } }\n"
+  },
+  "cases": {
+    "missing_method_named": {
+      "args": ["check", "Main.hx"],
+      "exit": 1,
+      "stderr": "Main.hx:5:7: error[MISSING_FIELD] This class extends abstract class S but doesn't implement the following method\nImplement it or make T abstract as well\nf()\n"
+    },
+    "missing_method_classic": {
+      "args": ["check", "-D", "message.reporting=classic", "Main.hx"],
+      "exit": 1,
+      "stderr": "Main.hx:5: characters 7-8 : This class extends abstract class S but doesn't implement the following method\nMain.hx:5: characters 7-8 : Implement it or make T abstract as well\nMain.hx:3: characters 23-24 : ... f()\n"
+    },
+    "missing_methods_named": {
+      "args": ["check", "Several.hx"],
+      "exit": 1,
+      "stderr": "Several.hx:10:7: error[MISSING_FIELD] This class extends abstract class S but doesn't implement the following methods\nImplement them or make T abstract as well\na(cb:Int -> Void)\nb(n:Int, rest:haxe.Rest<Int>)\nc(s:Null<String>, m:Map<String, Int>)\nz(x:R.X)\n"
+    },
+    "missing_methods_classic": {
+      "args": ["check", "-D", "message.reporting=classic", "Several.hx"],
+      "exit": 1,
+      "stderr": "Several.hx:10: characters 7-8 : This class extends abstract class S but doesn't implement the following methods\nSeveral.hx:10: characters 7-8 : Implement them or make T abstract as well\nSeveral.hx:8: characters 23-24 : ... a(cb:Int -> Void)\nSeveral.hx:4: characters 23-24 : ... b(n:Int, rest:haxe.Rest<Int>)\nSeveral.hx:7: characters 23-24 : ... c(s:Null<String>, m:Map<String, Int>)\nSeveral.hx:3: characters 23-24 : ... z(x:R.X)\n"
+    },
+    "missing_method_repeated": {
+      "args": ["check", "Repeated.hx"],
+      "exit": 1,
+      "stderr": "Repeated.hx:8:7: error[MISSING_FIELD] This class extends abstract class S but doesn't implement the following method\nImplement it or make T abstract as well\nf(x:Int)\n"
+    }
+  }
+}
