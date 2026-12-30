@@ -31,10 +31,10 @@ double vm_now(void) {
     return (double)t.tv_sec + (double)t.tv_nsec / 1e9;
 }
 
-/* ISO C cannot sleep, so this keeps the processor busy. */
+/* The clock decides, not the sum of the naps: one may end early or the clock may be set meanwhile. */
 static void idle_until(double time) {
-    while (vm_now() < time) {
-    }
+    for (double left; (left = time - vm_now()) > 0;)
+        os_nap(left < 60 ? left : 60);
 }
 
 /* ---- changing the thread ---- */

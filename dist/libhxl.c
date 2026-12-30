@@ -2853,6 +2853,7 @@ static bool os_cli_enter(const char *path);
 static char *os_cli_absolute(const char *path); /* caller frees the returned path */
 #endif
 static void os_stderr_bytes(const char *s, size_t n);
+static void os_nap(double seconds); /* gives the processor away for about that long, or less */
 static void errs_flush(VM *vm, bool done);
 static long os_hear(VM *vm, void *to, size_t n); /* Sys.stdin(): up to n bytes, 0 at the end */
 /* Moves there, or tells the place when whence is -1; -1 fails. */
@@ -38442,6 +38443,7 @@ static Native file_native(const char *name) {
 #  include <sys/stat.h>
 #  include <sys/wait.h>
 #  include <termios.h>
+#  include <time.h>
 #  include <unistd.h>
 #  if defined(__APPLE__)
 #    include <crt_externs.h>
@@ -40042,6 +40044,18 @@ static Native os_native(const char *name) {
     return NULL;
 }
 
+/* A signal ends the nap early. Without a system there is no way to wait but to return at once. */
+static void os_nap(double seconds) {
+#if defined(OS_WINDOWS)
+    Sleep((unsigned long)(seconds * 1000) + 1);
+#elif defined(OS_POSIX)
+    const time_t whole = (time_t)seconds;
+    nanosleep(&(struct timespec){whole, (long)((seconds - (double)whole) * 1e9)}, NULL);
+#else
+    (void)seconds;
+#endif
+}
+
 /* Sys.stderr() is a byte stream. Avoid CRLF expansion without changing the
  * hosting process's CRT mode, including when stderr points at a pipe. */
 static void os_stderr_bytes(const char *s, size_t n) {
@@ -40109,10 +40123,10 @@ static double vm_now(void) {
     return (double)t.tv_sec + (double)t.tv_nsec / 1e9;
 }
 
-/* ISO C cannot sleep, so this keeps the processor busy. */
+/* The clock decides, not the sum of the naps: one may end early or the clock may be set meanwhile. */
 static void idle_until(double time) {
-    while (vm_now() < time) {
-    }
+    for (double left; (left = time - vm_now()) > 0;)
+        os_nap(left < 60 ? left : 60);
 }
 
 /* ---- changing the thread ---- */

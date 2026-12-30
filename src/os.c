@@ -49,6 +49,7 @@
 #  include <sys/stat.h>
 #  include <sys/wait.h>
 #  include <termios.h>
+#  include <time.h>
 #  include <unistd.h>
 #  if defined(__APPLE__)
 #    include <crt_externs.h>
@@ -1647,6 +1648,18 @@ Native os_native(const char *name) {
             return natives[i].native;
     }
     return NULL;
+}
+
+/* A signal ends the nap early. Without a system there is no way to wait but to return at once. */
+void os_nap(double seconds) {
+#if defined(OS_WINDOWS)
+    Sleep((unsigned long)(seconds * 1000) + 1);
+#elif defined(OS_POSIX)
+    const time_t whole = (time_t)seconds;
+    nanosleep(&(struct timespec){whole, (long)((seconds - (double)whole) * 1e9)}, NULL);
+#else
+    (void)seconds;
+#endif
 }
 
 /* Sys.stderr() is a byte stream. Avoid CRLF expansion without changing the

@@ -79,5 +79,6 @@
   "zip_archives": {"source": "unit/src/unitstd/haxe/zip/Compress.unit.hx", "line": 1, "output": "zip_archives.out"},
   "zip_compress_result": {"stdout": "Main.hx:9: [write,read,done],true,5,true\n"},
   "zip_read_compatible_streams": {"stdout": "abcabcabcabcdabc\nabcabcabcabcdabc\n"},
-  "zip_roundtrip_binary": {"source": "unit/src/unitstd/haxe/zip/Compress.unit.hx", "line": 4, "stdout": "0\n1\n6\n9\n"}
+  "zip_roundtrip_binary": {"source": "unit/src/unitstd/haxe/zip/Compress.unit.hx", "line": 4, "stdout": "0\n1\n6\n9\n"},
+  "sleep_leaves_processor": {"stdout": "sleep true\nlock true\nthreads true\ntimer true\n"}
 }

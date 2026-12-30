@@ -814,6 +814,7 @@ bool os_cli_enter(const char *path);
 char *os_cli_absolute(const char *path); /* caller frees the returned path */
 #endif
 void os_stderr_bytes(const char *s, size_t n);
+void os_nap(double seconds); /* gives the processor away for about that long, or less */
 void errs_flush(VM *vm, bool done);
 long os_hear(VM *vm, void *to, size_t n); /* Sys.stdin(): up to n bytes, 0 at the end */
 /* Moves there, or tells the place when whence is -1; -1 fails. */
