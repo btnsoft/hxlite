@@ -35,6 +35,14 @@ typedef struct MemHdr {
     size_t scratch;   /* 0, or 1 + the level of the call that alone needs this block */
 } MemHdr;
 
+/* On Linux the allocator often grows these buffers in place. Copying them
+ * into idle blocks took longer in the game loop. */
+#if defined(_WIN32) || defined(__APPLE__)
+#define HXL_ARRAY_POOL 1
+#else
+#define HXL_ARRAY_POOL 0
+#endif
+
 typedef struct Mem {
     MemHdr head;
     void (*reclaim)(struct Mem *);  /* releases inactive storage before an allocation is denied */
@@ -47,6 +55,9 @@ typedef struct Mem {
     MemJump *oom;       /* active recovery point; required while allocating */
     size_t idle;        /* bytes in spare blocks, not part of used */
     MemHdr *spare[17];  /* freed blocks kept for reuse, by size in units of 16 bytes */
+#if HXL_ARRAY_POOL
+    MemHdr *arrays[10]; /* array storage, exact powers of two from 256 B to 128 KiB */
+#endif
 } Mem;
 
 void mem_init(Mem *m);
@@ -54,6 +65,9 @@ void mem_free_all(Mem *m);
 /* Both longjmp to m->oom on failure. The old block of a failed mem_realloc stays valid. */
 void *mem_alloc(Mem *m, size_t n);
 void *mem_realloc(Mem *m, void *p, size_t n);
+void *mem_grow_array(Mem *m, void *p, size_t n);
+void mem_free_array(Mem *m, void *p);
+void mem_drop_arrays(Mem *m);
 void mem_free(Mem *m, void *p);
 void mem_adopt(Mem *child, void *p); /* live block of child->up, already charged there */
 /* Marks a block that nobody misses once the operation is abandoned: mem_drop_scratch frees it. */

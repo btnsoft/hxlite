@@ -56,7 +56,7 @@ static void free_object(VM *vm, Obj *o) {
     case O_ARR: {
         Arr *a = (Arr *)o;
         if (a->v != a->initial)
-            mem_free(&vm->mem, a->v);
+            mem_free_array(&vm->mem, a->v);
         break;
     }
     case O_ANON:
@@ -434,7 +434,7 @@ void arr_reserve(VM *vm, Arr *a, int cap) {
         memcpy(a->v, a->initial, (size_t)a->n * sizeof(Value));
         vm->bytes += bytes;
     } else {
-        a->v = mem_realloc(&vm->mem, a->v, bytes);
+        a->v = mem_grow_array(&vm->mem, a->v, bytes);
         vm->bytes += (size_t)(grown - a->cap) * sizeof(Value);
     }
     a->cap = grown;

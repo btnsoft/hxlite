@@ -2071,6 +2071,7 @@ static bool collect(VM *vm) {
     ENTER(vm);
     compact_stack(vm);
     vm_gc(vm);
+    mem_drop_arrays(&vm->mem);
     LEAVE(vm, true);
 }
 

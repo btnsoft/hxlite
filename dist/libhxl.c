@@ -77,6 +77,14 @@ typedef struct MemHdr {
     size_t scratch;   /* 0, or 1 + the level of the call that alone needs this block */
 } MemHdr;
 
+/* On Linux the allocator often grows these buffers in place. Copying them
+ * into idle blocks took longer in the game loop. */
+#if defined(_WIN32) || defined(__APPLE__)
+#define HXL_ARRAY_POOL 1
+#else
+#define HXL_ARRAY_POOL 0
+#endif
+
 typedef struct Mem {
     MemHdr head;
     void (*reclaim)(struct Mem *);  /* releases inactive storage before an allocation is denied */
@@ -89,6 +97,9 @@ typedef struct Mem {
     MemJump *oom;       /* active recovery point; required while allocating */
     size_t idle;        /* bytes in spare blocks, not part of used */
     MemHdr *spare[17];  /* freed blocks kept for reuse, by size in units of 16 bytes */
+#if HXL_ARRAY_POOL
+    MemHdr *arrays[10]; /* array storage, exact powers of two from 256 B to 128 KiB */
+#endif
 } Mem;
 
 static void mem_init(Mem *m);
@@ -96,6 +107,9 @@ static void mem_free_all(Mem *m);
 /* Both longjmp to m->oom on failure. The old block of a failed mem_realloc stays valid. */
 static void *mem_alloc(Mem *m, size_t n);
 static void *mem_realloc(Mem *m, void *p, size_t n);
+static void *mem_grow_array(Mem *m, void *p, size_t n);
+static void mem_free_array(Mem *m, void *p);
+static void mem_drop_arrays(Mem *m);
 static void mem_free(Mem *m, void *p);
 static void mem_adopt(Mem *child, void *p); /* live block of child->up, already charged there */
 /* Marks a block that nobody misses once the operation is abandoned: mem_drop_scratch frees it. */
@@ -3119,7 +3133,23 @@ static size_t system_size(size_t total) {
     return units <= MAX_UNITS ? units * 16 : total;
 }
 
+static void mem_drop_arrays(Mem *m) {
+#if HXL_ARRAY_POOL
+    for (size_t i = 0; i < sizeof m->arrays / sizeof *m->arrays; i++) {
+        while (m->arrays[i]) {
+            MemHdr *h = m->arrays[i];
+            m->arrays[i] = h->next;
+            m->idle -= h->size + sizeof *h;
+            free(h);
+        }
+    }
+#else
+    (void)m;
+#endif
+}
+
 static void drop_idle(Mem *m) {
+    mem_drop_arrays(m);
     for (size_t i = 0; i <= MAX_UNITS; i++) {
         while (m->spare[i]) {
             MemHdr *h = m->spare[i];
@@ -3202,30 +3232,75 @@ static void unlink_block(MemHdr *h) {
     h->next->prev = h->prev;
 }
 
-static void *mem_alloc(Mem *m, size_t n) {
+/* Repeatedly growing temporary arrays can put hundreds of system frees in
+ * one sweep. Keep their power-of-two element buffers under the same idle
+ * budget as small blocks. The array objects themselves are still collected. */
+static MemHdr **spare_slot(Mem *m, size_t n, bool array) {
+    size_t units = UNITS(sizeof(MemHdr) + n);
+    if (units <= MAX_UNITS)
+        return &m->spare[units];
+#if HXL_ARRAY_POOL
+    if (!array || n < 256 || n > (128u << 10) || (n & (n - 1)))
+        return NULL;
+    size_t i = 0;
+    while (n > 256) {
+        n >>= 1;
+        i++;
+    }
+    return &m->arrays[i];
+#else
+    (void)array;
+    return NULL;
+#endif
+}
+
+static MemHdr *take_spare(Mem *m, size_t n, bool array) {
+    if (m->idle < n)
+        return NULL;
+    MemHdr **slot = spare_slot(m, n, array);
+    if (!slot || !*slot)
+        return NULL;
+    MemHdr *h = *slot;
+    *slot = h->next;
+    m->idle -= system_size(sizeof *h + n);
+    return h;
+}
+
+static void recycle(Mem *m, MemHdr *h, bool array) {
+    MemHdr **slot = spare_slot(m, h->size, array);
+    size_t bytes = system_size(sizeof *h + h->size);
+    if (slot && bytes <= MEM_IDLE - m->idle) {
+        h->next = *slot;
+        *slot = h;
+        m->idle += bytes;
+    } else {
+        free(h);
+    }
+}
+
+static void *alloc_block(Mem *m, size_t n, bool array) {
     if (n > SIZE_MAX - sizeof(MemHdr) || !may_alloc(m, n + sizeof(MemHdr)))
         mem_oom(m);
-    size_t units = UNITS(sizeof(MemHdr) + n);
-    MemHdr *h = units <= MAX_UNITS ? m->spare[units] : NULL;
-    if (h) {
-        m->spare[units] = h->next;
-        m->idle -= units * 16;
-    } else {
+    MemHdr *h = take_spare(m, n, array);
+    if (!h) {
         h = try_system_block(m, sizeof *h + n);
         if (!h)
             mem_oom(m);
     }
     h->size = n;
     h->scratch = 0;
-
     link_block(m, h);
     charge(m, 0, n + sizeof *h);
     return h + 1;
 }
 
-static void *mem_realloc(Mem *m, void *p, size_t n) {
+static void *mem_alloc(Mem *m, size_t n) {
+    return alloc_block(m, n, false);
+}
+
+static void *resize_block(Mem *m, void *p, size_t n, bool array) {
     if (!p)
-        return mem_alloc(m, n);
+        return alloc_block(m, n, array);
     MemHdr *h = (MemHdr *)p - 1;
     size_t old = h->size;
     if (n > SIZE_MAX - sizeof *h || (n > old && !may_alloc(m, n - old)))
@@ -3236,14 +3311,32 @@ static void *mem_realloc(Mem *m, void *p, size_t n) {
     /* The block may move, its neighbours in the ring then have to point to the new place. When it
      * cannot grow nothing has changed yet and the old block stays valid. */
     MemHdr *prev = h->prev, *next = h->next;
-    MemHdr *moved = realloc(h, system_size(sizeof *h + n));
-    if (!moved)
-        mem_oom(m);
+    MemHdr *moved = array && n > old ? take_spare(m, n, true) : NULL;
+    if (moved) {
+        /* Restore both links before recycling the old block. */
+        moved->prev = prev;
+        moved->next = next;
+        moved->scratch = h->scratch;
+        memcpy(moved + 1, p, old);
+        recycle(m, h, true);
+    } else {
+        moved = realloc(h, system_size(sizeof *h + n));
+        if (!moved)
+            mem_oom(m);
+    }
     moved->size = n;
     prev->next = moved;
     next->prev = moved;
     charge(m, old, n);
     return moved + 1;
+}
+
+static void *mem_realloc(Mem *m, void *p, size_t n) {
+    return resize_block(m, p, n, false);
+}
+
+static void *mem_grow_array(Mem *m, void *p, size_t n) {
+    return resize_block(m, p, n, HXL_ARRAY_POOL);
 }
 
 /* Commit a reload without a second allocation. The parent already accounts for
@@ -3257,20 +3350,21 @@ static void mem_adopt(Mem *child, void *p) {
         child->peak = child->used;
 }
 
-static void mem_free(Mem *m, void *p) {
+static void release_block(Mem *m, void *p, bool array) {
     if (!p)
         return;
     MemHdr *h = (MemHdr *)p - 1;
     unlink_block(h);
     charge(m, h->size + sizeof *h, 0);
-    size_t units = UNITS(h->size + sizeof *h);
-    if (units <= MAX_UNITS && m->idle + units * 16 <= MEM_IDLE) {
-        h->next = m->spare[units];
-        m->spare[units] = h;
-        m->idle += units * 16;
-    } else {
-        free(h);
-    }
+    recycle(m, h, array);
+}
+
+static void mem_free(Mem *m, void *p) {
+    release_block(m, p, false);
+}
+
+static void mem_free_array(Mem *m, void *p) {
+    release_block(m, p, true);
 }
 
 static void mem_scratch(Mem *m, void *p) {
@@ -56275,7 +56369,7 @@ static void free_object(VM *vm, Obj *o) {
     case O_ARR: {
         Arr *a = (Arr *)o;
         if (a->v != a->initial)
-            mem_free(&vm->mem, a->v);
+            mem_free_array(&vm->mem, a->v);
         break;
     }
     case O_ANON:
@@ -56653,7 +56747,7 @@ static void arr_reserve(VM *vm, Arr *a, int cap) {
         memcpy(a->v, a->initial, (size_t)a->n * sizeof(Value));
         vm->bytes += bytes;
     } else {
-        a->v = mem_realloc(&vm->mem, a->v, bytes);
+        a->v = mem_grow_array(&vm->mem, a->v, bytes);
         vm->bytes += (size_t)(grown - a->cap) * sizeof(Value);
     }
     a->cap = grown;
@@ -81379,6 +81473,7 @@ static bool collect(VM *vm) {
     ENTER(vm);
     compact_stack(vm);
     vm_gc(vm);
+    mem_drop_arrays(&vm->mem);
     LEAVE(vm, true);
 }
 
@@ -82108,6 +82203,7 @@ static void reset_program(VM *vm) {
     bool stress = vm->gc_stress;
     vm->gc_stress = false;
     vm_gc(vm);
+    mem_drop_arrays(&vm->mem);
     vm->gc_stress = stress;
     arena_free(&vm->code);
 }

@@ -82,6 +82,7 @@ static void reset_program(VM *vm) {
     bool stress = vm->gc_stress;
     vm->gc_stress = false;
     vm_gc(vm);
+    mem_drop_arrays(&vm->mem);
     vm->gc_stress = stress;
     arena_free(&vm->code);
 }

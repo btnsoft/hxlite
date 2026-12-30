@@ -15,7 +15,7 @@ function(hxl_test group name)
     set_tests_properties(${name} PROPERTIES LABELS ${group} TIMEOUT 60)
 endfunction()
 
-foreach(name lexer parser typer bytecode vm memory faults recovery stack os std_names
+foreach(name lexer parser typer bytecode vm memory array_storage faults recovery stack os std_names
              stress safety random warnings stdlib_edges)
     hxl_test(native ${name})
 endforeach()
