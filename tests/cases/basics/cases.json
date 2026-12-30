@@ -46,5 +46,6 @@
   "switch": {"suite": "plus", "stdout": "odd\n"},
   "throw_catch": {"suite": "extended", "stdout": "oops\n"},
   "unknown": {"suite": "core", "error": {"code": "NAME_UNKNOWN", "line": 3, "haxe": "Unknown identifier : missingName"}},
-  "while_loop": {"suite": "core", "stdout": "10\n"}
+  "while_loop": {"suite": "core", "stdout": "10\n"},
+  "random_even": {"stdout": "[true,true,true,true]\n[0,0,0]\n[true,true]\n"}
 }

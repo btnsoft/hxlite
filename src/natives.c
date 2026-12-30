@@ -302,12 +302,23 @@ static uint32_t next_random(VM *vm) {
     return r[0] = t ^ s ^ (s >> 19);
 }
 
+/* A number below the limit. The generator has 2^32 results: those behind the last full round of the
+ * limit are drawn again, or small numbers would come up more often. */
+static uint32_t random_below(VM *vm, uint32_t limit) {
+    uint32_t drawn, number;
+    do {
+        drawn = next_random(vm);
+        number = drawn % limit;
+    } while (drawn - number > 0u - limit);
+    return number;
+}
+
 FN(std_random) {
     UNUSED;
     NOT_NULL(ARG(0));
     NEED_INT(0);
     int limit = as_int(a[0]);
-    *ret = INTV(limit <= 1 ? 0 : (int32_t)(next_random(vm) % (uint32_t)limit));
+    *ret = INTV(limit <= 1 ? 0 : (int32_t)random_below(vm, (uint32_t)limit));
     return true;
 }
 
@@ -412,9 +423,11 @@ FN(m_ceil) {
     return true;
 }
 
+/* All 53 bits that a Float between 0 and 1 can have. */
 FN(m_random) {
     UNUSED;
-    *ret = FLOATV((double)next_random(vm) / 4294967296.0);
+    const uint32_t high = next_random(vm) >> 5, low = next_random(vm) >> 6;
+    *ret = FLOATV(((double)high * 67108864.0 + (double)low) / 9007199254740992.0);
     return true;
 }
 
