@@ -88,10 +88,12 @@ typedef struct Str {
     Atom *atom;    /* the name with the same text, once somebody needed it */
     char s[];
 } Str;
+enum { ARR_MIN_CAP = 4 };
 typedef struct Arr {
     Obj h;
     Value *v;
     int n, cap;
+    Value initial[]; /* small literals start in the same allocation as the header */
 } Arr;
 /* A structure: k[i] is the name of v[i], in the order the fields were set. */
 typedef struct Anon_ {

@@ -53,9 +53,12 @@ static void drop_native(VM *vm, NativeO *o) {
 
 static void free_object(VM *vm, Obj *o) {
     switch (o->kind) {
-    case O_ARR:
-        mem_free(&vm->mem, ((Arr *)o)->v);
+    case O_ARR: {
+        Arr *a = (Arr *)o;
+        if (a->v != a->initial)
+            mem_free(&vm->mem, a->v);
         break;
+    }
     case O_ANON:
         mem_free(&vm->mem, ((AnonO *)o)->k);
         mem_free(&vm->mem, ((AnonO *)o)->v);
@@ -421,15 +424,30 @@ void arr_reserve(VM *vm, Arr *a, int cap) {
         mem_oom(&vm->mem);
     if (cap <= a->cap)
         return;
-    int grown = a->cap < 4 ? 4 : a->cap;
+    int grown = a->cap < ARR_MIN_CAP ? ARR_MIN_CAP : a->cap;
     while (grown < cap)
         grown = grown > INT32_MAX / 2 ? cap : grown * 2;
-    a->v = mem_realloc(&vm->mem, a->v, mem_mul(&vm->mem, (size_t)grown, sizeof(Value)));
-    vm->bytes += (size_t)(grown - a->cap) * sizeof(Value);
+    size_t bytes = mem_mul(&vm->mem, (size_t)grown, sizeof(Value));
+    if (a->v == a->initial) {
+        /* The original slots stay part of the object, even after it grows. */
+        a->v = mem_alloc(&vm->mem, bytes);
+        memcpy(a->v, a->initial, (size_t)a->n * sizeof(Value));
+        vm->bytes += bytes;
+    } else {
+        a->v = mem_realloc(&vm->mem, a->v, bytes);
+        vm->bytes += (size_t)(grown - a->cap) * sizeof(Value);
+    }
     a->cap = grown;
 }
 
 Arr *arr_new(VM *vm, int cap) {
+    if (cap > 0 && cap <= ARR_MIN_CAP) {
+        size_t bytes = sizeof(Arr) + ARR_MIN_CAP * sizeof(Value);
+        Arr *a = (Arr *)alloc_object(vm, bytes, sizeof *a, O_ARR);
+        a->v = a->initial;
+        a->cap = ARR_MIN_CAP;
+        return a;
+    }
     Arr *a = (Arr *)vm_alloc(vm, sizeof *a, O_ARR);
     if (cap)
         arr_reserve(vm, a, cap);
