@@ -19,6 +19,7 @@
   "enum_abstract_inferred_type": {"edge": true, "stdout": "Kind<Unknown<0>>\nKind<Kind.T>\nKind<Int>\nKind<Unknown<0>>\n"},
   "expr_tools": {"source": "unit/src/unit/TestMisc.hx", "line": 1, "output": "expr_tools.out"},
   "extern_flags": {"stdout": "EA null impl true [_newfalse]\nEC true \nEE true \nNA null impl false [ffalse]\nEB null impl true [ffalse]\nCT null impl null\nCX null impl null\n", "check_stdout": "EA null impl true [_newfalse]\nEC true \nEE true \nNA null impl false [ffalse]\nEB null impl true [ffalse]\nCT null impl null\nCX null impl null\n"},
+  "follow_abstract_impl": {"edge": true, "stdout": "Mode_Impl_\nMode_Impl_\nMode_Impl_\nMode_Impl_\nMode_Impl_\nMode_Impl_\non\n", "check_stdout": "Mode_Impl_\nMode_Impl_\nMode_Impl_\nMode_Impl_\nMode_Impl_\nMode_Impl_\n"},
   "format_macro": {"source": "unit/src/unit/TestMacro.hx", "line": 5, "stdout": "Main.hx:6: a3b,3,$x,cost: $5 q 4!,,3q,end$,$1 {x},a${x}\nMain.hx:7: (\"a\" + x + \"b\" : String)\nMain.hx:7: (\"\" + x : String)\nMain.hx:7: (\"\" + \"$x\" : String)\nMain.hx:7: (\"a\" + \"$b \" + x + \"-\" + y_2 : String)\nMain.hx:7: (\"\" : String)\nMain.hx:7: (\"end\" + \"$\" : String)\nMain.hx:7: (\"\" + x + y_2 : String)\nMain.hx:7: (\"\" + \"$1 {x}\" : String)\n"},
   "function_literal_argument": {"stdout": "1006\n0\n[2,3]\n10\n1000\n"},
   "generic_build_in_macro": {"edge": true, "stdout": "", "exit": 1, "stderr": "G.hx:2:35: error[MACRO_CONTEXT] @:genericBuild cannot be used in macros\n"},

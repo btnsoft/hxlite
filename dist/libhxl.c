@@ -45844,16 +45844,21 @@ API(ctx_get_module) {
         push_decl(m, *r, mod->statics, true);
 }
 
+/* The class holding an abstract's methods shares its declaration with the
+ * abstract. Keep the class reference where un_type would erase the distinction. */
+static Decl *abstract_impl_ref(Mac *m, Value v) {
+    if (!is_obj(v, O_ENUM) || strcmp(AS(EnumV, v)->c->name->s, "TInst"))
+        return NULL;
+    const Handle *h = ref_handle(m, AS(EnumV, v)->a[0]);
+    return h->tag == H_CLASS && ((Decl *)h->p)->k == D_ABSTRACT ? h->p : NULL;
+}
+
 /* TypeTools.toModuleType(type) */
 API(type_module) {
     USE;
-    if (is_obj(a[0], O_ENUM) && !strcmp(AS(EnumV, a[0])->c->name->s, "TInst")) {
-        /* the class behind an abstract stays that class */
-        Handle *h = ref_handle(m, AS(EnumV, a[0])->a[0]);
-        if (h->tag == H_CLASS && ((Decl *)h->p)->k == D_ABSTRACT) {
-            *r = mk_enum(m, "Type.ModuleType", "TClassDecl", AS(EnumV, a[0])->a, 1);
-            return;
-        }
+    if (abstract_impl_ref(m, a[0])) {
+        *r = mk_enum(m, "Type.ModuleType", "TClassDecl", AS(EnumV, a[0])->a, 1);
+        return;
     }
     Type *t = ty_resolve(un_type(m, a[0]));
     if (t->k == TY_DYN) {
@@ -46209,6 +46214,10 @@ API(ctx_unify) {
 /* follow(type, ?once) */
 API(ctx_follow) {
     USE;
+    if (abstract_impl_ref(m, a[0])) {
+        *r = a[0];
+        return;
+    }
     const bool once = n > 1 && truthy(a[1]);
     Type *t = ty_resolve(un_type(m, a[0]));
     if (!once)
@@ -46221,6 +46230,10 @@ API(ctx_follow) {
 /* followWithAbstracts(type, ?once): once looks through one typedef or one abstract. */
 API(ctx_follow_abs) {
     USE;
+    if (abstract_impl_ref(m, a[0])) {
+        *r = a[0];
+        return;
+    }
     const bool once = n > 1 && truthy(a[1]);
     Type *t = ty_resolve(un_type(m, a[0]));
     if (t->k == TY_INST && t->i.d->k == D_TYPEDEF) {
@@ -46268,13 +46281,10 @@ API(ctx_apply) {
 /* TypeTools.toString(type) */
 API(ctx_type_str) {
     USE;
-    if (is_obj(a[0], O_ENUM) && !strcmp(AS(EnumV, a[0])->c->name->s, "TInst")) {
-        /* the class behind an abstract, not the abstract */
-        const Handle *h = ref_handle(m, AS(EnumV, a[0])->a[0]);
-        if (h->tag == H_CLASS && ((Decl *)h->p)->k == D_ABSTRACT) {
-            *r = str(m, impl_path(C, h->p));
-            return;
-        }
+    Decl *impl = abstract_impl_ref(m, a[0]);
+    if (impl) {
+        *r = str(m, impl_path(C, impl));
+        return;
     }
     Type *t = ty_resolve(un_type(m, a[0]));
     C->pr_monos.n = 0;
