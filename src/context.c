@@ -2696,7 +2696,8 @@ API(ctx_local_type) {
     Decl *d = x->build;
     if (!d && C->sc)
         d = C->sc->cls;
-    if (!d)
+    /* A MacroType in a typedef has a module, but no enclosing class. */
+    if (!d || (!x->build && d->k == D_TYPEDEF))
         return;
     if (d->k == D_ABSTRACT) { /* the class of its functions */
         Value v[2] = {new_ref(m, H_CLASS, d), arr(m)};
@@ -4975,8 +4976,36 @@ void macro_build(Compiler *c, Decl *d, Scope *s) {
         run_build(c, d, todo.v[i], s);
 }
 
-/* A use of a @:genericBuild type is whatever its macro answers: a Type, a ComplexType, or null for
- * a type that is not known yet. */
+/* Both forms of type macro may return Type, ComplexType or null for an unknown type. */
+static Type *run_type_macro(Compiler *c, Expr *call, MacCtx *x, Scope *s) {
+    Mac *m = mac_get(c);
+    bool gc = m->vm->gc_off;
+    m->vm->gc_off = true;
+    Scope *sc = c->sc;
+    c->sc = s;
+
+    Value answer = build_call(m, c, call, x, x->pos);
+    Type *r;
+    if (answer.t == V_NULL)
+        r = ty_mono(c);
+    else if (is_obj(answer, O_ENUM) &&
+             !strcmp(AS(EnumV, answer)->c->en->name->s, "haxe.macro.Type"))
+        r = un_type(m, answer);
+    else
+        r = load_ctype(c, s, un_ctype(m, answer, x->pos));
+    leave_macro(m, x, gc);
+    c->sc = sc;
+    return r;
+}
+
+/* MacroType<[Builder.make(...)]> uses the scope of the call. */
+Type *macro_type_call(Compiler *c, Decl *d, Expr *arg, Scope *s, Pos p) {
+    if (!arg || arg->k != E_ARRAYDECL || arg->args.n != 1 || arg->args.v[0]->k != E_CALL)
+        FAIL(c, "MACRO_CONTEXT", p, "MacroType requires a single expression call parameter");
+    MacCtx x = {.c = c, .pos = p, .used = d, .nrest = -1, .args = c->new_args};
+    return run_type_macro(c, arg->args.v[0], &x, s);
+}
+
 Type *macro_generic(Compiler *c, Decl *d, Type *t, Type **rest, int nrest, Scope *s, Pos p) {
     Meta *b = meta_find(d->meta, ":genericBuild");
     if (!b)
@@ -4984,9 +5013,6 @@ Type *macro_generic(Compiler *c, Decl *d, Type *t, Type **rest, int nrest, Scope
              d->name->s);
     if (b->params.n != 1 || b->params.v[0]->k != E_CALL)
         FAIL(c, "MACRO_CONTEXT", p, "genericBuild requires a single expression call parameter");
-    Mac *m = mac_get(c);
-    bool gc = m->vm->gc_off;
-    m->vm->gc_off = true;
     MacCtx x = {
         .c = c,
         .pos = p,
@@ -4996,19 +5022,5 @@ Type *macro_generic(Compiler *c, Decl *d, Type *t, Type **rest, int nrest, Scope
         .nrest = nrest,
         .args = c->new_args,
     };
-    Scope *sc = c->sc;
-    c->sc = s;
-
-    Value answer = build_call(m, c, b->params.v[0], &x, p);
-    Type *r;
-    if (answer.t == V_NULL)
-        r = ty_mono(c);
-    else if (is_obj(answer, O_ENUM) &&
-             !strcmp(AS(EnumV, answer)->c->en->name->s, "haxe.macro.Type"))
-        r = un_type(m, answer);
-    else
-        r = load_ctype(c, s, un_ctype(m, answer, p));
-    leave_macro(m, &x, gc);
-    c->sc = sc;
-    return r;
+    return run_type_macro(c, b->params.v[0], &x, s);
 }

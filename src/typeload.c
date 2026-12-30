@@ -2051,6 +2051,8 @@ Type *load_tpath(Compiler *c, Scope *s, const TypePath *tp, bool allow_missing) 
     /* The declared arguments still have to meet their constraints when a
      * build macro replaces the visible result with an unrelated type. */
     note_bounds(c, t, tp);
+    if (same_type_path(d, "haxe.macro.MacroType") && tp->params.n == 1)
+        return macro_type_call(c, d, tp->params.v[0].e, s, tp->pos);
     if (d->generic_build)
         return macro_generic(c, d, t, NULL, -1, s, tp->pos);
     if (d->flags & DF_GENERIC)

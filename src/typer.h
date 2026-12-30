@@ -800,6 +800,7 @@ bool is_never_null(Compiler *c, Type *t);
 bool is_made_string(Compiler *c, const TExpr *e, const TExpr *operand);
 TExpr *inlined_ctor(Compiler *c, TExpr *made, TExpr *self); /* X_NEW as assignments to self */
 void macro_build(Compiler *c, Decl *d, Scope *s);
+Type *macro_type_call(Compiler *c, Decl *d, Expr *arg, Scope *s, Pos p);
 Type *macro_generic(Compiler *c, Decl *d, Type *t, Type **rest, int nrest, Scope *s, Pos p);
 Expr *macro_expand(Compiler *c, Field *f, ExprVec *args, TExpr *this_e, WithType w, Pos p);
 TExpr *macro_call(Compiler *c, Field *f, ExprVec *args, TExpr *this_e, WithType w, Pos p);
