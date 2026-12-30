@@ -1,4 +1,5 @@
 {
+  "abstract_parent_interface": {"edge": true, "stdout": "done\ndone\n"},
   "access_through_subclass": {"source": "benchs/src/Macro.hx", "line": 40, "stdout": "bc 2\n"},
   "decl_modifier_extern_array": {"source": "unit/src/unit/MyAbstract.hx", "line": 218, "stdout": "4\n7\n"},
   "decl_modifier_extern_bad_result": {"source": "unit/src/unit/issues/Issue10209.hx", "line": 12, "error": {"code": "TYPE_MISMATCH", "line": 7, "haxe": "The result of this operation (Int) is not compatible with declared return type Bool"}},

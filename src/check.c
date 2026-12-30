@@ -1015,6 +1015,11 @@ static void check_overridden_vars(Compiler *c, Decl *d) {
 
 /* The entry for one declaration, whose fields are loaded. */
 void check_decl(Compiler *c, Decl *d) {
+    /* A class first loaded while typing a body can reach this point before its
+     * parent. An abstract parent installs the methods left open by its interfaces
+     * during its own check, before we decide which methods need override. */
+    if (d->super && (d->super->i.d->flags & DF_ABSTRACT))
+        ensure(c, d->super->i.d, PH_CHECKED);
     check_params(c, &d->params);
     for (int i = 0; i < d->fields.n; i++)
         check_params(c, &d->fields.v[i]->params);
