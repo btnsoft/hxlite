@@ -82,7 +82,7 @@ struct Obj {
 typedef struct Str {
     Obj h;
     uint32_t len;  /* in bytes */
-    uint32_t cps;  /* in characters; equal to len exactly when the text is ASCII */
+    uint32_t cps;  /* in characters; raw byte strings use len */
     uint32_t hash; /* 0 until str_hash is asked */
     Atom *atom;    /* the name with the same text, once somebody needed it */
     char s[];
@@ -707,6 +707,7 @@ void vm_room(VM *vm, size_t n); /* collects when n more bytes would not fit the 
 
 Obj *vm_alloc(VM *vm, size_t n, int kind);
 Str *str_new(VM *vm, const char *s, size_t n);
+Str *str_from_bytes(VM *vm, const void *data, size_t length);
 Str *str_raw(VM *vm, size_t n); /* the caller fills in the bytes, then calls str_done or sets cps */
 void str_done(Str *s);
 Value str_atom(VM *vm, Atom *a);

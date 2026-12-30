@@ -5,6 +5,8 @@
   "bytes_buffer_null_int32": {"edge": true, "stdout": "Main.hx:1: Null Access\nMain.hx:1: 0\nMain.hx:1: \n"},
   "bytes_buffer_null_int64": {"edge": true, "stdout": "Main.hx:1: Null Access\nMain.hx:1: Null Access\nMain.hx:1: Null Access\nMain.hx:1: 0\n"},
   "bytes_ofhex_nonascii": {"edge": true, "stdout": "EXC Not a hex string (odd number of digits)\n"},
+  "bytes_partial_utf8": {"edge": true, "stdout": "c3 1\n80 1\ne2 1\n82 1\nac 1\nf0 1\n9f 1\n98 1\n80 1\n 0\nf0 1\nf09f 1\nf09f98 1\nf09f9880 1\nInvalid string\n"},
+  "bytes_string_length": {"edge": true, "stdout": "4180 2\nc328 1\nc34142 2\nc3a980 3\n80c3a9 3\nc3a9ff 3\ne2414243 2\nf09f 1\n"},
   "compress_bytes": {
     "edge": true,
     "stdout": "789c4b4c4a86a314200600341e0623\n",

@@ -258,24 +258,8 @@ FN(b_cmp) {
     return true;
 }
 
-/* Copies text and puts a replacement character for every byte that belongs to no valid one. */
-static void put_repaired(Buf *b, const char *s, int length) {
-    for (int i = 0; i < length;) {
-        uint32_t cp;
-        int size = utf8_decode(s + i, (size_t)(length - i), &cp);
-        if (size < 1)
-            size = 1;
-        if (utf8_valid(s + i, (size_t)size)) {
-            buf_put(b, s + i, (size_t)size);
-        } else {
-            buf_utf8(b, 0xFFFD);
-            size = 1;
-        }
-        i += size;
-    }
-}
-
-/* string(position, length) */
+/* Bytes.getString copies the requested bytes, including a cut UTF-8 sequence.
+ * Only Bytes.toString checks that the entire block is valid text. */
 FN(b_str) {
     UNUSED;
     NOT_NULL(ARG(1) | ARG(2));
@@ -283,16 +267,7 @@ FN(b_str) {
     int at = as_int(a[1]), length = as_int(a[2]);
     if (!is_inside(BYTES(0), at, length))
         return true;
-    const char *s = (const char *)BYTES(0)->b + at;
-    if (utf8_valid(s, (size_t)length)) {
-        *ret = OBJV(str_new(vm, s, (size_t)length));
-        return true;
-    }
-    Buf b;
-    buf_init(&b, &vm->mem);
-    put_repaired(&b, s, length);
-    *ret = OBJV(str_new(vm, b.n ? b.s : "", b.n));
-    buf_free(&b);
+    *ret = OBJV(str_from_bytes(vm, BYTES(0)->b + at, (size_t)length));
     return true;
 }
 

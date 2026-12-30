@@ -2059,7 +2059,7 @@ struct Obj {
 typedef struct Str {
     Obj h;
     uint32_t len;  /* in bytes */
-    uint32_t cps;  /* in characters; equal to len exactly when the text is ASCII */
+    uint32_t cps;  /* in characters; raw byte strings use len */
     uint32_t hash; /* 0 until str_hash is asked */
     Atom *atom;    /* the name with the same text, once somebody needed it */
     char s[];
@@ -2684,6 +2684,7 @@ static void vm_room(VM *vm, size_t n); /* collects when n more bytes would not f
 
 static Obj *vm_alloc(VM *vm, size_t n, int kind);
 static Str *str_new(VM *vm, const char *s, size_t n);
+static Str *str_from_bytes(VM *vm, const void *data, size_t length);
 static Str *str_raw(VM *vm, size_t n); /* the caller fills in the bytes, then calls str_done or sets cps */
 static void str_done(Str *s);
 static Value str_atom(VM *vm, Atom *a);
@@ -33903,24 +33904,8 @@ FN(b_cmp) {
     return true;
 }
 
-/* Copies text and puts a replacement character for every byte that belongs to no valid one. */
-static void put_repaired(Buf *b, const char *s, int length) {
-    for (int i = 0; i < length;) {
-        uint32_t cp;
-        int size = utf8_decode(s + i, (size_t)(length - i), &cp);
-        if (size < 1)
-            size = 1;
-        if (utf8_valid(s + i, (size_t)size)) {
-            buf_put(b, s + i, (size_t)size);
-        } else {
-            buf_utf8(b, 0xFFFD);
-            size = 1;
-        }
-        i += size;
-    }
-}
-
-/* string(position, length) */
+/* Bytes.getString copies the requested bytes, including a cut UTF-8 sequence.
+ * Only Bytes.toString checks that the entire block is valid text. */
 FN(b_str) {
     UNUSED;
     NOT_NULL(ARG(1) | ARG(2));
@@ -33928,16 +33913,7 @@ FN(b_str) {
     int at = as_int_natives_io(a[1]), length = as_int_natives_io(a[2]);
     if (!is_inside(BYTES(0), at, length))
         return true;
-    const char *s = (const char *)BYTES(0)->b + at;
-    if (utf8_valid(s, (size_t)length)) {
-        *ret = OBJV(str_new(vm, s, (size_t)length));
-        return true;
-    }
-    Buf b;
-    buf_init(&b, &vm->mem);
-    put_repaired(&b, s, length);
-    *ret = OBJV(str_new(vm, b.n ? b.s : "", b.n));
-    buf_free(&b);
+    *ret = OBJV(str_from_bytes(vm, BYTES(0)->b + at, (size_t)length));
     return true;
 }
 
@@ -56419,6 +56395,30 @@ static Str *str_new(VM *vm, const char *p, size_t n) {
     return s;
 }
 
+/* Eval advances by the width of each lead byte, even at a cut sequence. If a byte
+ * cannot start a character it uses the byte length for the entire slice. */
+static uint32_t slice_length(const unsigned char *s, uint32_t n) {
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < n; count++) {
+        unsigned char b = s[i];
+        if (b < 0x80)
+            i++;
+        else if (b < 0xc0 || b >= 0xfe)
+            return n;
+        else
+            i += b < 0xe0 ? 2 : b < 0xf0 ? 3 : b < 0xf8 ? 4 : b < 0xfc ? 5 : 6;
+    }
+    return count;
+}
+
+static Str *str_from_bytes(VM *vm, const void *data, size_t length) {
+    Str *s = str_raw(vm, length);
+    if (length)
+        memcpy(s->s, data, length);
+    s->cps = slice_length((const unsigned char *)s->s, s->len);
+    return s;
+}
+
 /* The string of a name. There is one at a time; the name does not keep it alive, see sweep. */
 static Value str_atom(VM *vm, Atom *a) {
     if (!a->rt) {
@@ -59451,7 +59451,7 @@ FN(m_nan) {
 /* ---- String ----
  *
  * Positions in the language count characters, Str.s holds UTF-8. A string of len bytes and cps
- * characters is plain ASCII when both are equal, and then every conversion is free. */
+ * characters uses byte indexes when both are equal. This also covers raw slices from Bytes. */
 
 /* Eval's character constructor accepts the full nonnegative Int range.
  * Its long sequences are local to runtime strings. Source, input bytes
@@ -59502,16 +59502,19 @@ static uint32_t byte_offset(VM *vm, Str *s, int i) {
         at = vm->at_char;
         byte = vm->at_byte;
     }
-    for (; at < want; at++) {
+    /* Concatenated partial byte slices can have more logical positions than lead bytes. */
+    for (; at < want && byte < s->len; at++) {
         byte++;
         while (byte < s->len && ((unsigned char)s->s[byte] & 0xC0u) == 0x80u)
             byte++;
     }
-    for (; at > want; at--) {
+    for (; at > want && byte > 0; at--) {
         byte--;
         while (byte > 0 && ((unsigned char)s->s[byte] & 0xC0u) == 0x80u)
             byte--;
     }
+    if (at != want)
+        return byte;
     vm->str_at = s;
     vm->at_char = at;
     vm->at_byte = byte;

@@ -372,6 +372,30 @@ Str *str_new(VM *vm, const char *p, size_t n) {
     return s;
 }
 
+/* Eval advances by the width of each lead byte, even at a cut sequence. If a byte
+ * cannot start a character it uses the byte length for the entire slice. */
+static uint32_t slice_length(const unsigned char *s, uint32_t n) {
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < n; count++) {
+        unsigned char b = s[i];
+        if (b < 0x80)
+            i++;
+        else if (b < 0xc0 || b >= 0xfe)
+            return n;
+        else
+            i += b < 0xe0 ? 2 : b < 0xf0 ? 3 : b < 0xf8 ? 4 : b < 0xfc ? 5 : 6;
+    }
+    return count;
+}
+
+Str *str_from_bytes(VM *vm, const void *data, size_t length) {
+    Str *s = str_raw(vm, length);
+    if (length)
+        memcpy(s->s, data, length);
+    s->cps = slice_length((const unsigned char *)s->s, s->len);
+    return s;
+}
+
 /* The string of a name. There is one at a time; the name does not keep it alive, see sweep. */
 Value str_atom(VM *vm, Atom *a) {
     if (!a->rt) {

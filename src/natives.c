@@ -433,7 +433,7 @@ FN(m_nan) {
 /* ---- String ----
  *
  * Positions in the language count characters, Str.s holds UTF-8. A string of len bytes and cps
- * characters is plain ASCII when both are equal, and then every conversion is free. */
+ * characters uses byte indexes when both are equal. This also covers raw slices from Bytes. */
 
 /* Eval's character constructor accepts the full nonnegative Int range.
  * Its long sequences are local to runtime strings. Source, input bytes
@@ -484,16 +484,19 @@ static uint32_t byte_offset(VM *vm, Str *s, int i) {
         at = vm->at_char;
         byte = vm->at_byte;
     }
-    for (; at < want; at++) {
+    /* Concatenated partial byte slices can have more logical positions than lead bytes. */
+    for (; at < want && byte < s->len; at++) {
         byte++;
         while (byte < s->len && ((unsigned char)s->s[byte] & 0xC0u) == 0x80u)
             byte++;
     }
-    for (; at > want; at--) {
+    for (; at > want && byte > 0; at--) {
         byte--;
         while (byte > 0 && ((unsigned char)s->s[byte] & 0xC0u) == 0x80u)
             byte--;
     }
+    if (at != want)
+        return byte;
     vm->str_at = s;
     vm->at_char = at;
     vm->at_byte = byte;
