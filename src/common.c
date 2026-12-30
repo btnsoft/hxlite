@@ -124,6 +124,18 @@ static void charge(Mem *m, size_t less, size_t more) {
     }
 }
 
+static void link_block(Mem *m, MemHdr *h) {
+    h->prev = &m->head;
+    h->next = m->head.next;
+    h->next->prev = h;
+    m->head.next = h;
+}
+
+static void unlink_block(MemHdr *h) {
+    h->prev->next = h->next;
+    h->next->prev = h->prev;
+}
+
 void *mem_alloc(Mem *m, size_t n) {
     if (n > SIZE_MAX - sizeof(MemHdr) || !may_alloc(m, n + sizeof(MemHdr)))
         mem_oom(m);
@@ -140,10 +152,7 @@ void *mem_alloc(Mem *m, size_t n) {
     h->size = n;
     h->scratch = 0;
 
-    h->prev = &m->head;
-    h->next = m->head.next;
-    h->next->prev = h;
-    m->head.next = h;
+    link_block(m, h);
     charge(m, 0, n + sizeof *h);
     return h + 1;
 }
@@ -171,12 +180,22 @@ void *mem_realloc(Mem *m, void *p, size_t n) {
     return moved + 1;
 }
 
+/* Commit a reload without a second allocation. The parent already accounts for
+ * the child, so only the child's own counters change when the block moves. */
+void mem_adopt(Mem *child, void *p) {
+    MemHdr *h = (MemHdr *)p - 1;
+    unlink_block(h);
+    link_block(child, h);
+    child->used += h->size + sizeof *h;
+    if (child->used > child->peak)
+        child->peak = child->used;
+}
+
 void mem_free(Mem *m, void *p) {
     if (!p)
         return;
     MemHdr *h = (MemHdr *)p - 1;
-    h->prev->next = h->next;
-    h->next->prev = h->prev;
+    unlink_block(h);
     charge(m, h->size + sizeof *h, 0);
     size_t units = UNITS(h->size + sizeof *h);
     if (units <= MAX_UNITS && m->idle + units * 16 <= MEM_IDLE) {

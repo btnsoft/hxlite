@@ -55,6 +55,7 @@ void mem_free_all(Mem *m);
 void *mem_alloc(Mem *m, size_t n);
 void *mem_realloc(Mem *m, void *p, size_t n);
 void mem_free(Mem *m, void *p);
+void mem_adopt(Mem *child, void *p); /* live block of child->up, already charged there */
 /* Marks a block that nobody misses once the operation is abandoned: mem_drop_scratch frees it. */
 void mem_scratch(Mem *m, void *p);
 void *mem_temp(Mem *m, size_t n);             /* mem_alloc and mem_scratch in one */

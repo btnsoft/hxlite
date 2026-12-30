@@ -30,9 +30,9 @@ static void fix_self_pointers(VM *vm) {
 
 /* ---- copying the state ----
  *
- * Two machines share nothing, so the objects behind a variable are copied into the heap of the new
- * one. Each is copied once, which keeps shared objects shared and lets cycles end. copy_value makes
- * the object, fill_object copies what is in it later: depth costs no C stack. */
+ * Each old object gets one counterpart, keeping sharing and cycles intact. copy_value makes
+ * the object, fill_object visits its children later: depth costs no C stack. Large arrays
+ * hand over their storage only when the whole graph has been accepted. */
 
 typedef struct Pair {
     Obj *from, *to;
@@ -190,7 +190,10 @@ static Obj *make_counterpart(Move *m, Obj *o) {
         return &copy->h;
     }
     case O_ARR: {
-        Obj *copy = &arr_new(to, ((Arr *)o)->n)->h;
+        Arr *a = (Arr *)o;
+        /* Still compact sparse arrays. Otherwise leave the new array empty for commit. */
+        bool move = a->v != a->initial && a->cap > ARR_MIN_CAP && a->n > a->cap / 2;
+        Obj *copy = &arr_new(to, move ? 0 : a->n)->h;
         copy->flag = o->flag;
         return copy;
     }
@@ -287,13 +290,24 @@ static bool fill_object(Move *m, Obj *from, Obj *to) {
     VM *vm = m->to;
     Value v;
     switch (from->kind) {
-    case O_ARR:
-        for (int i = 0; i < ((Arr *)from)->n; i++) {
-            if (!copy_value(m, ((Arr *)from)->v[i], &v))
-                return false;
-            arr_push(vm, (Arr *)to, v);
+    case O_ARR: {
+        Arr *a = (Arr *)from, *b = (Arr *)to;
+        /* Discover all references now, including cycles. The old storage stays
+         * untouched if a later value cannot be copied or the budget runs out. */
+        if (!b->v) {
+            for (int i = 0; i < a->n; i++) {
+                if (a->v[i].t == V_OBJ && !copy_value(m, a->v[i], &v))
+                    return false;
+            }
+        } else {
+            for (int i = 0; i < a->n; i++) {
+                if (!copy_value(m, a->v[i], &v))
+                    return false;
+                arr_push(vm, b, v);
+            }
         }
         return true;
+    }
     case O_ANON:
         for (int i = 0; i < ((AnonO *)from)->n; i++) {
             if (!copy_value(m, ((AnonO *)from)->v[i], &v))
@@ -454,11 +468,29 @@ static bool accept_candidate(VM *vm, VM *old, const HxlReload *how, Move *m) {
     vm->gc_off = true; /* half-made copies are not reachable yet */
     bool ok = carry_state(m, how);
     vm->gc_off = gc;
-    mem_free(&vm->mem, m->map);
-    if (!ok)
+    if (!ok) {
+        mem_free(&vm->mem, m->map);
         set_error(vm, m->why);
+    }
     vm->mem.oom = NULL;
     return ok;
+}
+
+/* Every object in the buffer already has an entry in the map. No more
+ * allocation, type checks or callbacks are needed to finish the move. */
+static void move_array(Move *m, Arr *a, Arr *b) {
+    mem_adopt(&m->to->mem, a->v);
+    b->v = a->v;
+    b->n = a->n;
+    b->cap = a->cap;
+    m->to->bytes += (size_t)b->cap * sizeof *b->v;
+    a->v = NULL;
+    a->n = a->cap = 0;
+    for (int i = 0; i < b->n; i++) {
+        Value *v = &b->v[i];
+        if (v->t == V_OBJ)
+            v->u.o = m->map[find_place(m->map, m->cap, v->u.o)].to;
+    }
 }
 
 /* The candidate has won. Nothing here can fail. */
@@ -466,12 +498,18 @@ static void commit_candidate(VM *vm, VM *old, Move *m) {
     /* host objects that were carried over are dropped by their copies from now on; vm_release then
      * drops the others */
     for (size_t i = 0; i < m->ntodo; i++) {
+        if (m->todo[i].from->kind == O_ARR) {
+            Arr *a = (Arr *)m->todo[i].from, *b = (Arr *)m->todo[i].to;
+            if (a->n && !b->v)
+                move_array(m, a, b);
+        }
         if (m->todo[i].from->kind != O_NATIVE)
             continue;
         NativeO *from = (NativeO *)m->todo[i].from, *to = (NativeO *)m->todo[i].to;
         to->drop = from->drop;
         from->drop = NULL;
     }
+    mem_free(&vm->mem, m->map);
     mem_free(&vm->mem, m->todo);
     refs_clear(vm); /* the host never saw what the start of the candidate lent */
     vm->mem.up = NULL;

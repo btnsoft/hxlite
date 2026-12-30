@@ -97,6 +97,7 @@ static void mem_free_all(Mem *m);
 static void *mem_alloc(Mem *m, size_t n);
 static void *mem_realloc(Mem *m, void *p, size_t n);
 static void mem_free(Mem *m, void *p);
+static void mem_adopt(Mem *child, void *p); /* live block of child->up, already charged there */
 /* Marks a block that nobody misses once the operation is abandoned: mem_drop_scratch frees it. */
 static void mem_scratch(Mem *m, void *p);
 static void *mem_temp(Mem *m, size_t n);             /* mem_alloc and mem_scratch in one */
@@ -3189,6 +3190,18 @@ static void charge(Mem *m, size_t less, size_t more) {
     }
 }
 
+static void link_block(Mem *m, MemHdr *h) {
+    h->prev = &m->head;
+    h->next = m->head.next;
+    h->next->prev = h;
+    m->head.next = h;
+}
+
+static void unlink_block(MemHdr *h) {
+    h->prev->next = h->next;
+    h->next->prev = h->prev;
+}
+
 static void *mem_alloc(Mem *m, size_t n) {
     if (n > SIZE_MAX - sizeof(MemHdr) || !may_alloc(m, n + sizeof(MemHdr)))
         mem_oom(m);
@@ -3205,10 +3218,7 @@ static void *mem_alloc(Mem *m, size_t n) {
     h->size = n;
     h->scratch = 0;
 
-    h->prev = &m->head;
-    h->next = m->head.next;
-    h->next->prev = h;
-    m->head.next = h;
+    link_block(m, h);
     charge(m, 0, n + sizeof *h);
     return h + 1;
 }
@@ -3236,12 +3246,22 @@ static void *mem_realloc(Mem *m, void *p, size_t n) {
     return moved + 1;
 }
 
+/* Commit a reload without a second allocation. The parent already accounts for
+ * the child, so only the child's own counters change when the block moves. */
+static void mem_adopt(Mem *child, void *p) {
+    MemHdr *h = (MemHdr *)p - 1;
+    unlink_block(h);
+    link_block(child, h);
+    child->used += h->size + sizeof *h;
+    if (child->used > child->peak)
+        child->peak = child->used;
+}
+
 static void mem_free(Mem *m, void *p) {
     if (!p)
         return;
     MemHdr *h = (MemHdr *)p - 1;
-    h->prev->next = h->next;
-    h->next->prev = h->prev;
+    unlink_block(h);
     charge(m, h->size + sizeof *h, 0);
     size_t units = UNITS(h->size + sizeof *h);
     if (units <= MAX_UNITS && m->idle + units * 16 <= MEM_IDLE) {
@@ -81410,9 +81430,9 @@ static void fix_self_pointers(VM *vm) {
 
 /* ---- copying the state ----
  *
- * Two machines share nothing, so the objects behind a variable are copied into the heap of the new
- * one. Each is copied once, which keeps shared objects shared and lets cycles end. copy_value makes
- * the object, fill_object copies what is in it later: depth costs no C stack. */
+ * Each old object gets one counterpart, keeping sharing and cycles intact. copy_value makes
+ * the object, fill_object visits its children later: depth costs no C stack. Large arrays
+ * hand over their storage only when the whole graph has been accepted. */
 
 typedef struct Pair_reload {
     Obj *from, *to;
@@ -81570,7 +81590,10 @@ static Obj *make_counterpart(Move *m, Obj *o) {
         return &copy->h;
     }
     case O_ARR: {
-        Obj *copy = &arr_new(to, ((Arr *)o)->n)->h;
+        Arr *a = (Arr *)o;
+        /* Still compact sparse arrays. Otherwise leave the new array empty for commit. */
+        bool move = a->v != a->initial && a->cap > ARR_MIN_CAP && a->n > a->cap / 2;
+        Obj *copy = &arr_new(to, move ? 0 : a->n)->h;
         copy->flag = o->flag;
         return copy;
     }
@@ -81667,13 +81690,24 @@ static bool fill_object(Move *m, Obj *from, Obj *to) {
     VM *vm = m->to;
     Value v;
     switch (from->kind) {
-    case O_ARR:
-        for (int i = 0; i < ((Arr *)from)->n; i++) {
-            if (!copy_value(m, ((Arr *)from)->v[i], &v))
-                return false;
-            arr_push(vm, (Arr *)to, v);
+    case O_ARR: {
+        Arr *a = (Arr *)from, *b = (Arr *)to;
+        /* Discover all references now, including cycles. The old storage stays
+         * untouched if a later value cannot be copied or the budget runs out. */
+        if (!b->v) {
+            for (int i = 0; i < a->n; i++) {
+                if (a->v[i].t == V_OBJ && !copy_value(m, a->v[i], &v))
+                    return false;
+            }
+        } else {
+            for (int i = 0; i < a->n; i++) {
+                if (!copy_value(m, a->v[i], &v))
+                    return false;
+                arr_push(vm, b, v);
+            }
         }
         return true;
+    }
     case O_ANON:
         for (int i = 0; i < ((AnonO *)from)->n; i++) {
             if (!copy_value(m, ((AnonO *)from)->v[i], &v))
@@ -81834,11 +81868,29 @@ static bool accept_candidate(VM *vm, VM *old, const HxlReload *how, Move *m) {
     vm->gc_off = true; /* half-made copies are not reachable yet */
     bool ok = carry_state(m, how);
     vm->gc_off = gc;
-    mem_free(&vm->mem, m->map);
-    if (!ok)
+    if (!ok) {
+        mem_free(&vm->mem, m->map);
         set_error(vm, m->why);
+    }
     vm->mem.oom = NULL;
     return ok;
+}
+
+/* Every object in the buffer already has an entry in the map. No more
+ * allocation, type checks or callbacks are needed to finish the move. */
+static void move_array(Move *m, Arr *a, Arr *b) {
+    mem_adopt(&m->to->mem, a->v);
+    b->v = a->v;
+    b->n = a->n;
+    b->cap = a->cap;
+    m->to->bytes += (size_t)b->cap * sizeof *b->v;
+    a->v = NULL;
+    a->n = a->cap = 0;
+    for (int i = 0; i < b->n; i++) {
+        Value *v = &b->v[i];
+        if (v->t == V_OBJ)
+            v->u.o = m->map[find_place_reload(m->map, m->cap, v->u.o)].to;
+    }
 }
 
 /* The candidate has won. Nothing here can fail. */
@@ -81846,12 +81898,18 @@ static void commit_candidate(VM *vm, VM *old, Move *m) {
     /* host objects that were carried over are dropped by their copies from now on; vm_release then
      * drops the others */
     for (size_t i = 0; i < m->ntodo; i++) {
+        if (m->todo[i].from->kind == O_ARR) {
+            Arr *a = (Arr *)m->todo[i].from, *b = (Arr *)m->todo[i].to;
+            if (a->n && !b->v)
+                move_array(m, a, b);
+        }
         if (m->todo[i].from->kind != O_NATIVE)
             continue;
         NativeO *from = (NativeO *)m->todo[i].from, *to = (NativeO *)m->todo[i].to;
         to->drop = from->drop;
         from->drop = NULL;
     }
+    mem_free(&vm->mem, m->map);
     mem_free(&vm->mem, m->todo);
     refs_clear(vm); /* the host never saw what the start of the candidate lent */
     vm->mem.up = NULL;

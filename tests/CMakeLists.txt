@@ -21,7 +21,7 @@ foreach(name lexer parser typer bytecode vm memory faults recovery stack os std_
 endforeach()
 
 # Public API clients only see libhxl.h and the assertion helpers.
-foreach(name api reload reload_settings return_room trace_room uncaught_trace drop_reentry swap_method
+foreach(name api reload reload_arrays reload_settings return_room trace_room uncaught_trace drop_reentry swap_method
              permissions process border border_values exceptions events modules host_entry)
     hxl_test(api ${name})
 endforeach()
