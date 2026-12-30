@@ -75,9 +75,9 @@ These controls do not provide process isolation.
 ## Compatibility
 
 hxlite aims to match Haxe 4.3.7 `--interp` and only targets its own VM.
-`hxl check` types an HXML project that names no target for Haxe's `cross` platform. Compilers
-written as macros, such as [reflaxe](https://github.com/SomeRanDev/reflaxe), get the typed program
-from there and write its code. Set `HAXE_STD_PATH` to the standard library of Haxe for them.
+When an HXML project specifies no target, `hxl check` uses Haxe's `cross` platform.
+Macros can inspect the typed program and generate code. To use the Haxe standard
+library in this mode, set `HAXE_STD_PATH` to its `std` directory.
 `sys.io.Process` supports pipes on Linux, macOS and Windows with `HXL_COMMAND`.
 Pass an argument array to run a program directly. Omitting it runs a shell command.
 Close stdin after writing and drain output before waiting for large commands.
