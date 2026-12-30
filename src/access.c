@@ -1160,8 +1160,10 @@ static bool try_abstract_fallback(Compiler *c, const FieldQuery *q, TExpr *host,
              "Invalid call to static function %s through abstract instance", q->name->s);
     if (q->mode == MODE_SET)
         return false;
-    /* A value of an enum abstract knows the others. It is not evaluated for them. */
-    *out = make_access(A_FIELD, NULL, f, field_type(c, f), q->p, q->np);
+    /* A sibling is a fresh read of the enum value. The receiver contributes neither
+     * its type arguments nor a runtime evaluation. */
+    Type *ft = inst_params(c, &d->params, field_type(c, f), NULL);
+    *out = make_access(A_FIELD, NULL, f, ft, q->p, q->np);
     return true;
 }
 

@@ -1604,7 +1604,9 @@ static TExpr *cast_literal(Compiler *c, TExpr *e, const Field *f) {
     cast->k = X_CAST;
     cast->pos = e->pos;
     cast->a = literal;
-    cast->t = f->type;
+    /* An enum abstract read can have fresh type arguments. ClassField.expr() still
+     * describes the declaration, while a use carries its own instantiated type. */
+    cast->t = e->fld == f && (f->flags & FF_ENUM_VALUE) ? e->t : f->type;
     return cast;
 }
 
