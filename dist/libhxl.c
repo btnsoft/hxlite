@@ -56917,6 +56917,10 @@ static int vm_disasm(const Proto *p, char *out, size_t cap) {
 
 /* ---- heap ---- */
 
+/* Keep the first allocation interval short for small, short-lived heaps.
+ * Larger heaps still get as much headroom as the last collection retained. */
+#define GC_HEADROOM (1u << 20)
+
 /* Only the first `clear` bytes are zeroed. Never collects: a new object that nothing refers to yet
  * is safe until the next safe point. Small objects without space for an idle list header and
  * objects too large for Obj.size retain the ordinary allocation header. */
@@ -57224,7 +57228,7 @@ static void vm_gc(VM *vm) {
     vm->bytes = vm->mem.used;
     /* as much again as there are objects; the stack is not one of them */
     size_t objects = vm->bytes - vm->stack_bytes;
-    vm->next_gc = vm->bytes + (objects > 8u << 20 ? objects : 8u << 20);
+    vm->next_gc = vm->bytes + (objects > GC_HEADROOM ? objects : GC_HEADROOM);
     vm_pace(vm);
     vm->gcs++;
 }
@@ -58273,7 +58277,7 @@ static void ensure_stack(VM *vm) {
     if (!vm->stack) {
         vm->stack = vm_stack_root(vm, vm->stack_config.maximum);
         vm->bytes = vm->mem.used;
-        vm->next_gc = vm->bytes + (8u << 20);
+        vm->next_gc = vm->bytes + GC_HEADROOM;
         vm_pace(vm);
     }
     if (!vm->frames) {
@@ -59987,7 +59991,7 @@ static void vm_init(VM *vm) {
     vm->max_frames = 10000;
     vm->max_steps = UINT64_MAX;
     vm->permissions = HXL_ALL_PERMISSIONS;
-    vm->next_gc = 8u << 20;
+    vm->next_gc = GC_HEADROOM;
     buf_init(&vm->errs, &vm->mem);
     vm->a_length = atom(vm->at, "length");
     vm->a_toString = atom(vm->at, "toString");
@@ -60015,6 +60019,7 @@ static void vm_release(VM *vm) {
 }
 
 #undef MAX_PRINT
+#undef GC_HEADROOM
 #undef R
 #undef SAVE
 #undef LOAD
