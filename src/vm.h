@@ -268,6 +268,11 @@ typedef enum OpCode {
      * enum of ctors[b]. */
     I_TABI, I_TABS, I_TABE,
 
+    /* CALLF of the function of the library that reads, writes or asks for an entry of a map: of
+     * haxe.ds.NativeMap, or of the abstract haxe.ds.Map (PUT is its arrayWrite, which gives the
+     * value back). Ordinary maps and keys are handled in place, the rest is called. */
+    I_MAPGET, I_MAPSET, I_MAPHAS, I_MAPPUT,
+
     I_COUNT
 } OpCode;
 
@@ -347,6 +352,7 @@ struct Proto {
     bool rest;        /* the last parameter collects what is left */
     bool inlined;     /* calls hold a copy of it and keep that one */
     int swap;         /* >0: stands for the value a program put in place of a static method */
+    uint8_t map_op;   /* the I_MAP* that stands for a call of it, 0 for none */
     bool scalar_leaf; /* verified straight-line, no calls, allocation or throws; see vm_try_leaf */
     bool hidden;      /* library code that never shows up in a stack trace */
     int local;        /* number of a local function inside its parent, 0 for methods */
@@ -399,6 +405,7 @@ struct Class {
     Atom **sfields;
     int nsfields;
     bool is_exception;
+    bool plain_map; /* IntMap, StringMap or ObjectMap of the library, whose slot 0 is the MapO */
     bool closed; /* a built-in type whose fields are not reflected */
     bool regex;  /* EReg */
     AnonO *meta;
@@ -770,6 +777,9 @@ bool vm_start(VM *vm); /* static initializers, once */
 uint32_t str_hash(Str *s);
 void map_like(VM *vm, MapO *m, const MapO *model); /* the same places, not yet filled */
 void map_rehash(VM *vm, MapO *m);
+enum { MAP_ODD_KEY = -2 };
+int map_index(MapO *m, Value k);
+void map_put(VM *vm, MapO *m, Value k, Value v);
 void vm_put(VM *vm, const char *s, size_t n, int fd); /* output from outside, shown at once */
 Native native_find(const char *name);
 Native macro_native(const char *name);

@@ -54,6 +54,8 @@ const char *const op_names[I_COUNT] = {
     [I_ENUMT] = "enumt", [I_ENUMF] = "enumf",
     /* Jump tables. */
     [I_TABI] = "tabi", [I_TABS] = "tabs", [I_TABE] = "tabe",
+    [I_MAPGET] = "mapget", [I_MAPSET] = "mapset", [I_MAPHAS] = "maphas",
+    [I_MAPPUT] = "mapput",
 };
 
 /* The message for a rejected function, kept as long as the arena. */
@@ -373,6 +375,10 @@ const char *verify_proto(Program *p, Proto *f, Arena *arena) {
             CHECK_WINDOW(in.a, in.u.r.b + CALL_ROOM);
             CHECK_INDEX(in.u.r.c, f->nsites);
             break;
+        case I_MAPGET: case I_MAPHAS: case I_MAPSET: case I_MAPPUT:
+            if (in.u.r.b != (in.op == I_MAPGET || in.op == I_MAPHAS ? 2 : 3))
+                REJECT("map access without its operands");
+            /* fall through */
         case I_CALLF:
             CHECK_WINDOW(in.a, in.u.r.b + CALL_ROOM);
             CHECK_INDEX(in.u.r.c, p->protos.n);

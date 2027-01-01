@@ -1333,6 +1333,44 @@ static void map_set(VM *vm, MapO *m, Value k, Value v) {
         map_resize_buckets(vm, m, m->nb * 2);
 }
 
+/* For I_MAPGET and the like: the index of the entry, -1 when there is none, or MAP_ODD_KEY for a
+ * key that is not of the kind of the map, which the native has to convert or refuse. */
+int map_index(MapO *m, Value k) {
+    if (m->mode == MAP_INT) {
+        if (k.t != V_INT)
+            return MAP_ODD_KEY;
+        if (!m->nb)
+            return -1;
+        const uint32_t h = (uint32_t)order_hash_int(k.u.i);
+        for (int i = m->bucket[h & (uint32_t)(m->nb - 1)]; i; i = m->e[i - 1].next) {
+            if (m->e[i - 1].k.u.i == k.u.i) /* every key is an int */
+                return i - 1;
+        }
+        return -1;
+    }
+    if (m->mode == MAP_STR) {
+        if (!is_obj(k, O_STR))
+            return MAP_ODD_KEY;
+        if (!m->nb)
+            return -1;
+        Str *s = AS(Str, k);
+        const uint32_t h = str_hash(s);
+        for (int i = m->bucket[h & (uint32_t)(m->nb - 1)]; i; i = m->e[i - 1].next) {
+            if (m->e[i - 1].hash != h)
+                continue;
+            const Str *q = AS(Str, m->e[i - 1].k);
+            if (q == s || (q->len == s->len && !memcmp(q->s, s->s, s->len)))
+                return i - 1;
+        }
+        return -1;
+    }
+    return map_find(m, k, key_hash(m, k));
+}
+
+void map_put(VM *vm, MapO *m, Value k, Value v) {
+    map_set(vm, m, k, v);
+}
+
 #define MAP(i) AS(MapO, a[i])
 #define NEED_MAP                                                                                   \
     do {                                                                                           \

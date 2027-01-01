@@ -1212,6 +1212,9 @@ bool vm_swap_method(VM *vm, Entry *e, Value v) {
         if (vm->pr.protos.v[i] == old)
             vm->pr.protos.v[i] = stand_in;
     }
+    /* Maps may no longer skip a function they are made of. */
+    for (int i = 0; old->map_op && i < vm->pr.classes.n; i++)
+        vm->pr.classes.v[i]->plain_map = false;
     e->p = stand_in;
     return true;
 }
@@ -2636,10 +2639,50 @@ static bool run(VM *vm, Value *result) {
             AS(Cell, R(in.a))->v = R(in.u.r.b);
             break;
 
+        /* -- entries of maps; what is not an ordinary map with an ordinary key is called -- */
+        case I_MAPGET: case I_MAPSET: case I_MAPHAS: case I_MAPPUT: {
+            Value *w = &R(in.a);
+            MapO *m;
+            uint64_t steps = vm->steps;
+            if (is_obj(w[0], O_MAP) && vm->pr.protos.v[in.u.r.c]->map_op) { /* not swapped */
+                m = AS(MapO, w[0]);
+            } else if (is_obj(w[0], O_INST) && AS(Inst, w[0])->cls->plain_map &&
+                       is_obj(AS(Inst, w[0])->f[0], O_MAP)) {
+                /* This stands for two calls with a frame and one of a native, which has none. */
+                steps += 2;
+                if (steps > vm->max_steps || vm->nframes + 2 > vm->max_frames)
+                    goto call_proto;
+                m = AS(MapO, AS(Inst, w[0])->f[0]);
+            } else {
+                goto call_proto;
+            }
+            const int at = map_index(m, w[1]);
+            if (at == MAP_ODD_KEY)
+                goto call_proto;
+            vm->steps = steps;
+            if (in.op == I_MAPGET) {
+                w[0] = at >= 0 ? m->e[at].v : NULLV;
+                break;
+            }
+            if (in.op == I_MAPHAS) {
+                SET_BOOL(&w[0], at >= 0);
+                break;
+            }
+            SAVE(); /* growing may run out of memory */
+            if (at >= 0)
+                m->e[at].v = w[2];
+            else
+                map_put(vm, m, w[1], w[2]);
+            w[0] = in.op == I_MAPPUT ? w[2] : NULLV;
+            maybe_gc(vm);
+            break;
+        }
+
         /* -- calls --
          * Bytecode goes on at `call`; natives run here, on the registers of the window. After a
          * native, Sys.exit ends the loop at once, but a thread that gives its turn away needs its
          * result stored first, because it goes on behind this instruction. */
+        call_proto:
         case I_CALLF: {
             callee = vm->pr.protos.v[in.u.r.c];
             SAVE();

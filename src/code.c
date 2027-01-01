@@ -170,6 +170,11 @@ static int32_t argument_offset(const Fs *f, const TExpr *arg) {
  * can be called directly, forced inline, or used as a closure, so only the call site knows if the
  * frame belongs to its caller. */
 static void emit_call_insn(Fs *f, int op, int a, int b, int c, TExpr *inlined) {
+    if (op == I_CALLF) {
+        const Proto *callee = f->g->p->protos.v[c];
+        if (callee->map_op && b == callee->nargs)
+            op = callee->map_op;
+    }
     int pc = emit(f, op, a, b, c);
     if (!inlined)
         return;
@@ -669,6 +674,23 @@ static void bind_native(Gen *g, Proto *p, const Field *f) {
     }
 }
 
+/* The instruction for a function of the library that gets to an entry of a map, see I_MAPGET. */
+static int map_op_for(const Field *f) {
+    if (!f->owner || !(f->owner->flags & DF_STD))
+        return 0;
+    const bool of_abstract = !strcmp(f->owner->path->s, "haxe.ds.Map");
+    if (!of_abstract && strcmp(f->owner->path->s, "haxe.ds.NativeMap"))
+        return 0;
+    const char *name = f->name->s;
+    if (!strcmp(name, "get"))
+        return I_MAPGET;
+    if (!strcmp(name, "set"))
+        return I_MAPSET;
+    if (!strcmp(name, "exists"))
+        return I_MAPHAS;
+    return of_abstract && !strcmp(name, "arrayWrite") ? I_MAPPUT : 0;
+}
+
 /* Index of the function compiled for a method. A body is only queued in Gen.funcs, so functions
  * that call each other find the index already set. */
 static int proto_index_for(Gen *g, Field *f) {
@@ -702,6 +724,7 @@ static int proto_index_for(Gen *g, Field *f) {
         record_signature(g, p, t);
     bool has_receiver = !(f->flags & FF_STATIC) && f->name != ATOM(g->c, "__init__");
     p->nargs = (t->k == TY_FUN ? t->fn.n : 0) + (has_receiver ? 1 : 0);
+    p->map_op = (uint8_t)map_op_for(f);
     if (has_body)
         VPUSH(CA(g->c), &g->funcs, f);
     else
@@ -1489,6 +1512,10 @@ static Class *class_for(Gen *g, Decl *d) {
         class->text_field = text->idx + 1;
     class->regex = d->flags & DF_STD && !strcmp(d->path->s, "EReg");
     class->closed = is_closed_type(d);
+    class->plain_map = d->flags & DF_STD && class->nfields == 1 &&
+                       (!strcmp(d->path->s, "haxe.ds.IntMap") ||
+                        !strcmp(d->path->s, "haxe.ds.StringMap") ||
+                        !strcmp(d->path->s, "haxe.ds.ObjectMap"));
     class->is_exception = !strcmp(d->path->s, "haxe.Exception") ||
                           (class->super && class->super->is_exception);
     return class;

@@ -2317,6 +2317,11 @@ typedef enum OpCode {
      * enum of ctors[b]. */
     I_TABI, I_TABS, I_TABE,
 
+    /* CALLF of the function of the library that reads, writes or asks for an entry of a map: of
+     * haxe.ds.NativeMap, or of the abstract haxe.ds.Map (PUT is its arrayWrite, which gives the
+     * value back). Ordinary maps and keys are handled in place, the rest is called. */
+    I_MAPGET, I_MAPSET, I_MAPHAS, I_MAPPUT,
+
     I_COUNT
 } OpCode;
 
@@ -2396,6 +2401,7 @@ struct Proto {
     bool rest;        /* the last parameter collects what is left */
     bool inlined;     /* calls hold a copy of it and keep that one */
     int swap;         /* >0: stands for the value a program put in place of a static method */
+    uint8_t map_op;   /* the I_MAP* that stands for a call of it, 0 for none */
     bool scalar_leaf; /* verified straight-line, no calls, allocation or throws; see vm_try_leaf */
     bool hidden;      /* library code that never shows up in a stack trace */
     int local;        /* number of a local function inside its parent, 0 for methods */
@@ -2448,6 +2454,7 @@ struct Class {
     Atom **sfields;
     int nsfields;
     bool is_exception;
+    bool plain_map; /* IntMap, StringMap or ObjectMap of the library, whose slot 0 is the MapO */
     bool closed; /* a built-in type whose fields are not reflected */
     bool regex;  /* EReg */
     AnonO *meta;
@@ -2819,6 +2826,9 @@ static bool vm_start(VM *vm); /* static initializers, once */
 static uint32_t str_hash(Str *s);
 static void map_like(VM *vm, MapO *m, const MapO *model); /* the same places, not yet filled */
 static void map_rehash(VM *vm, MapO *m);
+enum { MAP_ODD_KEY = -2 };
+static int map_index(MapO *m, Value k);
+static void map_put(VM *vm, MapO *m, Value k, Value v);
 static void vm_put(VM *vm, const char *s, size_t n, int fd); /* output from outside, shown at once */
 static Native native_find(const char *name);
 static Native macro_native(const char *name);
@@ -49670,6 +49680,11 @@ static int32_t argument_offset(const Fs *f, const TExpr *arg) {
  * can be called directly, forced inline, or used as a closure, so only the call site knows if the
  * frame belongs to its caller. */
 static void emit_call_insn(Fs *f, int op, int a, int b, int c, TExpr *inlined) {
+    if (op == I_CALLF) {
+        const Proto *callee = f->g->p->protos.v[c];
+        if (callee->map_op && b == callee->nargs)
+            op = callee->map_op;
+    }
     int pc = emit_code(f, op, a, b, c);
     if (!inlined)
         return;
@@ -50169,6 +50184,23 @@ static void bind_native(Gen *g, Proto *p, const Field *f) {
     }
 }
 
+/* The instruction for a function of the library that gets to an entry of a map, see I_MAPGET. */
+static int map_op_for(const Field *f) {
+    if (!f->owner || !(f->owner->flags & DF_STD))
+        return 0;
+    const bool of_abstract = !strcmp(f->owner->path->s, "haxe.ds.Map");
+    if (!of_abstract && strcmp(f->owner->path->s, "haxe.ds.NativeMap"))
+        return 0;
+    const char *name = f->name->s;
+    if (!strcmp(name, "get"))
+        return I_MAPGET;
+    if (!strcmp(name, "set"))
+        return I_MAPSET;
+    if (!strcmp(name, "exists"))
+        return I_MAPHAS;
+    return of_abstract && !strcmp(name, "arrayWrite") ? I_MAPPUT : 0;
+}
+
 /* Index of the function compiled for a method. A body is only queued in Gen.funcs, so functions
  * that call each other find the index already set. */
 static int proto_index_for(Gen *g, Field *f) {
@@ -50202,6 +50234,7 @@ static int proto_index_for(Gen *g, Field *f) {
         record_signature(g, p, t);
     bool has_receiver = !(f->flags & FF_STATIC) && f->name != ATOM(g->c, "__init__");
     p->nargs = (t->k == TY_FUN ? t->fn.n : 0) + (has_receiver ? 1 : 0);
+    p->map_op = (uint8_t)map_op_for(f);
     if (has_body)
         VPUSH(CA(g->c), &g->funcs, f);
     else
@@ -50989,6 +51022,10 @@ static Class *class_for(Gen *g, Decl *d) {
         class->text_field = text->idx + 1;
     class->regex = d->flags & DF_STD && !strcmp(d->path->s, "EReg");
     class->closed = is_closed_type(d);
+    class->plain_map = d->flags & DF_STD && class->nfields == 1 &&
+                       (!strcmp(d->path->s, "haxe.ds.IntMap") ||
+                        !strcmp(d->path->s, "haxe.ds.StringMap") ||
+                        !strcmp(d->path->s, "haxe.ds.ObjectMap"));
     class->is_exception = !strcmp(d->path->s, "haxe.Exception") ||
                           (class->super && class->super->is_exception);
     return class;
@@ -56407,6 +56444,8 @@ const char *const hxl_i_op_names[I_COUNT] = {
     [I_ENUMT] = "enumt", [I_ENUMF] = "enumf",
     /* Jump tables. */
     [I_TABI] = "tabi", [I_TABS] = "tabs", [I_TABE] = "tabe",
+    [I_MAPGET] = "mapget", [I_MAPSET] = "mapset", [I_MAPHAS] = "maphas",
+    [I_MAPPUT] = "mapput",
 };
 
 /* The message for a rejected function, kept as long as the arena. */
@@ -56726,6 +56765,10 @@ static const char *verify_proto(Program *p, Proto *f, Arena *arena) {
             CHECK_WINDOW(in.a, in.u.r.b + CALL_ROOM);
             CHECK_INDEX(in.u.r.c, f->nsites);
             break;
+        case I_MAPGET: case I_MAPHAS: case I_MAPSET: case I_MAPPUT:
+            if (in.u.r.b != (in.op == I_MAPGET || in.op == I_MAPHAS ? 2 : 3))
+                REJECT("map access without its operands");
+            /* fall through */
         case I_CALLF:
             CHECK_WINDOW(in.a, in.u.r.b + CALL_ROOM);
             CHECK_INDEX(in.u.r.c, p->protos.n);
@@ -58028,6 +58071,9 @@ static bool vm_swap_method(VM *vm, Entry *e, Value v) {
         if (vm->pr.protos.v[i] == old)
             vm->pr.protos.v[i] = stand_in;
     }
+    /* Maps may no longer skip a function they are made of. */
+    for (int i = 0; old->map_op && i < vm->pr.classes.n; i++)
+        vm->pr.classes.v[i]->plain_map = false;
     e->p = stand_in;
     return true;
 }
@@ -59452,10 +59498,50 @@ static bool run(VM *vm, Value *result) {
             AS(Cell, R(in.a))->v = R(in.u.r.b);
             break;
 
+        /* -- entries of maps; what is not an ordinary map with an ordinary key is called -- */
+        case I_MAPGET: case I_MAPSET: case I_MAPHAS: case I_MAPPUT: {
+            Value *w = &R(in.a);
+            MapO *m;
+            uint64_t steps = vm->steps;
+            if (is_obj(w[0], O_MAP) && vm->pr.protos.v[in.u.r.c]->map_op) { /* not swapped */
+                m = AS(MapO, w[0]);
+            } else if (is_obj(w[0], O_INST) && AS(Inst, w[0])->cls->plain_map &&
+                       is_obj(AS(Inst, w[0])->f[0], O_MAP)) {
+                /* This stands for two calls with a frame and one of a native, which has none. */
+                steps += 2;
+                if (steps > vm->max_steps || vm->nframes + 2 > vm->max_frames)
+                    goto call_proto;
+                m = AS(MapO, AS(Inst, w[0])->f[0]);
+            } else {
+                goto call_proto;
+            }
+            const int at = map_index(m, w[1]);
+            if (at == MAP_ODD_KEY)
+                goto call_proto;
+            vm->steps = steps;
+            if (in.op == I_MAPGET) {
+                w[0] = at >= 0 ? m->e[at].v : NULLV;
+                break;
+            }
+            if (in.op == I_MAPHAS) {
+                SET_BOOL(&w[0], at >= 0);
+                break;
+            }
+            SAVE(); /* growing may run out of memory */
+            if (at >= 0)
+                m->e[at].v = w[2];
+            else
+                map_put(vm, m, w[1], w[2]);
+            w[0] = in.op == I_MAPPUT ? w[2] : NULLV;
+            maybe_gc(vm);
+            break;
+        }
+
         /* -- calls --
          * Bytecode goes on at `call`; natives run here, on the registers of the window. After a
          * native, Sys.exit ends the loop at once, but a thread that gives its turn away needs its
          * result stored first, because it goes on behind this instruction. */
+        call_proto:
         case I_CALLF: {
             callee = vm->pr.protos.v[in.u.r.c];
             SAVE();
@@ -61172,6 +61258,44 @@ static void map_set(VM *vm, MapO *m, Value k, Value v) {
     m->n++;
     if (m->n > m->nb * 2)
         map_resize_buckets(vm, m, m->nb * 2);
+}
+
+/* For I_MAPGET and the like: the index of the entry, -1 when there is none, or MAP_ODD_KEY for a
+ * key that is not of the kind of the map, which the native has to convert or refuse. */
+static int map_index(MapO *m, Value k) {
+    if (m->mode == MAP_INT) {
+        if (k.t != V_INT)
+            return MAP_ODD_KEY;
+        if (!m->nb)
+            return -1;
+        const uint32_t h = (uint32_t)order_hash_int(k.u.i);
+        for (int i = m->bucket[h & (uint32_t)(m->nb - 1)]; i; i = m->e[i - 1].next) {
+            if (m->e[i - 1].k.u.i == k.u.i) /* every key is an int */
+                return i - 1;
+        }
+        return -1;
+    }
+    if (m->mode == MAP_STR) {
+        if (!is_obj(k, O_STR))
+            return MAP_ODD_KEY;
+        if (!m->nb)
+            return -1;
+        Str *s = AS(Str, k);
+        const uint32_t h = str_hash(s);
+        for (int i = m->bucket[h & (uint32_t)(m->nb - 1)]; i; i = m->e[i - 1].next) {
+            if (m->e[i - 1].hash != h)
+                continue;
+            const Str *q = AS(Str, m->e[i - 1].k);
+            if (q == s || (q->len == s->len && !memcmp(q->s, s->s, s->len)))
+                return i - 1;
+        }
+        return -1;
+    }
+    return map_find(m, k, key_hash(m, k));
+}
+
+static void map_put(VM *vm, MapO *m, Value k, Value v) {
+    map_set(vm, m, k, v);
 }
 
 #define MAP(i) AS(MapO, a[i])
