@@ -611,32 +611,10 @@ static Nd function_node(Cv *x, Func *f, Pos p) {
                {"params", type_params_node(x, &f->params, p)});
 }
 
-/* ORDER ACCESS: the same pairs the other way round are in unquote.c. */
-static const struct {
-    int flag;           /* AC_* */
-    const char *name;
-} access_names[] = {
-    {AC_PUBLIC, "APublic"},
-    {AC_PRIVATE, "APrivate"},
-    {AC_STATIC, "AStatic"},
-    {AC_OVERRIDE, "AOverride"},
-    {AC_DYNAMIC, "ADynamic"},
-    {AC_INLINE, "AInline"},
-    {AC_MACRO, "AMacro"},
-    {AC_FINAL, "AFinal"},
-    {AC_EXTERN, "AExtern"},
-    {AC_ABSTRACT, "AAbstract"},
-    {AC_OVERLOAD, "AOverload"},
-};
-
 static NodeList access_list(Cv *x, const FieldDecl *f, Pos p) {
     NodeList l = new_list(x, p);
-    for (int k = 0; k < f->access.n; k++) {
-        for (size_t j = 0; j < sizeof access_names / sizeof *access_names; j++) {
-            if (access_names[j].flag == f->access.v[k].k)
-                list_add(&l, EN0(x, p, "Access", access_names[j].name));
-        }
-    }
+    for (int i = 0; i < f->access.n; i++)
+        list_add(&l, EN0(x, p, "Access", access_of(f->access.v[i].k)->macro_name));
     return l;
 }
 
@@ -695,49 +673,12 @@ static Nd class_node(Cv *x, TypeDecl *d) {
 
 /* ---- expressions ---- */
 
-/* ORDER OPERATOR: names of the operators (OP_* in lexer.h) in haxe.macro.Expr.Binop and Unop.
- * unquote.c holds the same two tables for the way back; a new operator needs both. */
-static const char *const binops[] = {
-    [OP_ADD] = "OpAdd",
-    [OP_MULT] = "OpMult",
-    [OP_DIV] = "OpDiv",
-    [OP_SUB] = "OpSub",
-    [OP_ASSIGN] = "OpAssign",
-    [OP_EQ] = "OpEq",
-    [OP_NEQ] = "OpNotEq",
-    [OP_GT] = "OpGt",
-    [OP_GTE] = "OpGte",
-    [OP_LT] = "OpLt",
-    [OP_LTE] = "OpLte",
-    [OP_AND] = "OpAnd",
-    [OP_OR] = "OpOr",
-    [OP_XOR] = "OpXor",
-    [OP_BOOL_AND] = "OpBoolAnd",
-    [OP_BOOL_OR] = "OpBoolOr",
-    [OP_SHL] = "OpShl",
-    [OP_SHR] = "OpShr",
-    [OP_USHR] = "OpUShr",
-    [OP_MOD] = "OpMod",
-    [OP_INTERVAL] = "OpInterval",
-    [OP_ARROW] = "OpArrow",
-    [OP_IN] = "OpIn",
-    [OP_NULL_COAL] = "OpNullCoal",
-};
-static const char *const unops[] = {
-    [OP_INCR] = "OpIncrement",
-    [OP_DECR] = "OpDecrement",
-    [OP_NOT] = "OpNot",
-    [OP_NEG] = "OpNeg",
-    [OP_NEGBITS] = "OpNegBits",
-    [OP_SPREAD] = "OpSpread",
-};
-
 /* An operator as a finished value, without a conversion around it. */
 Value op_val(Mac *m, int op, bool unary) {
     if (unary)
-        return mk_enum(m, "Unop", unops[op], NULL, 0);
+        return mk_enum(m, "Unop", op_info[op].macro_name, NULL, 0);
     if (!(op & OP_ASSIGN_OP))
-        return mk_enum(m, "Binop", binops[op], NULL, 0);
+        return mk_enum(m, "Binop", op_info[op].macro_name, NULL, 0);
     Value inner = op_val(m, op & ~OP_ASSIGN_OP, false);
     return mk_enum(m, "Binop", "OpAssignOp", &inner, 1);
 }
@@ -745,11 +686,11 @@ Value op_val(Mac *m, int op, bool unary) {
 Nd cv_binop(Cv *x, int op, Pos p) {
     if (op & OP_ASSIGN_OP)
         return EN(x, p, "Binop", "OpAssignOp", cv_binop(x, op & ~OP_ASSIGN_OP, p));
-    return EN0(x, p, "Binop", binops[op]);
+    return EN0(x, p, "Binop", op_info[op].macro_name);
 }
 
 Nd cv_unop(Cv *x, int op, Pos p) {
-    return EN0(x, p, "Unop", unops[op]);
+    return EN0(x, p, "Unop", op_info[op].macro_name);
 }
 
 /* Whether the expression is `$name{...}`, which only means something in quotations. */

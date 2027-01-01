@@ -2104,20 +2104,6 @@ Type *load_tpath(Compiler *c, Scope *s, const TypePath *tp, bool allow_missing) 
     return t;
 }
 
-/* The keyword of one AC_* bit. The names are in the order of the bits in ast.h (ORDER AC). */
-static const char *access_name(int bit) {
-    static const char *const names[] = {
-        "public", "private", "static", "override", "dynamic",  "inline",
-        "macro",  "final",   "extern", "abstract", "overload",
-    };
-    int i = 0;
-    while (bit > 1 && i < 10) {
-        bit >>= 1;
-        i++;
-    }
-    return names[i];
-}
-
 /* A modifier is written once, and a field is either public or private. The later
  * one is reported. */
 static void check_access(Compiler *c, FieldDecl *fd) {
@@ -2127,10 +2113,12 @@ static void check_access(Compiler *c, FieldDecl *fd) {
             const Access *before = &fd->access.v[k], *here = &fd->access.v[i];
             if (before->k == here->k)
                 FAIL(c, "INVALID_MODIFIER", here->pos,
-                     "Duplicate access modifier %s\nPreviously defined here", access_name(here->k));
+                     "Duplicate access modifier %s\nPreviously defined here",
+                     access_of(here->k)->name);
             if (before->k & visibility && here->k & visibility)
                 FAIL(c, "INVALID_MODIFIER", here->pos,
-                     "Conflicting access modifier %s\nConflicts with this", access_name(here->k));
+                     "Conflicting access modifier %s\nConflicts with this",
+                     access_of(here->k)->name);
         }
     }
 }
@@ -2181,7 +2169,7 @@ static void check_struct_access(Compiler *c, Scope *s, FieldDecl *fd) {
     for (int i = 0; i < fd->access.n; i++) {
         if (!(fd->access.v[i].k & allowed))
             FAIL(c, "INVALID_MODIFIER", fd->pos, "Invalid access %s",
-                 access_name(fd->access.v[i].k));
+                 access_of(fd->access.v[i].k)->name);
     }
 }
 
@@ -2746,7 +2734,7 @@ static void keep_visibility_only(Compiler *c, FieldDecl *fd) {
             continue;
         if (seen)
             FAIL(c, "INVALID_MODIFIER", a->pos,
-                 "Conflicting access modifier %s\nConflicts with this", access_name(seen));
+                 "Conflicting access modifier %s\nConflicts with this", access_of(seen)->name);
         seen = a->k;
     }
     fd->flags &= visibility;
@@ -2805,7 +2793,7 @@ static void check_variable_modifiers(Compiler *c, const FieldDecl *fd) {
         const Access *a = &fd->access.v[i];
         if (a->k & refused)
             FAIL(c, "INVALID_MODIFIER", a->pos, "Invalid accessor '%s' for %s %s",
-                 access_name(a->k), fd->kind == FD_PROP ? "property" : "variable", fd->name->s);
+                 access_of(a->k)->name, fd->kind == FD_PROP ? "property" : "variable", fd->name->s);
     }
 }
 

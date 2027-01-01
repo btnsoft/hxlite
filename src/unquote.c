@@ -333,31 +333,13 @@ static Func *un_func(Mac *m, Value v, Pos p) {
     return f;
 }
 
-/* ORDER ACCESS: the same pairs the other way round are in macro.c. */
-static const struct {
-    const char *name;
-    int flag;           /* AC_* */
-} access_names[] = {
-    {"APublic", AC_PUBLIC},
-    {"APrivate", AC_PRIVATE},
-    {"AStatic", AC_STATIC},
-    {"AOverride", AC_OVERRIDE},
-    {"ADynamic", AC_DYNAMIC},
-    {"AInline", AC_INLINE},
-    {"AMacro", AC_MACRO},
-    {"AFinal", AC_FINAL},
-    {"AExtern", AC_EXTERN},
-    {"AAbstract", AC_ABSTRACT},
-    {"AOverload", AC_OVERLOAD},
-};
-
 static void un_access(Mac *m, Value list, FieldDecl *f, Pos p) {
     for (int i = 0; i < array_len(list); i++) {
         Ctor *k = need_ctor(m, array_item(list, i), p, "access modifier");
-        for (size_t j = 0; j < sizeof access_names / sizeof *access_names; j++) {
-            if (!is_ctor(k, access_names[j].name))
+        for (int j = 0; j < ACCESS_COUNT; j++) {
+            if (!is_ctor(k, access_info[j].macro_name))
                 continue;
-            Access a = {access_names[j].flag, p};
+            Access a = {access_info[j].flag, p};
             f->flags |= a.k;
             VPUSH(AR(m), &f->access, a);
         }
@@ -522,54 +504,13 @@ TypeDecl *un_typedef(Mac *m, Value v, Pos p, Atom **pack) {
 
 /* ---- expressions ---- */
 
-/* ORDER OPERATOR: names of the operators (OP_* in lexer.h) in haxe.macro.Expr.Binop and Unop.
- * macro.c holds the same two tables for the way there; a new operator needs both. */
-static const char *const binops[] = {
-    [OP_ADD] = "OpAdd",
-    [OP_MULT] = "OpMult",
-    [OP_DIV] = "OpDiv",
-    [OP_SUB] = "OpSub",
-    [OP_ASSIGN] = "OpAssign",
-    [OP_EQ] = "OpEq",
-    [OP_NEQ] = "OpNotEq",
-    [OP_GT] = "OpGt",
-    [OP_GTE] = "OpGte",
-    [OP_LT] = "OpLt",
-    [OP_LTE] = "OpLte",
-    [OP_AND] = "OpAnd",
-    [OP_OR] = "OpOr",
-    [OP_XOR] = "OpXor",
-    [OP_BOOL_AND] = "OpBoolAnd",
-    [OP_BOOL_OR] = "OpBoolOr",
-    [OP_SHL] = "OpShl",
-    [OP_SHR] = "OpShr",
-    [OP_USHR] = "OpUShr",
-    [OP_MOD] = "OpMod",
-    [OP_INTERVAL] = "OpInterval",
-    [OP_ARROW] = "OpArrow",
-    [OP_IN] = "OpIn",
-    [OP_NULL_COAL] = "OpNullCoal",
-};
-static const char *const unops[] = {
-    [OP_INCR] = "OpIncrement",
-    [OP_DECR] = "OpDecrement",
-    [OP_NOT] = "OpNot",
-    [OP_NEG] = "OpNeg",
-    [OP_NEGBITS] = "OpNegBits",
-    [OP_SPREAD] = "OpSpread",
-};
-
 static int un_op(Mac *m, Value v, Pos p) {
     Ctor *k = need_ctor(m, v, p, "operator");
     if (is_ctor(k, "OpAssignOp"))
         return un_op(m, A(0), p) | OP_ASSIGN_OP;
-    for (size_t i = 0; i < sizeof binops / sizeof *binops; i++) {
-        if (binops[i] && is_ctor(k, binops[i]))
-            return (int)i;
-    }
-    for (size_t i = 0; i < sizeof unops / sizeof *unops; i++) {
-        if (unops[i] && is_ctor(k, unops[i]))
-            return (int)i;
+    for (int op = OP_NONE + 1; op < OP_COUNT; op++) {
+        if (is_ctor(k, op_info[op].macro_name))
+            return op;
     }
     reject(m, p, "operator");
 }

@@ -32,31 +32,46 @@ void lex_keywords(AtomTable *t) {
         atom(t, keywords[i])->kw = T_KW_FIRST + i;
 }
 
+/* ORDER OPERATOR: the text, the compound assignment, the precedence and the name in macros. */
+const OpInfo op_info[OP_COUNT] = {
+    [OP_NONE]      = {"",    "",      PREC_ASSIGN,    NULL},
+    [OP_ADD]       = {"+",   "+=",    PREC_SUM,       "OpAdd"},
+    [OP_MULT]      = {"*",   "*=",    PREC_PRODUCT,   "OpMult"},
+    [OP_DIV]       = {"/",   "/=",    PREC_PRODUCT,   "OpDiv"},
+    [OP_SUB]       = {"-",   "-=",    PREC_SUM,       "OpSub"},
+    [OP_ASSIGN]    = {"=",   "",      PREC_ASSIGN,    "OpAssign"},
+    [OP_EQ]        = {"==",  "",      PREC_COMPARE,   "OpEq"},
+    [OP_NEQ]       = {"!=",  "",      PREC_COMPARE,   "OpNotEq"},
+    [OP_GT]        = {">",   "",      PREC_COMPARE,   "OpGt"},
+    [OP_GTE]       = {">=",  "",      PREC_COMPARE,   "OpGte"},
+    [OP_LT]        = {"<",   "",      PREC_COMPARE,   "OpLt"},
+    [OP_LTE]       = {"<=",  "",      PREC_COMPARE,   "OpLte"},
+    [OP_AND]       = {"&",   "&=",    PREC_BITS,      "OpAnd"},
+    [OP_OR]        = {"|",   "|=",    PREC_BITS,      "OpOr"},
+    [OP_XOR]       = {"^",   "^=",    PREC_BITS,      "OpXor"},
+    [OP_BOOL_AND]  = {"&&",  "&&=",   PREC_BOOL_AND,  "OpBoolAnd"},
+    [OP_BOOL_OR]   = {"||",  "||=",   PREC_BOOL_OR,   "OpBoolOr"},
+    [OP_SHL]       = {"<<",  "<<=",   PREC_SHIFT,     "OpShl"},
+    [OP_SHR]       = {">>",  ">>=",   PREC_SHIFT,     "OpShr"},
+    [OP_USHR]      = {">>>", ">>>=",  PREC_SHIFT,     "OpUShr"},
+    [OP_MOD]       = {"%",   "%=",    PREC_MODULO,    "OpMod"},
+    [OP_INTERVAL]  = {"...", "",      PREC_INTERVAL,  "OpInterval"},
+    [OP_ARROW]     = {"=>",  "",      PREC_ARROW,     "OpArrow"},
+    [OP_IN]        = {"in",  "",      PREC_IN,        "OpIn"},
+    [OP_NULL_COAL] = {"??",  "?\?=",  PREC_NULL_COAL, "OpNullCoal"},
+    /* unary */
+    [OP_INCR]      = {"++",  "",      PREC_ASSIGN,    "OpIncrement"},
+    [OP_DECR]      = {"--",  "",      PREC_ASSIGN,    "OpDecrement"},
+    [OP_NOT]       = {"!",   "",      PREC_ASSIGN,    "OpNot"},
+    [OP_NEG]       = {"-",   "",      PREC_ASSIGN,    "OpNeg"},
+    [OP_NEGBITS]   = {"~",   "",      PREC_ASSIGN,    "OpNegBits"},
+    [OP_SPREAD]    = {"...", "",      PREC_ASSIGN,    "OpSpread"},
+};
+
 /* An operator as it is written, alone or with the = of a compound assignment. */
 const char *op_str(int op) {
-    /* ORDER OPERATOR */
-    static const char *const names[] = {
-        [OP_NONE] = "",
-        [OP_ADD] = "+", [OP_MULT] = "*", [OP_DIV] = "/", [OP_SUB] = "-", [OP_ASSIGN] = "=",
-        [OP_EQ] = "==", [OP_NEQ] = "!=", [OP_GT] = ">", [OP_GTE] = ">=",
-        [OP_LT] = "<", [OP_LTE] = "<=",
-        [OP_AND] = "&", [OP_OR] = "|", [OP_XOR] = "^", [OP_BOOL_AND] = "&&", [OP_BOOL_OR] = "||",
-        [OP_SHL] = "<<", [OP_SHR] = ">>", [OP_USHR] = ">>>", [OP_MOD] = "%",
-        [OP_INTERVAL] = "...", [OP_ARROW] = "=>", [OP_IN] = "in", [OP_NULL_COAL] = "??",
-        [OP_INCR] = "++", [OP_DECR] = "--", [OP_NOT] = "!", [OP_NEG] = "-",
-        [OP_NEGBITS] = "~", [OP_SPREAD] = "...",
-    };
-    /* Operators without a compound form keep the empty text. */
-    static const char *const assigns[] = {
-        [OP_NONE] = "",
-        [OP_ADD] = "+=", [OP_MULT] = "*=", [OP_DIV] = "/=", [OP_SUB] = "-=", [OP_ASSIGN] = "",
-        [OP_EQ] = "", [OP_NEQ] = "", [OP_GT] = "", [OP_GTE] = "", [OP_LT] = "", [OP_LTE] = "",
-        [OP_AND] = "&=", [OP_OR] = "|=", [OP_XOR] = "^=",
-        [OP_BOOL_AND] = "&&=", [OP_BOOL_OR] = "||=",
-        [OP_SHL] = "<<=", [OP_SHR] = ">>=", [OP_USHR] = ">>>=", [OP_MOD] = "%=",
-        [OP_INTERVAL] = "", [OP_ARROW] = "", [OP_IN] = "", [OP_NULL_COAL] = "?\?=",
-    };
-    return op & OP_ASSIGN_OP ? assigns[op & 63] : names[op];
+    const OpInfo *info = &op_info[op & (OP_ASSIGN_OP - 1)];
+    return op & OP_ASSIGN_OP ? info->compound : info->text;
 }
 
 char *tok_str(Core *c, const Token *t) {

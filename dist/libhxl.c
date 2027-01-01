@@ -335,8 +335,7 @@ static const char *hx_similar(Core *c, const char *want, Atom **names, int n, co
 #define HXL_LEXER_H
 
 /* ORDER OPERATOR: the operators of Haxe.
- * A new one is recognized in scan_symbol() (lexer.c), spelled in op_str(), ranked in precedence()
- * (parser.c) and named for macros in the binops tables of macro.c and unquote.c.
+ * A new one is recognized in scan_symbol() and described in op_info, both in lexer.c.
  * code.c relies on OP_EQ .. OP_LTE being consecutive. */
 typedef enum Op {
     OP_NONE,
@@ -347,8 +346,37 @@ typedef enum Op {
     OP_INTERVAL, OP_ARROW, OP_IN, OP_NULL_COAL,
     /* unary */
     OP_INCR, OP_DECR, OP_NOT, OP_NEG, OP_NEGBITS, OP_SPREAD,
+    OP_COUNT,
     OP_ASSIGN_OP = 64       /* flag: compound assignment with the operator in the low bits */
 } Op;
+
+/* How tight a binary operator binds, the tightest first. Operators of one level are grouped from
+ * the left, those from PREC_ARROW on from the right. */
+typedef enum Precedence {
+    PREC_IN,                /* "in" takes the operand in front and everything behind it */
+    PREC_MODULO,
+    PREC_PRODUCT,
+    PREC_SUM,
+    PREC_SHIFT,
+    PREC_BITS,
+    PREC_NULL_COAL,
+    PREC_COMPARE,
+    PREC_INTERVAL,
+    PREC_BOOL_AND,
+    PREC_BOOL_OR,
+    PREC_ARROW,
+    PREC_ASSIGN,
+    PREC_ANY = 100          /* as a limit: every operator goes on */
+} Precedence;
+
+/* What the lexer, the parser and the macros know about an operator. */
+typedef struct OpInfo {
+    const char *text;       /* as it is written */
+    const char *compound;   /* with the = of a compound assignment, "" when there is none */
+    Precedence precedence;  /* of no meaning for unary operators */
+    const char *macro_name; /* in haxe.macro.Expr.Binop or Unop */
+} OpInfo;
+extern const OpInfo hxl_i_op_info[OP_COUNT]; /* ORDER OPERATOR */
 
 /* ORDER TOKEN: tok_str() spells T_SEMI .. T_RPAREN from a table in this order.
  * ORDER KEYWORD: the keywords table of lexer.c lists K_FUNCTION .. K_OVERLOAD in this order. */
@@ -642,13 +670,22 @@ struct Expr {
 
 /* ---- declarations ---- */
 
-/* ORDER AC: modifiers, a bit set. parser.c maps keywords to them in access_flag() and back in
- * check_access(). access_name() in typeload.c spells them from a table in the order of the bits. */
+/* Modifiers, a bit set. A new one also needs its line in access_info (parser.c). */
 enum {
     AC_PUBLIC = 1, AC_PRIVATE = 2, AC_STATIC = 4, AC_OVERRIDE = 8, AC_DYNAMIC = 16, AC_INLINE = 32,
     AC_MACRO = 64, AC_FINAL = 128, AC_EXTERN = 256, AC_ABSTRACT = 512, AC_OVERLOAD = 1024,
-    AC_ENUM = 2048    /* enum abstract */
+    AC_ENUM = 2048    /* enum abstract; no modifier of its own, so access_info leaves it out */
 };
+
+/* What the parser, the messages and the macros know about a modifier. */
+typedef struct AccessInfo {
+    int flag;               /* AC_* */
+    Tok keyword;
+    const char *name;       /* as it is written */
+    const char *macro_name; /* in haxe.macro.Expr.Access */
+} AccessInfo;
+enum { ACCESS_COUNT = 11 };
+extern const AccessInfo hxl_i_access_info[ACCESS_COUNT];
 
 /* One modifier where it was written. */
 typedef struct Access {
@@ -725,6 +762,7 @@ static ModuleDecl *parse_module(Core *c, SrcFile *f, Define *defs);
  * and macros. allow_seq: "a; b; c" is taken as a block. */
 static Expr *parse_expr_string(Core *c, SrcFile *f, Define *defs, int lo, bool allow_seq);
 
+static const AccessInfo *access_of(int flag); /* the line of one AC_* flag, NULL for AC_ENUM */
 static Expr *mk_expr(Core *c, EKind k, Pos p);
 static Expr *mk_ident(Core *c, const char *name, Pos p);
 static Meta *meta_find(Meta *m, const char *name);
@@ -4418,31 +4456,46 @@ static void lex_keywords(AtomTable *t) {
         atom(t, keywords[i])->kw = T_KW_FIRST + i;
 }
 
+/* ORDER OPERATOR: the text, the compound assignment, the precedence and the name in macros. */
+const OpInfo hxl_i_op_info[OP_COUNT] = {
+    [OP_NONE]      = {"",    "",      PREC_ASSIGN,    NULL},
+    [OP_ADD]       = {"+",   "+=",    PREC_SUM,       "OpAdd"},
+    [OP_MULT]      = {"*",   "*=",    PREC_PRODUCT,   "OpMult"},
+    [OP_DIV]       = {"/",   "/=",    PREC_PRODUCT,   "OpDiv"},
+    [OP_SUB]       = {"-",   "-=",    PREC_SUM,       "OpSub"},
+    [OP_ASSIGN]    = {"=",   "",      PREC_ASSIGN,    "OpAssign"},
+    [OP_EQ]        = {"==",  "",      PREC_COMPARE,   "OpEq"},
+    [OP_NEQ]       = {"!=",  "",      PREC_COMPARE,   "OpNotEq"},
+    [OP_GT]        = {">",   "",      PREC_COMPARE,   "OpGt"},
+    [OP_GTE]       = {">=",  "",      PREC_COMPARE,   "OpGte"},
+    [OP_LT]        = {"<",   "",      PREC_COMPARE,   "OpLt"},
+    [OP_LTE]       = {"<=",  "",      PREC_COMPARE,   "OpLte"},
+    [OP_AND]       = {"&",   "&=",    PREC_BITS,      "OpAnd"},
+    [OP_OR]        = {"|",   "|=",    PREC_BITS,      "OpOr"},
+    [OP_XOR]       = {"^",   "^=",    PREC_BITS,      "OpXor"},
+    [OP_BOOL_AND]  = {"&&",  "&&=",   PREC_BOOL_AND,  "OpBoolAnd"},
+    [OP_BOOL_OR]   = {"||",  "||=",   PREC_BOOL_OR,   "OpBoolOr"},
+    [OP_SHL]       = {"<<",  "<<=",   PREC_SHIFT,     "OpShl"},
+    [OP_SHR]       = {">>",  ">>=",   PREC_SHIFT,     "OpShr"},
+    [OP_USHR]      = {">>>", ">>>=",  PREC_SHIFT,     "OpUShr"},
+    [OP_MOD]       = {"%",   "%=",    PREC_MODULO,    "OpMod"},
+    [OP_INTERVAL]  = {"...", "",      PREC_INTERVAL,  "OpInterval"},
+    [OP_ARROW]     = {"=>",  "",      PREC_ARROW,     "OpArrow"},
+    [OP_IN]        = {"in",  "",      PREC_IN,        "OpIn"},
+    [OP_NULL_COAL] = {"??",  "?\?=",  PREC_NULL_COAL, "OpNullCoal"},
+    /* unary */
+    [OP_INCR]      = {"++",  "",      PREC_ASSIGN,    "OpIncrement"},
+    [OP_DECR]      = {"--",  "",      PREC_ASSIGN,    "OpDecrement"},
+    [OP_NOT]       = {"!",   "",      PREC_ASSIGN,    "OpNot"},
+    [OP_NEG]       = {"-",   "",      PREC_ASSIGN,    "OpNeg"},
+    [OP_NEGBITS]   = {"~",   "",      PREC_ASSIGN,    "OpNegBits"},
+    [OP_SPREAD]    = {"...", "",      PREC_ASSIGN,    "OpSpread"},
+};
+
 /* An operator as it is written, alone or with the = of a compound assignment. */
 static const char *op_str(int op) {
-    /* ORDER OPERATOR */
-    static const char *const names[] = {
-        [OP_NONE] = "",
-        [OP_ADD] = "+", [OP_MULT] = "*", [OP_DIV] = "/", [OP_SUB] = "-", [OP_ASSIGN] = "=",
-        [OP_EQ] = "==", [OP_NEQ] = "!=", [OP_GT] = ">", [OP_GTE] = ">=",
-        [OP_LT] = "<", [OP_LTE] = "<=",
-        [OP_AND] = "&", [OP_OR] = "|", [OP_XOR] = "^", [OP_BOOL_AND] = "&&", [OP_BOOL_OR] = "||",
-        [OP_SHL] = "<<", [OP_SHR] = ">>", [OP_USHR] = ">>>", [OP_MOD] = "%",
-        [OP_INTERVAL] = "...", [OP_ARROW] = "=>", [OP_IN] = "in", [OP_NULL_COAL] = "??",
-        [OP_INCR] = "++", [OP_DECR] = "--", [OP_NOT] = "!", [OP_NEG] = "-",
-        [OP_NEGBITS] = "~", [OP_SPREAD] = "...",
-    };
-    /* Operators without a compound form keep the empty text. */
-    static const char *const assigns[] = {
-        [OP_NONE] = "",
-        [OP_ADD] = "+=", [OP_MULT] = "*=", [OP_DIV] = "/=", [OP_SUB] = "-=", [OP_ASSIGN] = "",
-        [OP_EQ] = "", [OP_NEQ] = "", [OP_GT] = "", [OP_GTE] = "", [OP_LT] = "", [OP_LTE] = "",
-        [OP_AND] = "&=", [OP_OR] = "|=", [OP_XOR] = "^=",
-        [OP_BOOL_AND] = "&&=", [OP_BOOL_OR] = "||=",
-        [OP_SHL] = "<<=", [OP_SHR] = ">>=", [OP_USHR] = ">>>=", [OP_MOD] = "%=",
-        [OP_INTERVAL] = "", [OP_ARROW] = "", [OP_IN] = "", [OP_NULL_COAL] = "?\?=",
-    };
-    return op & OP_ASSIGN_OP ? assigns[op & 63] : names[op];
+    const OpInfo *info = &hxl_i_op_info[op & (OP_ASSIGN_OP - 1)];
+    return op & OP_ASSIGN_OP ? info->compound : info->text;
 }
 
 static char *tok_str(Core *c, const Token *t) {
@@ -6746,57 +6799,8 @@ static Expr *arrow_from(Parser *p, Expr *e) {
 
 /* ---- expressions ---- */
 
-/* ORDER OPERATOR: how tight a binary operator binds, the smallest number tightest. Operators
- * of one level are grouped from the left, those from PREC_ARROW on from the right. */
-enum {
-    PREC_IN = 0,            /* "in" takes the operand in front and everything behind it */
-    PREC_ARROW = 11,
-    PREC_ASSIGN = 12,
-    PREC_ANY = 100          /* as a limit: every operator goes on */
-};
-
-static int precedence(int op) {
-    if (op & OP_ASSIGN_OP)
-        return PREC_ASSIGN;
-    switch (op) {
-    case OP_IN:
-        return PREC_IN;
-    case OP_MOD:
-        return 1;
-    case OP_MULT:
-    case OP_DIV:
-        return 2;
-    case OP_ADD:
-    case OP_SUB:
-        return 3;
-    case OP_SHL:
-    case OP_SHR:
-    case OP_USHR:
-        return 4;
-    case OP_OR:
-    case OP_AND:
-    case OP_XOR:
-        return 5;
-    case OP_NULL_COAL:
-        return 6;
-    case OP_EQ:
-    case OP_NEQ:
-    case OP_GT:
-    case OP_LT:
-    case OP_GTE:
-    case OP_LTE:
-        return 7;
-    case OP_INTERVAL:
-        return 8;
-    case OP_BOOL_AND:
-        return 9;
-    case OP_BOOL_OR:
-        return 10;
-    case OP_ARROW:
-        return PREC_ARROW;
-    default:
-        return PREC_ASSIGN;
-    }
+static Precedence precedence(int op) {
+    return op & OP_ASSIGN_OP ? PREC_ASSIGN : hxl_i_op_info[op].precedence;
 }
 
 /* At "<": an XML-like literal, kept as text under @:markup. The lexer reads it as a whole and
@@ -7739,22 +7743,35 @@ static Expr *secure_expr(Parser *p) {
 
 /* ---- fields ---- */
 
-/* The AC_* flag of a modifier, 0 for any other token. check_access() names them again. */
-static int access_flag(int kind) {
-    switch (kind) {
-    case K_STATIC: return AC_STATIC;
-    case K_MACRO: return AC_MACRO;
-    case K_PUBLIC: return AC_PUBLIC;
-    case K_PRIVATE: return AC_PRIVATE;
-    case K_OVERRIDE: return AC_OVERRIDE;
-    case K_DYNAMIC: return AC_DYNAMIC;
-    case K_INLINE: return AC_INLINE;
-    case K_EXTERN: return AC_EXTERN;
-    case K_ABSTRACT: return AC_ABSTRACT;
-    case K_OVERLOAD: return AC_OVERLOAD;
-    case K_FINAL: return AC_FINAL;
-    default: return 0;
+const AccessInfo hxl_i_access_info[ACCESS_COUNT] = {
+    {AC_PUBLIC,   K_PUBLIC,   "public",   "APublic"},
+    {AC_PRIVATE,  K_PRIVATE,  "private",  "APrivate"},
+    {AC_STATIC,   K_STATIC,   "static",   "AStatic"},
+    {AC_OVERRIDE, K_OVERRIDE, "override", "AOverride"},
+    {AC_DYNAMIC,  K_DYNAMIC,  "dynamic",  "ADynamic"},
+    {AC_INLINE,   K_INLINE,   "inline",   "AInline"},
+    {AC_MACRO,    K_MACRO,    "macro",    "AMacro"},
+    {AC_FINAL,    K_FINAL,    "final",    "AFinal"},
+    {AC_EXTERN,   K_EXTERN,   "extern",   "AExtern"},
+    {AC_ABSTRACT, K_ABSTRACT, "abstract", "AAbstract"},
+    {AC_OVERLOAD, K_OVERLOAD, "overload", "AOverload"},
+};
+
+static const AccessInfo *access_of(int flag) {
+    for (int i = 0; i < ACCESS_COUNT; i++) {
+        if (hxl_i_access_info[i].flag == flag)
+            return &hxl_i_access_info[i];
     }
+    return NULL;
+}
+
+/* The AC_* flag of a modifier, 0 for any other token. */
+static int access_flag(int kind) {
+    for (int i = 0; i < ACCESS_COUNT; i++) {
+        if ((int)hxl_i_access_info[i].keyword == kind)
+            return hxl_i_access_info[i].flag;
+    }
+    return 0;
 }
 
 /* Consumes a modifier of a field. In front of "var" and "function" a repeated one is accepted
@@ -8045,24 +8062,11 @@ static void abstract_body(Parser *p, TypeDecl *d) {
 
 /* Fails at the first modifier of the declaration that is not among the allowed AC_* flags. */
 static void check_access_parser(Parser *p, const TypeDecl *d, int allowed, const char *what) {
-    static const struct {
-        int flag;
-        const char *name;
-    } names[] = {
-        {AC_STATIC, "static"},     {AC_MACRO, "macro"},       {AC_PUBLIC, "public"},
-        {AC_PRIVATE, "private"},   {AC_OVERRIDE, "override"}, {AC_DYNAMIC, "dynamic"},
-        {AC_INLINE, "inline"},     {AC_EXTERN, "extern"},     {AC_ABSTRACT, "abstract"},
-        {AC_OVERLOAD, "overload"}, {AC_FINAL, "final"},
-    };
     for (int i = 0; i < d->access.n; i++) {
         const Access *a = &d->access.v[i];
-        if (a->k & allowed)
-            continue;
-        for (size_t j = 0; j < sizeof names / sizeof *names; j++) {
-            if (names[j].flag == a->k)
-                hx_fail(p->c, "INVALID_MODIFIER", a->pos, "%s modifier is not supported for %s",
-                        names[j].name, what);
-        }
+        if (!(a->k & allowed))
+            hx_fail(p->c, "INVALID_MODIFIER", a->pos, "%s modifier is not supported for %s",
+                    access_of(a->k)->name, what);
     }
 }
 
@@ -12344,20 +12348,6 @@ static Type *load_tpath(Compiler *c, Scope *s, const TypePath *tp, bool allow_mi
     return t;
 }
 
-/* The keyword of one AC_* bit. The names are in the order of the bits in ast.h (ORDER AC). */
-static const char *access_name(int bit) {
-    static const char *const names[] = {
-        "public", "private", "static", "override", "dynamic",  "inline",
-        "macro",  "final",   "extern", "abstract", "overload",
-    };
-    int i = 0;
-    while (bit > 1 && i < 10) {
-        bit >>= 1;
-        i++;
-    }
-    return names[i];
-}
-
 /* A modifier is written once, and a field is either public or private. The later
  * one is reported. */
 static void check_access_typeload(Compiler *c, FieldDecl *fd) {
@@ -12367,10 +12357,12 @@ static void check_access_typeload(Compiler *c, FieldDecl *fd) {
             const Access *before = &fd->access.v[k], *here = &fd->access.v[i];
             if (before->k == here->k)
                 FAIL(c, "INVALID_MODIFIER", here->pos,
-                     "Duplicate access modifier %s\nPreviously defined here", access_name(here->k));
+                     "Duplicate access modifier %s\nPreviously defined here",
+                     access_of(here->k)->name);
             if (before->k & visibility && here->k & visibility)
                 FAIL(c, "INVALID_MODIFIER", here->pos,
-                     "Conflicting access modifier %s\nConflicts with this", access_name(here->k));
+                     "Conflicting access modifier %s\nConflicts with this",
+                     access_of(here->k)->name);
         }
     }
 }
@@ -12421,7 +12413,7 @@ static void check_struct_access(Compiler *c, Scope *s, FieldDecl *fd) {
     for (int i = 0; i < fd->access.n; i++) {
         if (!(fd->access.v[i].k & allowed))
             FAIL(c, "INVALID_MODIFIER", fd->pos, "Invalid access %s",
-                 access_name(fd->access.v[i].k));
+                 access_of(fd->access.v[i].k)->name);
     }
 }
 
@@ -12986,7 +12978,7 @@ static void keep_visibility_only(Compiler *c, FieldDecl *fd) {
             continue;
         if (seen)
             FAIL(c, "INVALID_MODIFIER", a->pos,
-                 "Conflicting access modifier %s\nConflicts with this", access_name(seen));
+                 "Conflicting access modifier %s\nConflicts with this", access_of(seen)->name);
         seen = a->k;
     }
     fd->flags &= visibility;
@@ -13045,7 +13037,7 @@ static void check_variable_modifiers(Compiler *c, const FieldDecl *fd) {
         const Access *a = &fd->access.v[i];
         if (a->k & refused)
             FAIL(c, "INVALID_MODIFIER", a->pos, "Invalid accessor '%s' for %s %s",
-                 access_name(a->k), fd->kind == FD_PROP ? "property" : "variable", fd->name->s);
+                 access_of(a->k)->name, fd->kind == FD_PROP ? "property" : "variable", fd->name->s);
     }
 }
 
@@ -42118,32 +42110,10 @@ static Nd function_node(Cv *x, Func *f, Pos p) {
                {"params", type_params_node(x, &f->params, p)});
 }
 
-/* ORDER ACCESS: the same pairs the other way round are in unquote.c. */
-static const struct {
-    int flag;           /* AC_* */
-    const char *name;
-} access_names_macro[] = {
-    {AC_PUBLIC, "APublic"},
-    {AC_PRIVATE, "APrivate"},
-    {AC_STATIC, "AStatic"},
-    {AC_OVERRIDE, "AOverride"},
-    {AC_DYNAMIC, "ADynamic"},
-    {AC_INLINE, "AInline"},
-    {AC_MACRO, "AMacro"},
-    {AC_FINAL, "AFinal"},
-    {AC_EXTERN, "AExtern"},
-    {AC_ABSTRACT, "AAbstract"},
-    {AC_OVERLOAD, "AOverload"},
-};
-
 static NodeList access_list(Cv *x, const FieldDecl *f, Pos p) {
     NodeList l = new_list(x, p);
-    for (int k = 0; k < f->access.n; k++) {
-        for (size_t j = 0; j < sizeof access_names_macro / sizeof *access_names_macro; j++) {
-            if (access_names_macro[j].flag == f->access.v[k].k)
-                list_add(&l, EN0(x, p, "Access", access_names_macro[j].name));
-        }
-    }
+    for (int i = 0; i < f->access.n; i++)
+        list_add(&l, EN0(x, p, "Access", access_of(f->access.v[i].k)->macro_name));
     return l;
 }
 
@@ -42202,49 +42172,12 @@ static Nd class_node(Cv *x, TypeDecl *d) {
 
 /* ---- expressions ---- */
 
-/* ORDER OPERATOR: names of the operators (OP_* in lexer.h) in haxe.macro.Expr.Binop and Unop.
- * unquote.c holds the same two tables for the way back; a new operator needs both. */
-static const char *const binops_macro[] = {
-    [OP_ADD] = "OpAdd",
-    [OP_MULT] = "OpMult",
-    [OP_DIV] = "OpDiv",
-    [OP_SUB] = "OpSub",
-    [OP_ASSIGN] = "OpAssign",
-    [OP_EQ] = "OpEq",
-    [OP_NEQ] = "OpNotEq",
-    [OP_GT] = "OpGt",
-    [OP_GTE] = "OpGte",
-    [OP_LT] = "OpLt",
-    [OP_LTE] = "OpLte",
-    [OP_AND] = "OpAnd",
-    [OP_OR] = "OpOr",
-    [OP_XOR] = "OpXor",
-    [OP_BOOL_AND] = "OpBoolAnd",
-    [OP_BOOL_OR] = "OpBoolOr",
-    [OP_SHL] = "OpShl",
-    [OP_SHR] = "OpShr",
-    [OP_USHR] = "OpUShr",
-    [OP_MOD] = "OpMod",
-    [OP_INTERVAL] = "OpInterval",
-    [OP_ARROW] = "OpArrow",
-    [OP_IN] = "OpIn",
-    [OP_NULL_COAL] = "OpNullCoal",
-};
-static const char *const unops_macro[] = {
-    [OP_INCR] = "OpIncrement",
-    [OP_DECR] = "OpDecrement",
-    [OP_NOT] = "OpNot",
-    [OP_NEG] = "OpNeg",
-    [OP_NEGBITS] = "OpNegBits",
-    [OP_SPREAD] = "OpSpread",
-};
-
 /* An operator as a finished value, without a conversion around it. */
 static Value op_val(Mac *m, int op, bool unary) {
     if (unary)
-        return mk_enum(m, "Unop", unops_macro[op], NULL, 0);
+        return mk_enum(m, "Unop", hxl_i_op_info[op].macro_name, NULL, 0);
     if (!(op & OP_ASSIGN_OP))
-        return mk_enum(m, "Binop", binops_macro[op], NULL, 0);
+        return mk_enum(m, "Binop", hxl_i_op_info[op].macro_name, NULL, 0);
     Value inner = op_val(m, op & ~OP_ASSIGN_OP, false);
     return mk_enum(m, "Binop", "OpAssignOp", &inner, 1);
 }
@@ -42252,11 +42185,11 @@ static Value op_val(Mac *m, int op, bool unary) {
 static Nd cv_binop(Cv *x, int op, Pos p) {
     if (op & OP_ASSIGN_OP)
         return EN(x, p, "Binop", "OpAssignOp", cv_binop(x, op & ~OP_ASSIGN_OP, p));
-    return EN0(x, p, "Binop", binops_macro[op]);
+    return EN0(x, p, "Binop", hxl_i_op_info[op].macro_name);
 }
 
 static Nd cv_unop(Cv *x, int op, Pos p) {
-    return EN0(x, p, "Unop", unops_macro[op]);
+    return EN0(x, p, "Unop", hxl_i_op_info[op].macro_name);
 }
 
 /* Whether the expression is `$name{...}`, which only means something in quotations. */
@@ -43020,31 +42953,13 @@ static Func *un_func(Mac *m, Value v, Pos p) {
     return f;
 }
 
-/* ORDER ACCESS: the same pairs the other way round are in macro.c. */
-static const struct {
-    const char *name;
-    int flag;           /* AC_* */
-} access_names_unquote[] = {
-    {"APublic", AC_PUBLIC},
-    {"APrivate", AC_PRIVATE},
-    {"AStatic", AC_STATIC},
-    {"AOverride", AC_OVERRIDE},
-    {"ADynamic", AC_DYNAMIC},
-    {"AInline", AC_INLINE},
-    {"AMacro", AC_MACRO},
-    {"AFinal", AC_FINAL},
-    {"AExtern", AC_EXTERN},
-    {"AAbstract", AC_ABSTRACT},
-    {"AOverload", AC_OVERLOAD},
-};
-
 static void un_access(Mac *m, Value list, FieldDecl *f, Pos p) {
     for (int i = 0; i < array_len(list); i++) {
         Ctor *k = need_ctor(m, array_item(list, i), p, "access modifier");
-        for (size_t j = 0; j < sizeof access_names_unquote / sizeof *access_names_unquote; j++) {
-            if (!is_ctor(k, access_names_unquote[j].name))
+        for (int j = 0; j < ACCESS_COUNT; j++) {
+            if (!is_ctor(k, hxl_i_access_info[j].macro_name))
                 continue;
-            Access a = {access_names_unquote[j].flag, p};
+            Access a = {hxl_i_access_info[j].flag, p};
             f->flags |= a.k;
             VPUSH(AR(m), &f->access, a);
         }
@@ -43209,54 +43124,13 @@ static TypeDecl *un_typedef(Mac *m, Value v, Pos p, Atom **pack) {
 
 /* ---- expressions ---- */
 
-/* ORDER OPERATOR: names of the operators (OP_* in lexer.h) in haxe.macro.Expr.Binop and Unop.
- * macro.c holds the same two tables for the way there; a new operator needs both. */
-static const char *const binops_unquote[] = {
-    [OP_ADD] = "OpAdd",
-    [OP_MULT] = "OpMult",
-    [OP_DIV] = "OpDiv",
-    [OP_SUB] = "OpSub",
-    [OP_ASSIGN] = "OpAssign",
-    [OP_EQ] = "OpEq",
-    [OP_NEQ] = "OpNotEq",
-    [OP_GT] = "OpGt",
-    [OP_GTE] = "OpGte",
-    [OP_LT] = "OpLt",
-    [OP_LTE] = "OpLte",
-    [OP_AND] = "OpAnd",
-    [OP_OR] = "OpOr",
-    [OP_XOR] = "OpXor",
-    [OP_BOOL_AND] = "OpBoolAnd",
-    [OP_BOOL_OR] = "OpBoolOr",
-    [OP_SHL] = "OpShl",
-    [OP_SHR] = "OpShr",
-    [OP_USHR] = "OpUShr",
-    [OP_MOD] = "OpMod",
-    [OP_INTERVAL] = "OpInterval",
-    [OP_ARROW] = "OpArrow",
-    [OP_IN] = "OpIn",
-    [OP_NULL_COAL] = "OpNullCoal",
-};
-static const char *const unops_unquote[] = {
-    [OP_INCR] = "OpIncrement",
-    [OP_DECR] = "OpDecrement",
-    [OP_NOT] = "OpNot",
-    [OP_NEG] = "OpNeg",
-    [OP_NEGBITS] = "OpNegBits",
-    [OP_SPREAD] = "OpSpread",
-};
-
 static int un_op(Mac *m, Value v, Pos p) {
     Ctor *k = need_ctor(m, v, p, "operator");
     if (is_ctor(k, "OpAssignOp"))
         return un_op(m, A(0), p) | OP_ASSIGN_OP;
-    for (size_t i = 0; i < sizeof binops_unquote / sizeof *binops_unquote; i++) {
-        if (binops_unquote[i] && is_ctor(k, binops_unquote[i]))
-            return (int)i;
-    }
-    for (size_t i = 0; i < sizeof unops_unquote / sizeof *unops_unquote; i++) {
-        if (unops_unquote[i] && is_ctor(k, unops_unquote[i]))
-            return (int)i;
+    for (int op = OP_NONE + 1; op < OP_COUNT; op++) {
+        if (is_ctor(k, hxl_i_op_info[op].macro_name))
+            return op;
     }
     reject(m, p, "operator");
 }

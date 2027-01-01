@@ -7,8 +7,7 @@
 #include "common.h"
 
 /* ORDER OPERATOR: the operators of Haxe.
- * A new one is recognized in scan_symbol() (lexer.c), spelled in op_str(), ranked in precedence()
- * (parser.c) and named for macros in the binops tables of macro.c and unquote.c.
+ * A new one is recognized in scan_symbol() and described in op_info, both in lexer.c.
  * code.c relies on OP_EQ .. OP_LTE being consecutive. */
 typedef enum Op {
     OP_NONE,
@@ -19,8 +18,37 @@ typedef enum Op {
     OP_INTERVAL, OP_ARROW, OP_IN, OP_NULL_COAL,
     /* unary */
     OP_INCR, OP_DECR, OP_NOT, OP_NEG, OP_NEGBITS, OP_SPREAD,
+    OP_COUNT,
     OP_ASSIGN_OP = 64       /* flag: compound assignment with the operator in the low bits */
 } Op;
+
+/* How tight a binary operator binds, the tightest first. Operators of one level are grouped from
+ * the left, those from PREC_ARROW on from the right. */
+typedef enum Precedence {
+    PREC_IN,                /* "in" takes the operand in front and everything behind it */
+    PREC_MODULO,
+    PREC_PRODUCT,
+    PREC_SUM,
+    PREC_SHIFT,
+    PREC_BITS,
+    PREC_NULL_COAL,
+    PREC_COMPARE,
+    PREC_INTERVAL,
+    PREC_BOOL_AND,
+    PREC_BOOL_OR,
+    PREC_ARROW,
+    PREC_ASSIGN,
+    PREC_ANY = 100          /* as a limit: every operator goes on */
+} Precedence;
+
+/* What the lexer, the parser and the macros know about an operator. */
+typedef struct OpInfo {
+    const char *text;       /* as it is written */
+    const char *compound;   /* with the = of a compound assignment, "" when there is none */
+    Precedence precedence;  /* of no meaning for unary operators */
+    const char *macro_name; /* in haxe.macro.Expr.Binop or Unop */
+} OpInfo;
+extern const OpInfo op_info[OP_COUNT]; /* ORDER OPERATOR */
 
 /* ORDER TOKEN: tok_str() spells T_SEMI .. T_RPAREN from a table in this order.
  * ORDER KEYWORD: the keywords table of lexer.c lists K_FUNCTION .. K_OVERLOAD in this order. */

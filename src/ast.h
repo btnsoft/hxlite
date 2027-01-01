@@ -209,13 +209,22 @@ struct Expr {
 
 /* ---- declarations ---- */
 
-/* ORDER AC: modifiers, a bit set. parser.c maps keywords to them in access_flag() and back in
- * check_access(). access_name() in typeload.c spells them from a table in the order of the bits. */
+/* Modifiers, a bit set. A new one also needs its line in access_info (parser.c). */
 enum {
     AC_PUBLIC = 1, AC_PRIVATE = 2, AC_STATIC = 4, AC_OVERRIDE = 8, AC_DYNAMIC = 16, AC_INLINE = 32,
     AC_MACRO = 64, AC_FINAL = 128, AC_EXTERN = 256, AC_ABSTRACT = 512, AC_OVERLOAD = 1024,
-    AC_ENUM = 2048    /* enum abstract */
+    AC_ENUM = 2048    /* enum abstract; no modifier of its own, so access_info leaves it out */
 };
+
+/* What the parser, the messages and the macros know about a modifier. */
+typedef struct AccessInfo {
+    int flag;               /* AC_* */
+    Tok keyword;
+    const char *name;       /* as it is written */
+    const char *macro_name; /* in haxe.macro.Expr.Access */
+} AccessInfo;
+enum { ACCESS_COUNT = 11 };
+extern const AccessInfo access_info[ACCESS_COUNT];
 
 /* One modifier where it was written. */
 typedef struct Access {
@@ -292,6 +301,7 @@ ModuleDecl *parse_module(Core *c, SrcFile *f, Define *defs);
  * and macros. allow_seq: "a; b; c" is taken as a block. */
 Expr *parse_expr_string(Core *c, SrcFile *f, Define *defs, int lo, bool allow_seq);
 
+const AccessInfo *access_of(int flag); /* the line of one AC_* flag, NULL for AC_ENUM */
 Expr *mk_expr(Core *c, EKind k, Pos p);
 Expr *mk_ident(Core *c, const char *name, Pos p);
 Meta *meta_find(Meta *m, const char *name);

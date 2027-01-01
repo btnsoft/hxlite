@@ -863,57 +863,8 @@ static Expr *arrow_from(Parser *p, Expr *e) {
 
 /* ---- expressions ---- */
 
-/* ORDER OPERATOR: how tight a binary operator binds, the smallest number tightest. Operators
- * of one level are grouped from the left, those from PREC_ARROW on from the right. */
-enum {
-    PREC_IN = 0,            /* "in" takes the operand in front and everything behind it */
-    PREC_ARROW = 11,
-    PREC_ASSIGN = 12,
-    PREC_ANY = 100          /* as a limit: every operator goes on */
-};
-
-static int precedence(int op) {
-    if (op & OP_ASSIGN_OP)
-        return PREC_ASSIGN;
-    switch (op) {
-    case OP_IN:
-        return PREC_IN;
-    case OP_MOD:
-        return 1;
-    case OP_MULT:
-    case OP_DIV:
-        return 2;
-    case OP_ADD:
-    case OP_SUB:
-        return 3;
-    case OP_SHL:
-    case OP_SHR:
-    case OP_USHR:
-        return 4;
-    case OP_OR:
-    case OP_AND:
-    case OP_XOR:
-        return 5;
-    case OP_NULL_COAL:
-        return 6;
-    case OP_EQ:
-    case OP_NEQ:
-    case OP_GT:
-    case OP_LT:
-    case OP_GTE:
-    case OP_LTE:
-        return 7;
-    case OP_INTERVAL:
-        return 8;
-    case OP_BOOL_AND:
-        return 9;
-    case OP_BOOL_OR:
-        return 10;
-    case OP_ARROW:
-        return PREC_ARROW;
-    default:
-        return PREC_ASSIGN;
-    }
+static Precedence precedence(int op) {
+    return op & OP_ASSIGN_OP ? PREC_ASSIGN : op_info[op].precedence;
 }
 
 /* At "<": an XML-like literal, kept as text under @:markup. The lexer reads it as a whole and
@@ -1856,22 +1807,35 @@ static Expr *secure_expr(Parser *p) {
 
 /* ---- fields ---- */
 
-/* The AC_* flag of a modifier, 0 for any other token. check_access() names them again. */
-static int access_flag(int kind) {
-    switch (kind) {
-    case K_STATIC: return AC_STATIC;
-    case K_MACRO: return AC_MACRO;
-    case K_PUBLIC: return AC_PUBLIC;
-    case K_PRIVATE: return AC_PRIVATE;
-    case K_OVERRIDE: return AC_OVERRIDE;
-    case K_DYNAMIC: return AC_DYNAMIC;
-    case K_INLINE: return AC_INLINE;
-    case K_EXTERN: return AC_EXTERN;
-    case K_ABSTRACT: return AC_ABSTRACT;
-    case K_OVERLOAD: return AC_OVERLOAD;
-    case K_FINAL: return AC_FINAL;
-    default: return 0;
+const AccessInfo access_info[ACCESS_COUNT] = {
+    {AC_PUBLIC,   K_PUBLIC,   "public",   "APublic"},
+    {AC_PRIVATE,  K_PRIVATE,  "private",  "APrivate"},
+    {AC_STATIC,   K_STATIC,   "static",   "AStatic"},
+    {AC_OVERRIDE, K_OVERRIDE, "override", "AOverride"},
+    {AC_DYNAMIC,  K_DYNAMIC,  "dynamic",  "ADynamic"},
+    {AC_INLINE,   K_INLINE,   "inline",   "AInline"},
+    {AC_MACRO,    K_MACRO,    "macro",    "AMacro"},
+    {AC_FINAL,    K_FINAL,    "final",    "AFinal"},
+    {AC_EXTERN,   K_EXTERN,   "extern",   "AExtern"},
+    {AC_ABSTRACT, K_ABSTRACT, "abstract", "AAbstract"},
+    {AC_OVERLOAD, K_OVERLOAD, "overload", "AOverload"},
+};
+
+const AccessInfo *access_of(int flag) {
+    for (int i = 0; i < ACCESS_COUNT; i++) {
+        if (access_info[i].flag == flag)
+            return &access_info[i];
     }
+    return NULL;
+}
+
+/* The AC_* flag of a modifier, 0 for any other token. */
+static int access_flag(int kind) {
+    for (int i = 0; i < ACCESS_COUNT; i++) {
+        if ((int)access_info[i].keyword == kind)
+            return access_info[i].flag;
+    }
+    return 0;
 }
 
 /* Consumes a modifier of a field. In front of "var" and "function" a repeated one is accepted
@@ -2162,24 +2126,11 @@ static void abstract_body(Parser *p, TypeDecl *d) {
 
 /* Fails at the first modifier of the declaration that is not among the allowed AC_* flags. */
 static void check_access(Parser *p, const TypeDecl *d, int allowed, const char *what) {
-    static const struct {
-        int flag;
-        const char *name;
-    } names[] = {
-        {AC_STATIC, "static"},     {AC_MACRO, "macro"},       {AC_PUBLIC, "public"},
-        {AC_PRIVATE, "private"},   {AC_OVERRIDE, "override"}, {AC_DYNAMIC, "dynamic"},
-        {AC_INLINE, "inline"},     {AC_EXTERN, "extern"},     {AC_ABSTRACT, "abstract"},
-        {AC_OVERLOAD, "overload"}, {AC_FINAL, "final"},
-    };
     for (int i = 0; i < d->access.n; i++) {
         const Access *a = &d->access.v[i];
-        if (a->k & allowed)
-            continue;
-        for (size_t j = 0; j < sizeof names / sizeof *names; j++) {
-            if (names[j].flag == a->k)
-                hx_fail(p->c, "INVALID_MODIFIER", a->pos, "%s modifier is not supported for %s",
-                        names[j].name, what);
-        }
+        if (!(a->k & allowed))
+            hx_fail(p->c, "INVALID_MODIFIER", a->pos, "%s modifier is not supported for %s",
+                    access_of(a->k)->name, what);
     }
 }
 
