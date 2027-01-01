@@ -341,8 +341,7 @@ static void type_args(Parser *p, TypePath *path) {
 
 /* typePath = (package ".")* Name ("." Sub)? typeArgs?
  * The first name with an uppercase letter ends the package. */
-static TypePath *type_path(Parser *p) {
-    TypePath *path = ANEW(ARENA, TypePath);
+static void read_type_path(Parser *p, TypePath *path) {
     int lo = peek(p)->lo;
     for (;;) {
         bool in_package = path->pack.n > 0;
@@ -369,6 +368,11 @@ static TypePath *type_path(Parser *p) {
     }
     type_args(p, path);
     path->pos = make_pos(p, lo, p->last.hi);
+}
+
+static TypePath *type_path(Parser *p) {
+    TypePath *path = ANEW(ARENA, TypePath);
+    read_type_path(p, path);
     return path;
 }
 
@@ -492,9 +496,9 @@ static CType *simple_type(Parser *p, bool allow_named) {
     default:
         break;
     }
-    TypePath *path = type_path(p);
-    CType *t = mk_type(p, CT_PATH, path->pos);
-    t->path = *path;
+    CType *t = mk_type(p, CT_PATH, (Pos){0});
+    read_type_path(p, &t->path);
+    t->pos = t->path.pos;
     return t;
 }
 

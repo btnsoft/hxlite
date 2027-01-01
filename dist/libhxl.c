@@ -481,13 +481,17 @@ typedef enum CTKind {
 struct CType {
     uint8_t k;                    /* CTKind */
     Pos pos;
-    TypePath path;
-    VEC(CType *) args;            /* function arguments, intersections */
-    VEC(TypePath *) ext;          /* structures it extends */
-    CType *ret;                   /* return type or wrapped type */
-    VEC(FieldDecl *) fields;
-    Atom *name;                   /* named argument */
-    void *typed;                  /* Type * */
+    union {
+        TypePath path;            /* CT_PATH */
+        void *typed;              /* CT_TYPED: Type * */
+        struct {
+            VEC(CType *) args;    /* function arguments, intersections */
+            VEC(TypePath *) ext;  /* structures it extends */
+            CType *ret;           /* return type or wrapped type */
+            VEC(FieldDecl *) fields;
+            Atom *name;           /* named argument */
+        };
+    };
 };
 
 typedef struct TypeParamDecl {
@@ -611,25 +615,29 @@ struct Expr {
     uint8_t op;       /* Op */
     uint8_t flag;
     uint8_t flag2;
+    bool has_default;
     Pos pos;
     Atom *name;
-    Atom *suffix;
     Pos npos;         /* of the name; E_SWITCH: of what the default branch holds */
     Expr *a, *b, *c;
-    ExprVec args;
     union {
+        ExprVec args;
         VEC(VarDecl) vars;
         VEC(ObjField) fields;
         VEC(Case) cases;
         VEC(Catch) catches;
     };
-    bool has_default;
-    Func *fn;
-    CType *t;
-    TypePath *path;
-    Meta *meta;
-    struct TypeDecl *decl;
-    void *typed;      /* TExpr * */
+    /* At most one of these belongs to an expression, see EKind above.
+     * E_NEW uses both path and args, E_MACRO uses its flag to select t or decl. */
+    union {
+        Atom *suffix;
+        Func *fn;
+        CType *t;
+        TypePath *path;
+        Meta *meta;
+        struct TypeDecl *decl;
+        void *typed; /* TExpr * or a local variable */
+    };
 };
 
 /* ---- declarations ---- */
@@ -6187,8 +6195,7 @@ static void type_args_parser(Parser *p, TypePath *path) {
 
 /* typePath = (package ".")* Name ("." Sub)? typeArgs?
  * The first name with an uppercase letter ends the package. */
-static TypePath *type_path(Parser *p) {
-    TypePath *path = ANEW(ARENA, TypePath);
+static void read_type_path(Parser *p, TypePath *path) {
     int lo = peek(p)->lo;
     for (;;) {
         bool in_package = path->pack.n > 0;
@@ -6215,6 +6222,11 @@ static TypePath *type_path(Parser *p) {
     }
     type_args_parser(p, path);
     path->pos = make_pos(p, lo, p->last.hi);
+}
+
+static TypePath *type_path(Parser *p) {
+    TypePath *path = ANEW(ARENA, TypePath);
+    read_type_path(p, path);
     return path;
 }
 
@@ -6338,9 +6350,9 @@ static CType *simple_type(Parser *p, bool allow_named) {
     default:
         break;
     }
-    TypePath *path = type_path(p);
-    CType *t = mk_type(p, CT_PATH, path->pos);
-    t->path = *path;
+    CType *t = mk_type(p, CT_PATH, (Pos){0});
+    read_type_path(p, &t->path);
+    t->pos = t->path.pos;
     return t;
 }
 
