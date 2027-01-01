@@ -1360,7 +1360,7 @@ bool hxl_at(HxlVM *vm, const HxlValue *array, size_t index, HxlValue *out) {
         LEAVE(vm, a ? refuse(vm, "No place for the result") : false);
     if (index >= (size_t)a->n)
         LEAVE(vm, refuse(vm, "Index %zu is outside of the array of length %d", index, a->n));
-    *out = lend(vm, a->v[index], NULL);
+    *out = lend(vm, arr_get(a, index), NULL);
     LEAVE(vm, true);
 }
 
@@ -1372,11 +1372,15 @@ bool hxl_put(HxlVM *vm, const HxlValue *array, size_t index, const HxlValue *val
     Value v;
     if (!a || !value)
         return a ? refuse(vm, "No value was given") : false;
-    /* storing in place needs no memory, copying a text and growing the array do */
+    /* storing in place needs no memory; copying a text, growing and widening the array do */
     const bool copies = value->kind == HXL_STRING, grows = index >= (size_t)a->cap;
-    ENTER_IF(vm, copies || grows);
+    int tag = arr_tag(a);
+    bool widen = tag && value->kind != (tag == V_INT ? HXL_INT : HXL_BOOL);
+    ENTER_IF(vm, copies || grows || widen);
     if (index > (size_t)a->n)
         LEAVE(vm, refuse(vm, "Index %zu is outside of the array of length %d", index, a->n));
+    if (widen)
+        arr_unpack(vm, a);
     if (copies || grows)
         make_room(vm, (copies ? value->as.string.length : 0) +
                           (grows ? (size_t)a->n * 2 * sizeof(Value) : 0));
@@ -1385,7 +1389,7 @@ bool hxl_put(HxlVM *vm, const HxlValue *array, size_t index, const HxlValue *val
     if (index == (size_t)a->n)
         arr_push(vm, a, v);
     else
-        a->v[index] = v;
+        arr_store(a, index, v);
     LEAVE(vm, true);
 }
 

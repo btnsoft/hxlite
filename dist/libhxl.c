@@ -2135,7 +2135,7 @@ struct Obj {
     uint8_t kind; /* O_* */
     uint8_t mark; /* reached by the collection under way */
     uint8_t perm; /* never swept */
-    uint8_t flag; /* an O_ARR that stands for a vector: it keeps its size */
+    uint8_t flag; /* arrays: ARR_VECTOR, a packed element tag, or zero */
     uint32_t size; /* headerless allocation in bytes, or zero for ordinary storage */
     Obj *next;
 };
@@ -2149,13 +2149,41 @@ typedef struct Str {
     Atom *atom;    /* the name with the same text, once somebody needed it */
     char s[];
 } Str;
-enum { ARR_MIN_CAP = 4 };
+enum { ARR_MIN_CAP = 4, ARR_VECTOR = 4 };
 typedef struct Arr {
     Obj h;
     Value *v;
     int n, cap;
     Value initial[]; /* small literals start in the same allocation as the header */
 } Arr;
+
+/* A large array built by push can share one scalar tag. Its external buffer then
+ * holds int32_t payloads, with the same length and capacity units as before. */
+static inline int arr_tag(const Arr *a) {
+    return a->h.flag & (V_INT | V_BOOL);
+}
+
+static inline Value arr_get(const Arr *a, size_t i) {
+    int tag = arr_tag(a);
+    if (!tag)
+        return a->v[i];
+    int32_t x;
+    memcpy(&x, (const unsigned char *)a->v + i * sizeof x, sizeof x);
+    return (Value){.t = (uint64_t)tag, .u.w = {x, 0}};
+}
+
+/* False means the caller has to widen the array before storing v. */
+static inline bool arr_store(Arr *a, size_t i, Value v) {
+    int tag = arr_tag(a);
+    if (!tag)
+        a->v[i] = v;
+    else if (v.t == (uint64_t)tag)
+        memcpy((unsigned char *)a->v + i * sizeof(int32_t), &v.u.i, sizeof(int32_t));
+    else
+        return false;
+    return true;
+}
+
 /* A structure: k[i] is the name of v[i], in the order the fields were set. */
 typedef struct Anon_ {
     Obj h;
@@ -2790,6 +2818,7 @@ static Value str_atom(VM *vm, Atom *a);
 static Atom *str_to_atom(VM *vm, Str *s);
 static Arr *arr_new(VM *vm, int cap);
 static void arr_push(VM *vm, Arr *a, Value v);
+static void arr_unpack(VM *vm, Arr *a); /* may collect, must be rooted */
 static void arr_reserve(VM *vm, Arr *a, int cap);
 static bool arr_resize(VM *vm, Arr *a, int size);
 static AnonO *anon_new(VM *vm, int cap);
@@ -39739,7 +39768,7 @@ FN(os_start_process) {
         return vm_throw(vm, "Invalid process arguments");
     Arr *args = a[1].t == V_NULL ? NULL : AS(Arr, a[1]);
     for (int i = 0; args && i < args->n; i++) {
-        if (!is_obj(args->v[i], O_STR) || has_zero(args->v[i]))
+        if (arr_tag(args) || !is_obj(args->v[i], O_STR) || has_zero(args->v[i]))
             return vm_throw(vm, "Invalid process argument");
     }
     Child *child = (Child *)vm_alloc(vm, sizeof *child, O_PROCESS);
@@ -57049,6 +57078,8 @@ static void visit_children_vm(VM *vm, Gray *g, Obj *o) {
     switch (o->kind) {
     case O_ARR: {
         const Arr *a = (Arr *)o;
+        if (arr_tag(a))
+            break;
         for (int i = 0; i < a->n; i++)
             shade(vm, g, a->v[i]);
         break;
@@ -57336,6 +57367,21 @@ static Atom *str_to_atom(VM *vm, Str *s) {
 
 /* ---- arrays, objects, classes ---- */
 
+/* Grow first so that failure leaves all elements and the old tag intact.
+ * Expand backwards: each write may overlap only payloads already read. */
+static void arr_unpack(VM *vm, Arr *a) {
+    if (!arr_tag(a))
+        return;
+    size_t bytes = mem_mul(&vm->mem, (size_t)a->cap, sizeof(Value));
+    size_t extra = bytes - (size_t)a->cap * sizeof(int32_t);
+    vm_room(vm, extra);
+    a->v = mem_grow_array(&vm->mem, a->v, bytes);
+    vm->bytes += extra;
+    for (int i = a->n; i-- > 0;)
+        a->v[i] = arr_get(a, (size_t)i);
+    a->h.flag = 0;
+}
+
 /* Room for cap elements, at least doubling. A negative cap comes from an overflow of the caller. */
 static void arr_reserve(VM *vm, Arr *a, int cap) {
     if (cap < 0)
@@ -57345,7 +57391,8 @@ static void arr_reserve(VM *vm, Arr *a, int cap) {
     int grown = a->cap < ARR_MIN_CAP ? ARR_MIN_CAP : a->cap;
     while (grown < cap)
         grown = grown > INT32_MAX / 2 ? cap : grown * 2;
-    size_t bytes = mem_mul(&vm->mem, (size_t)grown, sizeof(Value));
+    size_t width = arr_tag(a) ? sizeof(int32_t) : sizeof(Value);
+    size_t bytes = mem_mul(&vm->mem, (size_t)grown, width);
     if (a->v == a->initial) {
         /* The original slots stay part of the object, even after it grows. */
         a->v = mem_alloc(&vm->mem, bytes);
@@ -57353,7 +57400,7 @@ static void arr_reserve(VM *vm, Arr *a, int cap) {
         vm->bytes += bytes;
     } else {
         a->v = mem_grow_array(&vm->mem, a->v, bytes);
-        vm->bytes += (size_t)(grown - a->cap) * sizeof(Value);
+        vm->bytes += (size_t)(grown - a->cap) * width;
     }
     a->cap = grown;
 }
@@ -57373,15 +57420,23 @@ static Arr *arr_new(VM *vm, int cap) {
 }
 
 static void arr_push(VM *vm, Arr *a, Value v) {
+    if (a->n == INT32_MAX)
+        mem_oom(&vm->mem);
     if (a->n == a->cap)
         arr_reserve(vm, a, a->n + 1);
-    a->v[a->n++] = v;
+    if (!arr_store(a, (size_t)a->n, v)) {
+        arr_unpack(vm, a);
+        a->v[a->n] = v;
+    }
+    a->n++;
 }
 
 /* May collect: the array has to be rooted. */
 static bool arr_resize(VM *vm, Arr *a, int size) {
     if (size < 0)
         return vm_throw(vm, "Negative array length");
+    if (size > a->n)
+        arr_unpack(vm, a);
     if (size > a->cap)
         vm_room(vm, mem_mul(&vm->mem, (size_t)size, 2 * sizeof(Value)));
     arr_reserve(vm, a, size);
@@ -57473,7 +57528,7 @@ static Class *class_of(VM *vm, Value v) {
     case O_STR:
         return vm->pr.c_string;
     case O_ARR:
-        return AS(Arr, v)->h.flag && vm->pr.c_vector ? vm->pr.c_vector : vm->pr.c_array;
+        return AS(Arr, v)->h.flag == ARR_VECTOR && vm->pr.c_vector ? vm->pr.c_vector : vm->pr.c_array;
     case O_HANDLE:
         return AS(Handle, v)->tag == H_POS ? vm->pr.c_pos : NULL;
     case O_NATIVE:
@@ -57785,7 +57840,7 @@ static bool put_value(VM *vm, Buf *b, Value v, int depth) {
         for (int i = 0; i < a->n; i++) {
             if (i)
                 buf_putc(b, ',');
-            if (!put_value(vm, b, a->v[i], depth + 1))
+            if (!put_value(vm, b, arr_get(a, (size_t)i), depth + 1))
                 return false;
         }
         vm->ntemps--;
@@ -58141,7 +58196,7 @@ static bool vm_swap_method(VM *vm, Entry *e, Value v) {
 static bool vm_set_field(VM *vm, Value o, Atom *name, Value v) {
     if (o.t == V_NULL)
         return vm_throw(vm, "field access on null");
-    if (is_obj(o, O_ARR) && name == vm->a_length && !AS(Arr, o)->h.flag) {
+    if (is_obj(o, O_ARR) && name == vm->a_length && AS(Arr, o)->h.flag != ARR_VECTOR) {
         if (v.t != V_INT && v.t != V_FLOAT)
             return vm_unexpected(vm, v, "int");
         return arr_resize(vm, AS(Arr, o), v.t == V_INT ? v.u.i : hx_f2i(v.u.f));
@@ -59478,7 +59533,7 @@ static bool run(VM *vm, Value *result) {
             /* unsigned, so that a negative index is out of range, too */
             if (is_obj(*op, O_ARR) && kp->t == V_INT &&
                 (uint32_t)kp->u.i < (uint32_t)AS(Arr, *op)->n) {
-                R(in.a) = AS(Arr, *op)->v[kp->u.i];
+                R(in.a) = arr_get(AS(Arr, *op), (size_t)kp->u.i);
                 FOLLOW(I_LTF, less_exit);
                 FOLLOW(I_ADDI, add_small);
                 break;
@@ -59491,7 +59546,7 @@ static bool run(VM *vm, Value *result) {
                 if (k.t != V_INT && k.t != V_FLOAT)
                     CHECK(throw_unexpected(vm, k, "int"));
                 int i = k.t == V_INT ? k.u.i : hx_f2i(k.u.f);
-                R(in.a) = i >= 0 && i < a->n ? a->v[i] : NULLV;
+                R(in.a) = i >= 0 && i < a->n ? arr_get(a, (size_t)i) : NULLV;
                 break;
             }
             if (o.t == V_NULL)
@@ -59503,8 +59558,8 @@ static bool run(VM *vm, Value *result) {
         write_element: {
             const Value *op = &R(in.a), *kp = &R(in.u.r.b);
             if (is_obj(*op, O_ARR) && kp->t == V_INT &&
-                (uint32_t)kp->u.i < (uint32_t)AS(Arr, *op)->n) {
-                AS(Arr, *op)->v[kp->u.i] = R(in.u.r.c);
+                (uint32_t)kp->u.i < (uint32_t)AS(Arr, *op)->n &&
+                arr_store(AS(Arr, *op), (size_t)kp->u.i, R(in.u.r.c))) {
                 break;
             }
             Value o = *op, k = *kp;
@@ -59516,9 +59571,14 @@ static bool run(VM *vm, Value *result) {
                     CHECK(throw_unexpected(vm, k, "int"));
                 int i = k.t == V_INT ? k.u.i : hx_f2i(k.u.f);
                 if (i < 0)
-                    CHECK(vm_throw(vm, "Negative %s index: %d", a->h.flag ? "vector" : "array", i));
+                    CHECK(vm_throw(vm, "Negative %s index: %d",
+                                   a->h.flag == ARR_VECTOR ? "vector" : "array", i));
+                if (arr_tag(a)) {
+                    SAVE();
+                    arr_unpack(vm, a);
+                }
                 if (i >= a->n) {
-                    if (a->h.flag)
+                    if (a->h.flag == ARR_VECTOR)
                         break; /* a vector keeps its size */
                     if (i == INT32_MAX)
                         mem_oom(&vm->mem);
@@ -59702,8 +59762,8 @@ static bool run(VM *vm, Value *result) {
                 if (callee->native == native_array_push && !callee->swap && in.u.r.b == 1 &&
                     callee->nargs == 2 && is_obj(o, O_ARR)) {
                     Arr *a = AS(Arr, o);
-                    if (a->n < a->cap) {
-                        a->v[a->n++] = R(in.a + 1);
+                    if (a->n < a->cap && arr_store(a, (size_t)a->n, R(in.a + 1))) {
+                        a->n++;
                         R(in.a) = INTV(a->n);
                         maybe_gc(vm);
                         break;
@@ -60912,6 +60972,14 @@ FN(st_url_dec) {
 
 #define ARR(i) AS(Arr, a[i])
 
+static void copy_range(Value *to, const Arr *from, int start, int n) {
+    if (arr_tag(from)) {
+        for (int i = 0; i < n; i++)
+            to[i] = arr_get(from, (size_t)(start + i));
+    } else
+        memcpy(to, from->v + start, sizeof(Value) * (size_t)n);
+}
+
 FN(a_concat) {
     UNUSED;
     NEED_ARR(0);
@@ -60921,9 +60989,9 @@ FN(a_concat) {
     vm_room(vm, ((size_t)ARR(0)->n + (size_t)ARR(1)->n) * sizeof(Value) + 256);
     Arr *first = ARR(0), *second = ARR(1), *all = arr_new(vm, first->n + second->n);
     if (first->n)
-        memcpy(all->v, first->v, sizeof(Value) * (size_t)first->n);
+        copy_range(all->v, first, 0, first->n);
     if (second->n)
-        memcpy(all->v + first->n, second->v, sizeof(Value) * (size_t)second->n);
+        copy_range(all->v + first->n, second, 0, second->n);
     all->n = first->n + second->n;
     *ret = OBJV(all);
     return true;
@@ -60943,7 +61011,7 @@ FN(a_join) {
         if (i)
             buf_put(&b, sep->s, sep->len);
         Str *s;
-        ok = to_str(vm, ARR(0)->v[i], &s);
+        ok = to_str(vm, arr_get(ARR(0), (size_t)i), &s);
         if (ok)
             buf_put(&b, s->s, s->len);
     }
@@ -60958,15 +61026,37 @@ FN(a_pop) {
     UNUSED;
     NEED_ARR(0);
     if (ARR(0)->n)
-        *ret = ARR(0)->v[--ARR(0)->n];
+        *ret = arr_get(ARR(0), (size_t)--ARR(0)->n);
     return true;
+}
+
+/* Only try once at a growth boundary. The old allocation now has room for
+ * several more pushes. Macro decoders use arrays of full Values directly. */
+static void try_pack(Arr *r, Value v) {
+    if (r->h.flag || (v.t != V_INT && v.t != V_BOOL))
+        return;
+    for (int i = 0; i < r->n; i++)
+        if (r->v[i].t != v.t)
+            return;
+    r->h.flag = (uint8_t)v.t;
+    for (int i = 0; i < r->n; i++)
+        arr_store(r, (size_t)i, r->v[i]);
+    r->cap *= (int)(sizeof(Value) / sizeof(int32_t));
 }
 
 static bool native_array_push(VM *vm, Value *a, int n, Value *ret) {
     UNUSED;
     NEED_ARR(0);
-    if (ARR(0)->n == ARR(0)->cap)
-        vm_room(vm, (size_t)ARR(0)->n * 2 * sizeof(Value) + 64);
+    Arr *r = ARR(0);
+    if (r->n == 256 && r->cap == r->n && !vm->mac)
+        try_pack(r, a[1]);
+    if (arr_tag(r) && a[1].t != (uint64_t)arr_tag(r))
+        arr_unpack(vm, r);
+    if (r->n == r->cap) {
+        size_t width = arr_tag(r) ? sizeof(int32_t) : sizeof(Value);
+        size_t need = mem_mul(&vm->mem, (size_t)r->n, 2 * width);
+        vm_room(vm, need < SIZE_MAX - 64 ? need + 64 : need);
+    }
     arr_push(vm, ARR(0), a[1]);
     *ret = INTV(ARR(0)->n);
     return true;
@@ -60974,9 +61064,9 @@ static bool native_array_push(VM *vm, Value *a, int n, Value *ret) {
 
 static void reverse(Arr *r) {
     for (int i = 0, j = r->n - 1; i < j; i++, j--) {
-        Value swap = r->v[i];
-        r->v[i] = r->v[j];
-        r->v[j] = swap;
+        Value swap = arr_get(r, (size_t)i);
+        arr_store(r, (size_t)i, arr_get(r, (size_t)j));
+        arr_store(r, (size_t)j, swap);
     }
 }
 
@@ -60987,15 +61077,22 @@ FN(a_reverse) {
     return true;
 }
 
+/* Close a gap without widening a packed array. */
+static void erase_range(Arr *r, int at, int count) {
+    size_t width = arr_tag(r) ? sizeof(int32_t) : sizeof(Value);
+    unsigned char *p = (unsigned char *)r->v + (size_t)at * width;
+    r->n -= count;
+    memmove(p, p + (size_t)count * width, (size_t)(r->n - at) * width);
+}
+
 FN(a_shift) {
     UNUSED;
     NEED_ARR(0);
     Arr *r = ARR(0);
     if (!r->n)
         return true;
-    *ret = r->v[0];
-    r->n--;
-    memmove(r->v, r->v + 1, sizeof(Value) * (size_t)r->n);
+    *ret = arr_get(r, 0);
+    erase_range(r, 0, 1);
     return true;
 }
 
@@ -61030,7 +61127,7 @@ FN(a_slice) {
     int count = (int)end - start;
     Arr *part = arr_new(vm, count);
     if (count)
-        memcpy(part->v, source->v + start, sizeof(Value) * (size_t)count);
+        copy_range(part->v, source, start, count);
     part->n = count;
     *ret = OBJV(part);
     return true;
@@ -61059,9 +61156,8 @@ FN(a_splice) {
     int count = (int)end - start;
     Arr *removed = arr_new(vm, count);
     if (count) {
-        memcpy(removed->v, source->v + start, sizeof(Value) * (size_t)count);
-        memmove(source->v + start, source->v + end, sizeof(Value) * (size_t)(source->n - (int)end));
-        source->n -= count;
+        copy_range(removed->v, source, start, count);
+        erase_range(source, start, count);
     }
     removed->n = count;
     *ret = OBJV(removed);
@@ -61069,6 +61165,7 @@ FN(a_splice) {
 }
 
 static void insert_at_natives(VM *vm, Arr *r, int at, Value v) {
+    arr_unpack(vm, r);
     arr_reserve(vm, r, r->n + 1);
     memmove(r->v + at + 1, r->v + at, sizeof(Value) * (size_t)(r->n - at));
     r->v[at] = v;
@@ -61097,7 +61194,7 @@ FN(a_insert) {
 /* The first equal element from a position on, or -1. */
 static int index_of_natives(Arr *r, Value v, int from) {
     for (int i = from; i < r->n; i++) {
-        if (val_eq(r->v[i], v))
+        if (val_eq(arr_get(r, (size_t)i), v))
             return i;
     }
     return -1;
@@ -61109,10 +61206,8 @@ FN(a_remove) {
     Arr *r = ARR(0);
     int i = index_of_natives(r, a[1], 0);
     *ret = BOOLV(i >= 0);
-    if (i >= 0) {
-        r->n--;
-        memmove(r->v + i, r->v + i + 1, sizeof(Value) * (size_t)(r->n - i));
-    }
+    if (i >= 0)
+        erase_range(r, i, 1);
     return true;
 }
 
@@ -61150,7 +61245,7 @@ FN(a_last) {
     }
     if (at >= r->n)
         at = r->n - 1;
-    while (at >= 0 && !val_eq(r->v[at], a[1]))
+    while (at >= 0 && !val_eq(arr_get(r, (size_t)at), a[1]))
         at--;
     *ret = INTV(at); /* -1 when there is none */
     return true;
@@ -61162,7 +61257,7 @@ FN(a_copy) {
     vm_room(vm, (size_t)ARR(0)->n * sizeof(Value) + 256);
     Arr *source = ARR(0), *copy = arr_new(vm, source->n);
     if (source->n)
-        memcpy(copy->v, source->v, sizeof(Value) * (size_t)source->n);
+        copy_range(copy->v, source, 0, source->n);
     copy->n = source->n;
     *ret = OBJV(copy);
     return true;
@@ -61189,7 +61284,8 @@ FN(a_invalid_blit) {
 FN(a_fixed) {
     UNUSED;
     NEED_ARR(0);
-    ARR(0)->h.flag = 1;
+    arr_unpack(vm, ARR(0));
+    ARR(0)->h.flag = ARR_VECTOR;
     *ret = a[0];
     return true;
 }
@@ -61816,7 +61912,7 @@ FN(r_call) {
         return vm_throw(vm, "Too many arguments");
     Value args[64];
     if (count)
-        memcpy(args, ARR(2)->v, sizeof *args * (size_t)count);
+        copy_range(args, ARR(2), 0, count);
     return vm_run(vm, a[1], args, count, ret);
 }
 
@@ -61998,7 +62094,7 @@ FN(t_create) {
     if (count > 60)
         return vm_throw(vm, "Too many constructor arguments");
     if (count)
-        memcpy(args, ARR(1)->v, sizeof *args * (size_t)count);
+        copy_range(args, ARR(1), 0, count);
     /* arrays, vectors and strings are no instances of their class */
     if (CLS(0) == vm->pr.c_array) {
         *ret = OBJV(arr_new(vm, 0));
@@ -62025,7 +62121,7 @@ FN(t_empty) {
         *ret = OBJV(arr_new(vm, 0));
     } else if (CLS(0) == vm->pr.c_vector) {
         Arr *vector = arr_new(vm, 0);
-        vector->h.flag = 1; /* see a_fixed */
+        vector->h.flag = ARR_VECTOR; /* see a_fixed */
         *ret = OBJV(vector);
     } else {
         *ret = OBJV(inst_new(vm, CLS(0)));
@@ -62060,7 +62156,7 @@ static bool make_enum(VM *vm, Ctor *ctor, Value args, Value *ret) {
     }
     EnumV *e = vm_new_enum(vm, ctor, have);
     for (int i = 0; i < have; i++)
-        e->a[i] = AS(Arr, args)->v[i];
+        e->a[i] = arr_get(AS(Arr, args), (size_t)i);
     *ret = OBJV(e);
     return true;
 }
@@ -81594,7 +81690,7 @@ bool hxl_at(HxlVM *vm, const HxlValue *array, size_t index, HxlValue *out) {
         LEAVE(vm, a ? refuse_host(vm, "No place for the result") : false);
     if (index >= (size_t)a->n)
         LEAVE(vm, refuse_host(vm, "Index %zu is outside of the array of length %d", index, a->n));
-    *out = lend(vm, a->v[index], NULL);
+    *out = lend(vm, arr_get(a, index), NULL);
     LEAVE(vm, true);
 }
 
@@ -81606,11 +81702,15 @@ bool hxl_put(HxlVM *vm, const HxlValue *array, size_t index, const HxlValue *val
     Value v;
     if (!a || !value)
         return a ? refuse_host(vm, "No value was given") : false;
-    /* storing in place needs no memory, copying a text and growing the array do */
+    /* storing in place needs no memory; copying a text, growing and widening the array do */
     const bool copies = value->kind == HXL_STRING, grows = index >= (size_t)a->cap;
-    ENTER_IF(vm, copies || grows);
+    int tag = arr_tag(a);
+    bool widen = tag && value->kind != (tag == V_INT ? HXL_INT : HXL_BOOL);
+    ENTER_IF(vm, copies || grows || widen);
     if (index > (size_t)a->n)
         LEAVE(vm, refuse_host(vm, "Index %zu is outside of the array of length %d", index, a->n));
+    if (widen)
+        arr_unpack(vm, a);
     if (copies || grows)
         make_room(vm, (copies ? value->as.string.length : 0) +
                           (grows ? (size_t)a->n * 2 * sizeof(Value) : 0));
@@ -81619,7 +81719,7 @@ bool hxl_put(HxlVM *vm, const HxlValue *array, size_t index, const HxlValue *val
     if (index == (size_t)a->n)
         arr_push(vm, a, v);
     else
-        a->v[index] = v;
+        arr_store(a, index, v);
     LEAVE(vm, true);
 }
 
@@ -82525,7 +82625,8 @@ static Obj *make_counterpart(Move *m, Obj *o) {
     case O_ARR: {
         Arr *a = (Arr *)o;
         /* Still compact sparse arrays. Otherwise leave the new array empty for commit. */
-        bool move = a->v != a->initial && a->cap > ARR_MIN_CAP && a->n > a->cap / 2;
+        bool move = arr_tag(a) ||
+                    (a->v != a->initial && a->cap > ARR_MIN_CAP && a->n > a->cap / 2);
         Obj *copy = &arr_new(to, move ? 0 : a->n)->h;
         copy->flag = o->flag;
         return copy;
@@ -82625,6 +82726,8 @@ static bool fill_object(Move *m, Obj *from, Obj *to) {
     switch (from->kind) {
     case O_ARR: {
         Arr *a = (Arr *)from, *b = (Arr *)to;
+        if (arr_tag(a))
+            return true; /* scalars only, always moved */
         /* Discover all references now, including cycles. The old storage stays
          * untouched if a later value cannot be copied or the budget runs out. */
         if (!b->v) {
@@ -82816,9 +82919,11 @@ static void move_array(Move *m, Arr *a, Arr *b) {
     b->v = a->v;
     b->n = a->n;
     b->cap = a->cap;
-    m->to->bytes += (size_t)b->cap * sizeof *b->v;
+    m->to->bytes += (size_t)b->cap * (arr_tag(b) ? sizeof(int32_t) : sizeof *b->v);
     a->v = NULL;
     a->n = a->cap = 0;
+    if (arr_tag(b))
+        return;
     for (int i = 0; i < b->n; i++) {
         Value *v = &b->v[i];
         if (v->t == V_OBJ)

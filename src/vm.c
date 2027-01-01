@@ -141,6 +141,8 @@ static void visit_children(VM *vm, Gray *g, Obj *o) {
     switch (o->kind) {
     case O_ARR: {
         const Arr *a = (Arr *)o;
+        if (arr_tag(a))
+            break;
         for (int i = 0; i < a->n; i++)
             shade(vm, g, a->v[i]);
         break;
@@ -428,6 +430,21 @@ Atom *str_to_atom(VM *vm, Str *s) {
 
 /* ---- arrays, objects, classes ---- */
 
+/* Grow first so that failure leaves all elements and the old tag intact.
+ * Expand backwards: each write may overlap only payloads already read. */
+void arr_unpack(VM *vm, Arr *a) {
+    if (!arr_tag(a))
+        return;
+    size_t bytes = mem_mul(&vm->mem, (size_t)a->cap, sizeof(Value));
+    size_t extra = bytes - (size_t)a->cap * sizeof(int32_t);
+    vm_room(vm, extra);
+    a->v = mem_grow_array(&vm->mem, a->v, bytes);
+    vm->bytes += extra;
+    for (int i = a->n; i-- > 0;)
+        a->v[i] = arr_get(a, (size_t)i);
+    a->h.flag = 0;
+}
+
 /* Room for cap elements, at least doubling. A negative cap comes from an overflow of the caller. */
 void arr_reserve(VM *vm, Arr *a, int cap) {
     if (cap < 0)
@@ -437,7 +454,8 @@ void arr_reserve(VM *vm, Arr *a, int cap) {
     int grown = a->cap < ARR_MIN_CAP ? ARR_MIN_CAP : a->cap;
     while (grown < cap)
         grown = grown > INT32_MAX / 2 ? cap : grown * 2;
-    size_t bytes = mem_mul(&vm->mem, (size_t)grown, sizeof(Value));
+    size_t width = arr_tag(a) ? sizeof(int32_t) : sizeof(Value);
+    size_t bytes = mem_mul(&vm->mem, (size_t)grown, width);
     if (a->v == a->initial) {
         /* The original slots stay part of the object, even after it grows. */
         a->v = mem_alloc(&vm->mem, bytes);
@@ -445,7 +463,7 @@ void arr_reserve(VM *vm, Arr *a, int cap) {
         vm->bytes += bytes;
     } else {
         a->v = mem_grow_array(&vm->mem, a->v, bytes);
-        vm->bytes += (size_t)(grown - a->cap) * sizeof(Value);
+        vm->bytes += (size_t)(grown - a->cap) * width;
     }
     a->cap = grown;
 }
@@ -465,15 +483,23 @@ Arr *arr_new(VM *vm, int cap) {
 }
 
 void arr_push(VM *vm, Arr *a, Value v) {
+    if (a->n == INT32_MAX)
+        mem_oom(&vm->mem);
     if (a->n == a->cap)
         arr_reserve(vm, a, a->n + 1);
-    a->v[a->n++] = v;
+    if (!arr_store(a, (size_t)a->n, v)) {
+        arr_unpack(vm, a);
+        a->v[a->n] = v;
+    }
+    a->n++;
 }
 
 /* May collect: the array has to be rooted. */
 bool arr_resize(VM *vm, Arr *a, int size) {
     if (size < 0)
         return vm_throw(vm, "Negative array length");
+    if (size > a->n)
+        arr_unpack(vm, a);
     if (size > a->cap)
         vm_room(vm, mem_mul(&vm->mem, (size_t)size, 2 * sizeof(Value)));
     arr_reserve(vm, a, size);
@@ -565,7 +591,7 @@ Class *class_of(VM *vm, Value v) {
     case O_STR:
         return vm->pr.c_string;
     case O_ARR:
-        return AS(Arr, v)->h.flag && vm->pr.c_vector ? vm->pr.c_vector : vm->pr.c_array;
+        return AS(Arr, v)->h.flag == ARR_VECTOR && vm->pr.c_vector ? vm->pr.c_vector : vm->pr.c_array;
     case O_HANDLE:
         return AS(Handle, v)->tag == H_POS ? vm->pr.c_pos : NULL;
     case O_NATIVE:
@@ -877,7 +903,7 @@ static bool put_value(VM *vm, Buf *b, Value v, int depth) {
         for (int i = 0; i < a->n; i++) {
             if (i)
                 buf_putc(b, ',');
-            if (!put_value(vm, b, a->v[i], depth + 1))
+            if (!put_value(vm, b, arr_get(a, (size_t)i), depth + 1))
                 return false;
         }
         vm->ntemps--;
@@ -1233,7 +1259,7 @@ bool vm_swap_method(VM *vm, Entry *e, Value v) {
 bool vm_set_field(VM *vm, Value o, Atom *name, Value v) {
     if (o.t == V_NULL)
         return vm_throw(vm, "field access on null");
-    if (is_obj(o, O_ARR) && name == vm->a_length && !AS(Arr, o)->h.flag) {
+    if (is_obj(o, O_ARR) && name == vm->a_length && AS(Arr, o)->h.flag != ARR_VECTOR) {
         if (v.t != V_INT && v.t != V_FLOAT)
             return vm_unexpected(vm, v, "int");
         return arr_resize(vm, AS(Arr, o), v.t == V_INT ? v.u.i : hx_f2i(v.u.f));
@@ -2570,7 +2596,7 @@ static bool run(VM *vm, Value *result) {
             /* unsigned, so that a negative index is out of range, too */
             if (is_obj(*op, O_ARR) && kp->t == V_INT &&
                 (uint32_t)kp->u.i < (uint32_t)AS(Arr, *op)->n) {
-                R(in.a) = AS(Arr, *op)->v[kp->u.i];
+                R(in.a) = arr_get(AS(Arr, *op), (size_t)kp->u.i);
                 FOLLOW(I_LTF, less_exit);
                 FOLLOW(I_ADDI, add_small);
                 break;
@@ -2583,7 +2609,7 @@ static bool run(VM *vm, Value *result) {
                 if (k.t != V_INT && k.t != V_FLOAT)
                     CHECK(throw_unexpected(vm, k, "int"));
                 int i = k.t == V_INT ? k.u.i : hx_f2i(k.u.f);
-                R(in.a) = i >= 0 && i < a->n ? a->v[i] : NULLV;
+                R(in.a) = i >= 0 && i < a->n ? arr_get(a, (size_t)i) : NULLV;
                 break;
             }
             if (o.t == V_NULL)
@@ -2595,8 +2621,8 @@ static bool run(VM *vm, Value *result) {
         write_element: {
             const Value *op = &R(in.a), *kp = &R(in.u.r.b);
             if (is_obj(*op, O_ARR) && kp->t == V_INT &&
-                (uint32_t)kp->u.i < (uint32_t)AS(Arr, *op)->n) {
-                AS(Arr, *op)->v[kp->u.i] = R(in.u.r.c);
+                (uint32_t)kp->u.i < (uint32_t)AS(Arr, *op)->n &&
+                arr_store(AS(Arr, *op), (size_t)kp->u.i, R(in.u.r.c))) {
                 break;
             }
             Value o = *op, k = *kp;
@@ -2608,9 +2634,14 @@ static bool run(VM *vm, Value *result) {
                     CHECK(throw_unexpected(vm, k, "int"));
                 int i = k.t == V_INT ? k.u.i : hx_f2i(k.u.f);
                 if (i < 0)
-                    CHECK(vm_throw(vm, "Negative %s index: %d", a->h.flag ? "vector" : "array", i));
+                    CHECK(vm_throw(vm, "Negative %s index: %d",
+                                   a->h.flag == ARR_VECTOR ? "vector" : "array", i));
+                if (arr_tag(a)) {
+                    SAVE();
+                    arr_unpack(vm, a);
+                }
                 if (i >= a->n) {
-                    if (a->h.flag)
+                    if (a->h.flag == ARR_VECTOR)
                         break; /* a vector keeps its size */
                     if (i == INT32_MAX)
                         mem_oom(&vm->mem);
@@ -2794,8 +2825,8 @@ static bool run(VM *vm, Value *result) {
                 if (callee->native == native_array_push && !callee->swap && in.u.r.b == 1 &&
                     callee->nargs == 2 && is_obj(o, O_ARR)) {
                     Arr *a = AS(Arr, o);
-                    if (a->n < a->cap) {
-                        a->v[a->n++] = R(in.a + 1);
+                    if (a->n < a->cap && arr_store(a, (size_t)a->n, R(in.a + 1))) {
+                        a->n++;
                         R(in.a) = INTV(a->n);
                         maybe_gc(vm);
                         break;

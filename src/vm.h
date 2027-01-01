@@ -74,7 +74,7 @@ struct Obj {
     uint8_t kind; /* O_* */
     uint8_t mark; /* reached by the collection under way */
     uint8_t perm; /* never swept */
-    uint8_t flag; /* an O_ARR that stands for a vector: it keeps its size */
+    uint8_t flag; /* arrays: ARR_VECTOR, a packed element tag, or zero */
     uint32_t size; /* headerless allocation in bytes, or zero for ordinary storage */
     Obj *next;
 };
@@ -88,13 +88,41 @@ typedef struct Str {
     Atom *atom;    /* the name with the same text, once somebody needed it */
     char s[];
 } Str;
-enum { ARR_MIN_CAP = 4 };
+enum { ARR_MIN_CAP = 4, ARR_VECTOR = 4 };
 typedef struct Arr {
     Obj h;
     Value *v;
     int n, cap;
     Value initial[]; /* small literals start in the same allocation as the header */
 } Arr;
+
+/* A large array built by push can share one scalar tag. Its external buffer then
+ * holds int32_t payloads, with the same length and capacity units as before. */
+static inline int arr_tag(const Arr *a) {
+    return a->h.flag & (V_INT | V_BOOL);
+}
+
+static inline Value arr_get(const Arr *a, size_t i) {
+    int tag = arr_tag(a);
+    if (!tag)
+        return a->v[i];
+    int32_t x;
+    memcpy(&x, (const unsigned char *)a->v + i * sizeof x, sizeof x);
+    return (Value){.t = (uint64_t)tag, .u.w = {x, 0}};
+}
+
+/* False means the caller has to widen the array before storing v. */
+static inline bool arr_store(Arr *a, size_t i, Value v) {
+    int tag = arr_tag(a);
+    if (!tag)
+        a->v[i] = v;
+    else if (v.t == (uint64_t)tag)
+        memcpy((unsigned char *)a->v + i * sizeof(int32_t), &v.u.i, sizeof(int32_t));
+    else
+        return false;
+    return true;
+}
+
 /* A structure: k[i] is the name of v[i], in the order the fields were set. */
 typedef struct Anon_ {
     Obj h;
@@ -729,6 +757,7 @@ Value str_atom(VM *vm, Atom *a);
 Atom *str_to_atom(VM *vm, Str *s);
 Arr *arr_new(VM *vm, int cap);
 void arr_push(VM *vm, Arr *a, Value v);
+void arr_unpack(VM *vm, Arr *a); /* may collect, must be rooted */
 void arr_reserve(VM *vm, Arr *a, int cap);
 bool arr_resize(VM *vm, Arr *a, int size);
 AnonO *anon_new(VM *vm, int cap);

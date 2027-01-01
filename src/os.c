@@ -1227,7 +1227,7 @@ FN(os_start_process) {
         return vm_throw(vm, "Invalid process arguments");
     Arr *args = a[1].t == V_NULL ? NULL : AS(Arr, a[1]);
     for (int i = 0; args && i < args->n; i++) {
-        if (!is_obj(args->v[i], O_STR) || has_zero(args->v[i]))
+        if (arr_tag(args) || !is_obj(args->v[i], O_STR) || has_zero(args->v[i]))
             return vm_throw(vm, "Invalid process argument");
     }
     Child *child = (Child *)vm_alloc(vm, sizeof *child, O_PROCESS);

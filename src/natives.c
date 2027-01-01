@@ -860,6 +860,14 @@ FN(st_url_dec) {
 
 #define ARR(i) AS(Arr, a[i])
 
+static void copy_range(Value *to, const Arr *from, int start, int n) {
+    if (arr_tag(from)) {
+        for (int i = 0; i < n; i++)
+            to[i] = arr_get(from, (size_t)(start + i));
+    } else
+        memcpy(to, from->v + start, sizeof(Value) * (size_t)n);
+}
+
 FN(a_concat) {
     UNUSED;
     NEED_ARR(0);
@@ -869,9 +877,9 @@ FN(a_concat) {
     vm_room(vm, ((size_t)ARR(0)->n + (size_t)ARR(1)->n) * sizeof(Value) + 256);
     Arr *first = ARR(0), *second = ARR(1), *all = arr_new(vm, first->n + second->n);
     if (first->n)
-        memcpy(all->v, first->v, sizeof(Value) * (size_t)first->n);
+        copy_range(all->v, first, 0, first->n);
     if (second->n)
-        memcpy(all->v + first->n, second->v, sizeof(Value) * (size_t)second->n);
+        copy_range(all->v + first->n, second, 0, second->n);
     all->n = first->n + second->n;
     *ret = OBJV(all);
     return true;
@@ -891,7 +899,7 @@ FN(a_join) {
         if (i)
             buf_put(&b, sep->s, sep->len);
         Str *s;
-        ok = to_str(vm, ARR(0)->v[i], &s);
+        ok = to_str(vm, arr_get(ARR(0), (size_t)i), &s);
         if (ok)
             buf_put(&b, s->s, s->len);
     }
@@ -906,15 +914,37 @@ FN(a_pop) {
     UNUSED;
     NEED_ARR(0);
     if (ARR(0)->n)
-        *ret = ARR(0)->v[--ARR(0)->n];
+        *ret = arr_get(ARR(0), (size_t)--ARR(0)->n);
     return true;
+}
+
+/* Only try once at a growth boundary. The old allocation now has room for
+ * several more pushes. Macro decoders use arrays of full Values directly. */
+static void try_pack(Arr *r, Value v) {
+    if (r->h.flag || (v.t != V_INT && v.t != V_BOOL))
+        return;
+    for (int i = 0; i < r->n; i++)
+        if (r->v[i].t != v.t)
+            return;
+    r->h.flag = (uint8_t)v.t;
+    for (int i = 0; i < r->n; i++)
+        arr_store(r, (size_t)i, r->v[i]);
+    r->cap *= (int)(sizeof(Value) / sizeof(int32_t));
 }
 
 bool native_array_push(VM *vm, Value *a, int n, Value *ret) {
     UNUSED;
     NEED_ARR(0);
-    if (ARR(0)->n == ARR(0)->cap)
-        vm_room(vm, (size_t)ARR(0)->n * 2 * sizeof(Value) + 64);
+    Arr *r = ARR(0);
+    if (r->n == 256 && r->cap == r->n && !vm->mac)
+        try_pack(r, a[1]);
+    if (arr_tag(r) && a[1].t != (uint64_t)arr_tag(r))
+        arr_unpack(vm, r);
+    if (r->n == r->cap) {
+        size_t width = arr_tag(r) ? sizeof(int32_t) : sizeof(Value);
+        size_t need = mem_mul(&vm->mem, (size_t)r->n, 2 * width);
+        vm_room(vm, need < SIZE_MAX - 64 ? need + 64 : need);
+    }
     arr_push(vm, ARR(0), a[1]);
     *ret = INTV(ARR(0)->n);
     return true;
@@ -922,9 +952,9 @@ bool native_array_push(VM *vm, Value *a, int n, Value *ret) {
 
 static void reverse(Arr *r) {
     for (int i = 0, j = r->n - 1; i < j; i++, j--) {
-        Value swap = r->v[i];
-        r->v[i] = r->v[j];
-        r->v[j] = swap;
+        Value swap = arr_get(r, (size_t)i);
+        arr_store(r, (size_t)i, arr_get(r, (size_t)j));
+        arr_store(r, (size_t)j, swap);
     }
 }
 
@@ -935,15 +965,22 @@ FN(a_reverse) {
     return true;
 }
 
+/* Close a gap without widening a packed array. */
+static void erase_range(Arr *r, int at, int count) {
+    size_t width = arr_tag(r) ? sizeof(int32_t) : sizeof(Value);
+    unsigned char *p = (unsigned char *)r->v + (size_t)at * width;
+    r->n -= count;
+    memmove(p, p + (size_t)count * width, (size_t)(r->n - at) * width);
+}
+
 FN(a_shift) {
     UNUSED;
     NEED_ARR(0);
     Arr *r = ARR(0);
     if (!r->n)
         return true;
-    *ret = r->v[0];
-    r->n--;
-    memmove(r->v, r->v + 1, sizeof(Value) * (size_t)r->n);
+    *ret = arr_get(r, 0);
+    erase_range(r, 0, 1);
     return true;
 }
 
@@ -978,7 +1015,7 @@ FN(a_slice) {
     int count = (int)end - start;
     Arr *part = arr_new(vm, count);
     if (count)
-        memcpy(part->v, source->v + start, sizeof(Value) * (size_t)count);
+        copy_range(part->v, source, start, count);
     part->n = count;
     *ret = OBJV(part);
     return true;
@@ -1007,9 +1044,8 @@ FN(a_splice) {
     int count = (int)end - start;
     Arr *removed = arr_new(vm, count);
     if (count) {
-        memcpy(removed->v, source->v + start, sizeof(Value) * (size_t)count);
-        memmove(source->v + start, source->v + end, sizeof(Value) * (size_t)(source->n - (int)end));
-        source->n -= count;
+        copy_range(removed->v, source, start, count);
+        erase_range(source, start, count);
     }
     removed->n = count;
     *ret = OBJV(removed);
@@ -1017,6 +1053,7 @@ FN(a_splice) {
 }
 
 static void insert_at(VM *vm, Arr *r, int at, Value v) {
+    arr_unpack(vm, r);
     arr_reserve(vm, r, r->n + 1);
     memmove(r->v + at + 1, r->v + at, sizeof(Value) * (size_t)(r->n - at));
     r->v[at] = v;
@@ -1045,7 +1082,7 @@ FN(a_insert) {
 /* The first equal element from a position on, or -1. */
 static int index_of(Arr *r, Value v, int from) {
     for (int i = from; i < r->n; i++) {
-        if (val_eq(r->v[i], v))
+        if (val_eq(arr_get(r, (size_t)i), v))
             return i;
     }
     return -1;
@@ -1057,10 +1094,8 @@ FN(a_remove) {
     Arr *r = ARR(0);
     int i = index_of(r, a[1], 0);
     *ret = BOOLV(i >= 0);
-    if (i >= 0) {
-        r->n--;
-        memmove(r->v + i, r->v + i + 1, sizeof(Value) * (size_t)(r->n - i));
-    }
+    if (i >= 0)
+        erase_range(r, i, 1);
     return true;
 }
 
@@ -1098,7 +1133,7 @@ FN(a_last) {
     }
     if (at >= r->n)
         at = r->n - 1;
-    while (at >= 0 && !val_eq(r->v[at], a[1]))
+    while (at >= 0 && !val_eq(arr_get(r, (size_t)at), a[1]))
         at--;
     *ret = INTV(at); /* -1 when there is none */
     return true;
@@ -1110,7 +1145,7 @@ FN(a_copy) {
     vm_room(vm, (size_t)ARR(0)->n * sizeof(Value) + 256);
     Arr *source = ARR(0), *copy = arr_new(vm, source->n);
     if (source->n)
-        memcpy(copy->v, source->v, sizeof(Value) * (size_t)source->n);
+        copy_range(copy->v, source, 0, source->n);
     copy->n = source->n;
     *ret = OBJV(copy);
     return true;
@@ -1137,7 +1172,8 @@ FN(a_invalid_blit) {
 FN(a_fixed) {
     UNUSED;
     NEED_ARR(0);
-    ARR(0)->h.flag = 1;
+    arr_unpack(vm, ARR(0));
+    ARR(0)->h.flag = ARR_VECTOR;
     *ret = a[0];
     return true;
 }
@@ -1764,7 +1800,7 @@ FN(r_call) {
         return vm_throw(vm, "Too many arguments");
     Value args[64];
     if (count)
-        memcpy(args, ARR(2)->v, sizeof *args * (size_t)count);
+        copy_range(args, ARR(2), 0, count);
     return vm_run(vm, a[1], args, count, ret);
 }
 
@@ -1946,7 +1982,7 @@ FN(t_create) {
     if (count > 60)
         return vm_throw(vm, "Too many constructor arguments");
     if (count)
-        memcpy(args, ARR(1)->v, sizeof *args * (size_t)count);
+        copy_range(args, ARR(1), 0, count);
     /* arrays, vectors and strings are no instances of their class */
     if (CLS(0) == vm->pr.c_array) {
         *ret = OBJV(arr_new(vm, 0));
@@ -1973,7 +2009,7 @@ FN(t_empty) {
         *ret = OBJV(arr_new(vm, 0));
     } else if (CLS(0) == vm->pr.c_vector) {
         Arr *vector = arr_new(vm, 0);
-        vector->h.flag = 1; /* see a_fixed */
+        vector->h.flag = ARR_VECTOR; /* see a_fixed */
         *ret = OBJV(vector);
     } else {
         *ret = OBJV(inst_new(vm, CLS(0)));
@@ -2008,7 +2044,7 @@ static bool make_enum(VM *vm, Ctor *ctor, Value args, Value *ret) {
     }
     EnumV *e = vm_new_enum(vm, ctor, have);
     for (int i = 0; i < have; i++)
-        e->a[i] = AS(Arr, args)->v[i];
+        e->a[i] = arr_get(AS(Arr, args), (size_t)i);
     *ret = OBJV(e);
     return true;
 }

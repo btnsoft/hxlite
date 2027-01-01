@@ -192,7 +192,8 @@ static Obj *make_counterpart(Move *m, Obj *o) {
     case O_ARR: {
         Arr *a = (Arr *)o;
         /* Still compact sparse arrays. Otherwise leave the new array empty for commit. */
-        bool move = a->v != a->initial && a->cap > ARR_MIN_CAP && a->n > a->cap / 2;
+        bool move = arr_tag(a) ||
+                    (a->v != a->initial && a->cap > ARR_MIN_CAP && a->n > a->cap / 2);
         Obj *copy = &arr_new(to, move ? 0 : a->n)->h;
         copy->flag = o->flag;
         return copy;
@@ -292,6 +293,8 @@ static bool fill_object(Move *m, Obj *from, Obj *to) {
     switch (from->kind) {
     case O_ARR: {
         Arr *a = (Arr *)from, *b = (Arr *)to;
+        if (arr_tag(a))
+            return true; /* scalars only, always moved */
         /* Discover all references now, including cycles. The old storage stays
          * untouched if a later value cannot be copied or the budget runs out. */
         if (!b->v) {
@@ -483,9 +486,11 @@ static void move_array(Move *m, Arr *a, Arr *b) {
     b->v = a->v;
     b->n = a->n;
     b->cap = a->cap;
-    m->to->bytes += (size_t)b->cap * sizeof *b->v;
+    m->to->bytes += (size_t)b->cap * (arr_tag(b) ? sizeof(int32_t) : sizeof *b->v);
     a->v = NULL;
     a->n = a->cap = 0;
+    if (arr_tag(b))
+        return;
     for (int i = 0; i < b->n; i++) {
         Value *v = &b->v[i];
         if (v->t == V_OBJ)
