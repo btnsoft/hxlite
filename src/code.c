@@ -4660,7 +4660,7 @@ static void add_abstract_members(Gen *g, Decl *d, const Class *statics) {
         impl->h.perm = 1;
         impl->kind = CK_CLASS;
         impl->core = CORE_OTHER;
-        impl->name = d->impl_path ? d->impl_path : ATOM(c, impl_class_path(c, d));
+        impl->name = ATOM(c, impl_class_path(c, d));
         for (uint32_t i = 0; statics->stat.n && i <= statics->stat.mask; i++) {
             if (statics->stat.e[i].name)
                 table_put(g->ca, &impl->stat, statics->stat.e[i]);
@@ -4794,7 +4794,7 @@ static void add_entry(Gen *g, const Decl *main, Field *entry) {
 }
 
 /* The message for a program that has no "main" at all, NULL when none was asked for. */
-const char *explain_missing_entry(Compiler *c, Arena *arena, const Decl *main) {
+static const char *explain_missing_entry(Compiler *c, Arena *arena, const Decl *main) {
     const char *message;
     if (c->main_name && (!main || main->flags & DF_MODULE_FIELDS)) {
         const char *dot = strrchr(c->main_name, '.');

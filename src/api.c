@@ -178,8 +178,7 @@ static Atom *set_up_compiler(VM *vm, Core *k, Compiler *c, const BuildInput *in)
     SrcFile *source = in->file ? src_new(&k->arena, in->shown, in->src, in->len) : NULL;
     if (in->file && strcmp(in->shown, in->file))
         source->asked = arena_strndup(&k->arena, in->file, strlen(in->file));
-    comp_init(c, k, vm->at, in->loader ? *in->loader : none, false, opt && opt->no_target,
-              opt ? opt->library : NULL);
+    comp_init(c, k, vm->at, in->loader ? *in->loader : none, false);
     c->vm = vm;
     Atom *path = in->file ? module_name_of(vm, in->file) : NULL;
 
@@ -230,10 +229,8 @@ static Module *load_modules(Compiler *c, Atom *path, const BuildOptions *opt, De
     if ((opt && opt->cli_args) || define_get(c->defs, ATOM(c, "hxl_preload_std"))) {
         c->catch_support = true;
         std_type(c, "haxe.Exception");
-        if (!c->cross) {
-            std_type(c, "haxe.ValueException");
-            std_type(c, "haxe.Log");
-        }
+        std_type(c, "haxe.ValueException");
+        std_type(c, "haxe.Log");
     }
     if (m)
         module_ready(c, m);
@@ -374,21 +371,8 @@ static bool build_program(VM *vm, Core *k, Compiler *c, const BuildInput *in) {
 
     main = find_entry_point(vm, c, m, main);
     c->entry = main ? decl_static(c, main, ATOM(c, "main")) : NULL;
-    if (opt && opt->no_target && !c->entry) {
-        vm->pr.no_main = explain_missing_entry(c, &vm->code, main);
-        if (vm->pr.no_main) {
-            flush_notes(vm, k);
-            mac_release(vm);
-            return true;
-        }
-    }
-
-    if (c->cross)
-        prepare_for_output(c);
     macro_hook(c, MACRO_GENERATE, NULL);
     bool deferred = defers_after_generate(c, opt);
-    if (c->cross)
-        finish_for_output(c);
     if (!deferred)
         macro_hook(c, MACRO_AFTER_GENERATE, NULL);
 
@@ -403,8 +387,6 @@ static bool build_program(VM *vm, Core *k, Compiler *c, const BuildInput *in) {
     else
         mac_release(vm);
 
-    if (opt && opt->no_target)
-        return true;
     generate_program(vm, c, main);
 #ifndef HXL_SINGLE_FILE
     if (deferred)

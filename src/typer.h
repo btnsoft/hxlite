@@ -283,7 +283,6 @@ typedef struct TypingState {
     bool has_catch_all;     /* the switch being lowered has a branch for everything else */
     bool any_params;        /* fresh type parameters go without their constraints */
     bool reflect_expr;      /* Context.typeExpr sees syntax before simplification */
-    bool splitting;         /* the inlined method belongs to an object that split.c takes apart */
 } TypingState;
 
 /* One compilation. A program with macros has two of them: `macro` compiles the code that runs
@@ -303,14 +302,10 @@ struct Compiler {
     /* macros */
     bool is_macro; /* this is the compiler of the macro side */
     Field *entry;  /* the static "main", once everything is typed */
-    bool output;   /* the trees are as a generator gets them, see cross.c */
-    const char *library; /* folder with the library of Haxe, for a program without a target */
-    bool cross;          /* no target: the program is typed for macros and never runs */
     int looking;   /* modules loaded now are idle; nothing raises it at present */
     int wanted;    /* counts those that were needed later on */
     Compiler *macro, *main;
     struct Mac *mac;
-    bool may_split;    /* split.c has not run yet */
     struct HxlVM *vm;
 
     /* modules and declarations */
@@ -438,8 +433,7 @@ static inline bool macro_listens(const Compiler *c, MacroEvent event) {
 /* ---- typeload.c: files, modules, declarations and signatures ---- */
 
 /* setting up */
-void comp_init(Compiler *c, Core *k, AtomTable *at, FileLoader loader, bool is_macro, bool cross,
-               const char *library);
+void comp_init(Compiler *c, Core *k, AtomTable *at, FileLoader loader, bool is_macro);
 void comp_define(Compiler *c, const char *name, const char *value);
 
 /* files */
@@ -448,8 +442,6 @@ bool find_file(Compiler *c, const char *file, FoundFile *out);
 bool lists_folders(const Compiler *c);                    /* whether find_file() can be used */
 const char *folder_name(Compiler *c, const char *folder); /* with a slash at the end */
 bool hides_folder(Compiler *c, const char *folder);
-bool is_library_file(const Compiler *c, const SrcFile *f); /* embedded or below Compiler.library */
-void split_path(Compiler *c, Atom *path, Atom **pack, Atom **name);
 
 /* modules */
 Module *find_module(Compiler *c, Atom *path); /* NULL when it is not loaded; never loads */
@@ -812,26 +804,12 @@ void check_analyzer_options(Compiler *c);
 void classic_message(Buf *b, Pos p, const char *prefix, const char *message);
 void show_notes(const Core *k, Buf *b);
 
-/* ---- cross.c and split.c: the program as a generator gets it ---- */
-
-Type *chosen_class(Compiler *c, Type *t);
-TExpr *shorten_tree(Compiler *c, TExpr *e);
-void split_objects(Compiler *c, TExpr *fn);
-bool waits_for_split(Compiler *c, const TExpr *call);
-
 /* ---- context.c and macro.c: macros ---- */
 
 /* context.c: running the macros of the program */
 void macro_init(Compiler *c, const char *call); /* a call named on the command line */
 bool macro_hook(Compiler *c, MacroEvent event, Atom *name);
 const char *impl_class_path(Compiler *c, Decl *d);
-Meta **ensure_impl_meta(Compiler *c, Decl *d); /* of the class with the functions of an abstract */
-void add_implied_ctor(Compiler *c, Decl *d);   /* the constructor a class has without writing one */
-TExpr *copy_for_place(Compiler *c, TExpr *e, Var *v, TExpr *value);
-TExpr *inlined_call(Compiler *c, TExpr *e); /* what stands for the call e, NULL when it stays */
-bool is_never_null(Compiler *c, Type *t);
-bool is_made_string(Compiler *c, const TExpr *e, const TExpr *operand);
-TExpr *inlined_ctor(Compiler *c, TExpr *made, TExpr *self); /* X_NEW as assignments to self */
 void macro_build(Compiler *c, Decl *d, Scope *s);
 Type *macro_type_call(Compiler *c, Decl *d, Expr *arg, Scope *s, Pos p);
 Type *macro_generic(Compiler *c, Decl *d, Type *t, Type **rest, int nrest, Scope *s, Pos p);

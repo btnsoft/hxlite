@@ -155,7 +155,7 @@ static void warn_in(Compiler *c, const Decl *d, const Field *f, const char *code
 }
 
 void warn(Compiler *c, const Scope *s, const char *code, Pos p, const char *fmt, ...) {
-    if (s && s->mod && (s->mod->is_std || is_library_file(c, s->mod->file)))
+    if (s && s->mod && s->mod->is_std)
         return;
     va_list ap, again;
     va_start(ap, fmt);

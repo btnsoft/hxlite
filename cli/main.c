@@ -556,8 +556,6 @@ static int run_command(int argc, char **argv, Inputs *in, const HxmlBuild *proje
         opt.ncli_args = project->nargs;
         opt.project_args = true;
         opt.module_only = !project->main;
-        opt.no_target = project->no_target;
-        opt.library = project->no_target ? getenv("HAXE_STD_PATH") : NULL;
         opt.modules = project->modules;
         opt.nmodules = project->nmodules;
     }

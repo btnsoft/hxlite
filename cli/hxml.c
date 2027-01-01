@@ -331,7 +331,6 @@ static bool build_step(Project *p, Step *step) {
         .modules = step->modules + first,
         .nmodules = step->nmodules - first,
         .main = step->main || run,
-        .no_target = !step->interp && !run,
     };
     step->argv[0] = p->exe;
     step->argv[1] = run ? "run" : "check";

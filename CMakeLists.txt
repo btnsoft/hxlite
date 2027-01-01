@@ -34,7 +34,7 @@ add_custom_command(
 add_library(libhxl STATIC
     src/common.c src/lexer.c src/parser.c
     src/types.c src/typeload.c src/access.c src/ops.c src/typer.c src/match.c src/flow.c src/nullsafe.c src/warn.c src/check.c src/natives_io.c src/regex.c src/unicode.c src/files.c src/os.c src/threads.c src/generic.c src/macro.c src/unquote.c src/context.c src/rtti.c
-    src/code.c src/cross.c src/split.c src/verify.c src/vm.c src/natives.c src/stdlib.c src/host.c src/reload.c src/api.c
+    src/code.c src/verify.c src/vm.c src/natives.c src/stdlib.c src/host.c src/reload.c src/api.c
     ${CMAKE_CURRENT_BINARY_DIR}/gen/std_files.inc)
 set_target_properties(libhxl PROPERTIES OUTPUT_NAME hxl)
 add_library(hxlite::hxl ALIAS libhxl)

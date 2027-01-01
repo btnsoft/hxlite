@@ -1818,7 +1818,6 @@ struct Node {
     int n;
     Rows rows; /* what a switch was made from */
     Node *chain;
-    bool written; /* by shape_node() */
     int seen;  /* the last walk of check_node() that found this covered */
     int asked; /* the last walk of has_unasked_switch() */
 };
@@ -1843,11 +1842,6 @@ typedef struct Tree {
     Var *pick;  /* gets the number of the chosen case */
     int budget; /* nodes that may still be written, shared ones count each time */
     int runs;   /* the last number given to a walk */
-
-    /* for shape_node() */
-    Type *result;
-    VarVec fetched; /* what extractors gave, the last one first */
-    bool shared;    /* a part of the tree has been written more than once */
 } Tree;
 
 static bool same_bindings(const Binding *a, const Binding *b) {
@@ -2285,8 +2279,7 @@ static Parts collect_fields(Tree *t, const Rows *rows, const Pat *con, Subject *
         Subject *field = fields.v[k].s;
         Var *v = new_var(c, ATOM(c, "`f"), field->e->t, field->e->pos);
         v->declared = v->assumed = true;
-        if (!c->cross)
-            VPUSH(CA(c), &t->reads, v);
+        VPUSH(CA(c), &t->reads, v);
         Binding *b = *last = ANEW(CA(c), Binding);
         last = &b->next;
         *b = (Binding){v, field, NULL};
@@ -2322,20 +2315,8 @@ static Parts collect_arguments(Tree *t, const Rows *rows, Pat *con, Subject *s, 
     }
     Parts parts = {.con = con, .n = n};
     parts.s = arena_alloc(CA(c), sizeof(Subject *) * (size_t)(n + room + 1));
-    Binding **last = &parts.reads;
-    for (int j = 0; j < n; j++) {
-        Subject *part = parts.s[j] = part_subject(c, s, con, j);
-        if (!c->cross)
-            continue;
-        Var *v = new_var(c, ATOM(c, "`"), part->e->t, part->e->pos);
-        v->declared = v->assumed = true;
-        Binding *b = *last = ANEW(CA(c), Binding);
-        last = &b->next;
-        *b = (Binding){v, part, NULL};
-        parts.s[j] = ANEW(CA(c), Subject);
-        *parts.s[j] = *part;
-        parts.s[j]->e = tx_local(c, v, part->e->pos);
-    }
+    for (int j = 0; j < n; j++)
+        parts.s[j] = part_subject(c, s, con, j);
     return parts;
 }
 
@@ -2380,8 +2361,6 @@ static Node *build_branch(Tree *t, const Rows *rows, Pat *con, Subject **s, int 
     Node *r = build_node(t, &fitting, parts.s, parts.n + n - 1, false);
     if (parts.n)
         return make_node(t, (Node){.k = N_BIND, .s = parts.s[0], .bound = parts.reads, .next = r});
-    if (c->cross && con->ck != C_FIELDS)
-        r = make_node(t, (Node){.k = N_BIND, .next = r}); /* a block of its own */
     /* Haxe counts one shared empty binding for each distinct branch. */
     if (!r->counted) {
         r->counted = true;
@@ -2815,12 +2794,6 @@ static TExpr *in_order(Compiler *c, TExpr *a, TExpr *b) {
     return tx_block(c, list, na + nb, c->t_void, a->pos);
 }
 
-static TExpr **one_part(Compiler *c, TExpr *e) {
-    TExpr **parts = arena_alloc(CA(c), sizeof *parts);
-    *parts = e;
-    return parts;
-}
-
 static TExpr *make_if(Compiler *c, TExpr *cond, TExpr *yes, TExpr *no) {
     TExpr *r = tx(c, X_IF, c->t_void, cond->pos);
     r->a = cond;
@@ -3010,230 +2983,6 @@ static TExpr *emit_node(Tree *t, Node *x, const PendingFetch *pending) {
     }
     hx_leave(c->k);
     return r;
-}
-
-/* ---- the tree for generators ---- */
-
-/* Those that write the code of another language from the typed program expect the tree itself: a
- * switch over the constructors with the body of the case in each place that leads to it. Parts of
- * the value are read into variables where they are known to exist, so nothing has to be evaluated
- * under a condition within a condition. */
-
-static TExpr *in_parens(Compiler *c, TExpr *e) {
-    if (e->k != X_BINOP)
-        return e;
-    TExpr *r = tx(c, X_PAREN, e->t, e->pos);
-    r->a = e;
-    return r;
-}
-
-/* e, which reads a subject or a part of one. An extractor whose result it reads first runs there:
- * result = extractor. */
-static TExpr *read_subject(Tree *t, TExpr *e, const PendingFetch **pending) {
-    Compiler *c = t->c;
-    if (e->k != X_LOCAL) {
-        TExpr *from = e->a && *pending ? read_subject(t, e->a, pending) : e->a;
-        if (from == e->a)
-            return e;
-        TExpr *copy = ANEW(CA(c), TExpr);
-        *copy = *e;
-        copy->a = in_parens(c, from);
-        return copy;
-    }
-    for (const PendingFetch *q = *pending; q; q = q->next) {
-        Fetch *f = q->f;
-        if (f->out != e->v)
-            continue;
-        *pending = without_fetch(c, *pending, f);
-        TExpr *arg = read_subject(t, q->s->e, pending);
-        TExpr *run = make_assign(c, f->out, copy_for_place(c, f->e, f->arg, in_parens(c, arg)));
-        VPUSH(CA(c), &t->fetched, f->out);
-        for (int i = t->fetched.n - 1; i > 0; i--)
-            t->fetched.v[i] = t->fetched.v[i - 1];
-        t->fetched.v[0] = f->out;
-        return run;
-    }
-    return e;
-}
-
-static TExpr *shape_node(Tree *t, Node *x, const PendingFetch *pending);
-
-static TExpr *shape_if(Tree *t, TExpr *cond, TExpr *yes, TExpr *no) {
-    TExpr *r = make_if(t->c, cond, yes, no);
-    r->t = t->result;
-    return r;
-}
-
-/* What a branch for this constructor compares with. */
-static TExpr *constructor_value(Compiler *c, const Pat *p) {
-    if (p->ck == C_ENUM)
-        return tx_int(c, p->f->index, p->pos);
-    return p->ck == C_ARRAY ? tx_int(c, p->n, p->pos) : plain_constant(c, p->e);
-}
-
-static TExpr *shape_switch(Tree *t, Node *x, const PendingFetch *pending) {
-    Compiler *c = t->c;
-    const Pat *first = x->branches[0].con;
-    if (first->ck == C_FIELDS)
-        return shape_node(t, x->branches[0].node, pending);
-    Subject subject = *x->s;
-    subject.e = read_subject(t, subject.e, &pending);
-
-    /* the order does not depend on that of the source */
-    Branch *sorted = arena_alloc(CA(c), sizeof *sorted * (size_t)x->n);
-    memcpy(sorted, x->branches, sizeof *sorted * (size_t)x->n);
-    for (int i = 1; i < x->n; i++) {
-        for (int k = i; k > 0; k--) {
-            const Branch b = sorted[k];
-            if (compare_constructors(b.con, sorted[k - 1].con) >= 0)
-                break;
-            sorted[k] = sorted[k - 1];
-            sorted[k - 1] = b;
-        }
-    }
-
-    Cover v = {.c = c, .is_statement = t->is_statement, .pos = t->pos, .run = ++t->runs};
-    PatVec all = {0}, missing = {0};
-    const bool finite = list_constructors(&v, x->s, first, &all) != LIST_OPEN;
-    collect_missing(&v, x, &all, &missing);
-    const bool complete = finite && !missing.n;
-
-    const bool is_bool = first->ck == C_CONST && first->e->k == X_BOOL;
-    if (is_bool && complete) {
-        TExpr *no = shape_node(t, sorted[0].node, pending);
-        TExpr *yes = shape_node(t, sorted[1].node, pending);
-        return shape_if(t, subject.e, yes, no);
-    }
-
-    /* branches that lead to the same place are one */
-    TExpr *r = tx(c, X_SWITCH, t->result, t->pos);
-    r->flag = complete;
-    r->flag2 = 1;
-    r->cases = arena_alloc(CA(c), sizeof *r->cases * (size_t)(x->n + 1));
-    Node **places = arena_alloc(CA(c), sizeof *places * (size_t)x->n);
-    for (int i = 0; i < x->n; i++) {
-        int k = 0;
-        while (k < r->ncases && !is_same_tree(places[k], sorted[i].node, 0))
-            k++;
-        TCase *in = &r->cases[k];
-        if (k == r->ncases) {
-            places[r->ncases++] = sorted[i].node;
-            *in = (TCase){.vals = arena_alloc(CA(c), sizeof(TExpr *) * (size_t)x->n)};
-        }
-        in->vals[in->n++] = constructor_value(c, sorted[i].con);
-    }
-    if (r->ncases == 1 && complete)
-        return shape_node(t, places[0], pending);
-    for (int k = 0; k < r->ncases; k++) {
-        TExpr *body = shape_node(t, places[k], pending);
-        r->cases[k].body = body ? body : tx_block(c, NULL, 0, c->t_void, t->pos);
-    }
-    if (!complete)
-        r->c = shape_node(t, x->other, pending);
-
-    if (first->ck == C_ENUM) {
-        r->a = tx(c, X_ENUM_INDEX, c->t_int, subject.e->pos);
-        r->a->a = subject.e;
-    } else if (first->ck == C_ARRAY)
-        r->a = type_field_access(c, subject.e, ATOM(c, "length"), subject.e->pos);
-    else
-        r->a = subject.e;
-    if (r->ncases > 1 || r->cases[0].n > 1)
-        return r;
-    TExpr *test = tx_binop(c, OP_EQ, in_parens(c, r->a), r->cases[0].vals[0], c->t_bool, r->a->pos);
-    return shape_if(t, test, r->cases[0].body, r->c);
-}
-
-/* The tree as an expression with the value of the switch, NULL where no case is left. Bodies that
- * are needed more than once still are the same here, see shape_tree(). When the budget is used up,
- * t->budget is negative and the result is of no use. */
-static TExpr *shape_node(Tree *t, Node *x, const PendingFetch *pending) {
-    Compiler *c = t->c;
-    if (--t->budget < 0)
-        return NULL;
-    t->shared |= x->written;
-    x->written = true;
-    TExpr *r = NULL;
-    hx_enter(c->k, x->s ? x->s->e->pos : (Pos){0});
-    switch (x->k) {
-    case N_FAIL:
-        break;
-    case N_LEAF:
-        r = t->cases[x->row].body;
-        if (!r)
-            r = tx_block(c, NULL, 0, c->t_void, t->cases[x->row].pos);
-        else if (r->k != X_BLOCK)
-            r = tx_block(c, one_part(c, r), 1, r->t, r->pos);
-        break;
-    case N_GUARD: {
-        TExpr *yes = shape_node(t, x->next, pending);
-        r = shape_if(t, t->cases[x->row].guard, yes, shape_node(t, x->other, pending));
-        break;
-    }
-    case N_NULL: {
-        Cover v = {.c = c, .is_statement = t->is_statement, .pos = t->pos, .run = ++t->runs};
-        if (check_node(&v, x->next, AT_TOP) == FALLS_THROUGH) {
-            r = shape_node(t, x->other, pending);
-            break;
-        }
-        TExpr *tested = read_subject(t, x->s->e, &pending);
-        TExpr *null = tx_null(c, tested->pos);
-        null->t = tested->t;
-        TExpr *is_null = tx_binop(c, OP_EQ, in_parens(c, tested), null, c->t_bool, tested->pos);
-        TExpr *yes = shape_node(t, x->next, pending);
-        r = shape_if(t, is_null, yes, shape_node(t, x->other, pending));
-        break;
-    }
-    case N_BIND: {
-        VEC(TExpr *) all = {0};
-        for (Binding *b = x->bound; b; b = b->next)
-            VPUSH(CA(c), &all, make_var(c, b->v, read_subject(t, b->s->e, &pending), b->s->e->pos));
-        r = shape_node(t, x->next, pending);
-        if (r)
-            VPUSH(CA(c), &all, r);
-        r = tx_block(c, all.v, all.n, t->result, t->pos);
-        break;
-    }
-    case N_FETCH:
-        for (Fetch *f = x->fetch; f; f = f->next) {
-            PendingFetch *q = ANEW(CA(c), PendingFetch);
-            *q = (PendingFetch){f, x->s, pending};
-            pending = q;
-        }
-        r = shape_node(t, x->next, pending);
-        break;
-    case N_SWITCH:
-        r = shape_switch(t, x, pending);
-        break;
-    }
-    hx_leave(c->k);
-    return r;
-}
-
-/* { temporaries; results of extractors; tree }, or the tree alone. NULL if it has become too
- * large. */
-static TExpr *shape_tree(Tree *t, Node *root, Type *result, TExpr **pre, int npre) {
-    Compiler *c = t->c;
-    t->result = result;
-    TExpr *tree = shape_node(t, root, NULL);
-    if (t->budget < 0)
-        return NULL;
-    if (!tree)
-        tree = tx_block(c, NULL, 0, c->t_void, t->pos);
-    if (t->shared) /* every place has its own variables */
-        tree = copy_for_place(c, tree, NULL, NULL);
-    VEC(TExpr *) all = {0};
-    for (int i = 0; i < npre; i++)
-        VPUSH(CA(c), &all, pre[i]);
-    for (int i = 0; i < t->fetched.n; i++) {
-        t->fetched.v[i]->name = ATOM(c, "_hx_tmp");
-        t->fetched.v[i]->assumed = true;
-        VPUSH(CA(c), &all, make_var(c, t->fetched.v[i], NULL, t->pos));
-    }
-    if (!all.n)
-        return tree;
-    VPUSH(CA(c), &all, tree);
-    return tx_block(c, all.v, all.n, result, t->pos);
 }
 
 /* ---- typing a case ---- */
@@ -3845,13 +3594,6 @@ TExpr *type_switch(Compiler *c, Expr *e, WithType w) {
         check_empty_switch(&s);
 
     /* 5. lowering */
-    if (c->cross && root) {
-        TExpr *shape = shape_tree(&tree, root, s.out->t, s.pre, s.npre);
-        if (shape) {
-            c->typing.null_pattern_count = null_pattern_count;
-            return shape;
-        }
-    }
     TExpr *decision = needs_tree_order(&s, &tree, root) ? emit_tree(&tree, root) : NULL;
     TExpr *r = lower_switch(&s, &tree, decision);
     c->typing.null_pattern_count = null_pattern_count;
@@ -3898,20 +3640,6 @@ TExpr *type_match(Compiler *c, Expr *subject, Expr *pat, Pos p) {
     Tree tree = {.c = c, .cases = &only};
     Cover v = {.c = c, .is_statement = true, .pos = p, .run = 1};
     check_node(&v, build_node(&tree, &rows, s, values.n, tuple), AT_TOP);
-
-    if (c->cross) {
-        TypedCase both[2] = {only, {.pat = new_pattern(c, P_ANY, p), .pos = p}};
-        both[0].body = tx_bool(c, true, p);
-        both[1].body = tx_bool(c, false, p);
-        add_rows(c, both[1].pat, values.n, tuple, (Row){.at = p, .case_index = 1}, &rows);
-        Tree answer = {.c = c, .cases = both, .pos = p, .budget = EMIT_BUDGET, .runs = 1};
-        Node *root = build_node(&answer, &rows, s, values.n, tuple);
-        TExpr *shape = shape_tree(&answer, root, c->t_bool, pre, npre);
-        if (shape) {
-            c->typing.null_pattern_count = null_pattern_count;
-            return shape;
-        }
-    }
 
     bool has_catch_all = c->typing.has_catch_all;
     c->typing.has_catch_all = true;

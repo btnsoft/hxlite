@@ -86,12 +86,8 @@ class Compiler {
 
 	static function arguments():Array<String>;
 	static function entryPoint():Null<String>;
-	static function libraryPath():Null<String>;
 	public static function getConfiguration():Null<CompilerConfiguration> {
-		var name = entryPoint(), args = arguments(), library = libraryPath(), cross = Context.defined("cross");
-		var others = ["cpp", "cs", "flash", "hl", "java", "js", "jvm", "lua", "neko", "php", "python"];
-		if (cross)
-			others.push("eval");
+		var name = entryPoint(), args = arguments();
 		var main = name == null ? null : name.split("."), any = {pack: ["StdTypes"], name: "Dynamic"};
 		return {
 			version: Std.int(Std.parseFloat(Context.definedValue("haxe_ver")) * 1000 + 0.5),
@@ -99,17 +95,17 @@ class Compiler {
 			debug: Context.defined("debug"),
 			verbose: false,
 			foptimize: args.indexOf("--no-opt") == -1,
-			platform: cross ? Cross : Eval,
+			platform: Eval,
 			platformConfig: {
-				staticTypeSystem: cross, sys: true, capturePolicy: cross ? None : WrapRef, padNulls: !cross, addFinalReturn: false, overloadFunctions: false,
-				canSkipNonNullableArgument: true, reservedTypePaths: [], supportsFunctionEquality: true, usesUtf16: cross, thisBeforeSuper: true,
-				supportsThreads: !cross, supportsUnicode: true, supportsRestArgs: false,
+				staticTypeSystem: false, sys: true, capturePolicy: WrapRef, padNulls: true, addFinalReturn: false, overloadFunctions: false,
+				canSkipNonNullableArgument: true, reservedTypePaths: [], supportsFunctionEquality: true, usesUtf16: false, thisBeforeSuper: true,
+				supportsThreads: true, supportsUnicode: true, supportsRestArgs: false,
 				exceptions: {nativeThrows: [], nativeCatches: [], avoidWrapping: true, wildcardCatch: any, baseThrow: any},
 				scoping: {scope: BlockScope, flags: []}, supportsAtomics: false
 			},
-			stdPath: library == null ? [] : [library],
+			stdPath: [],
 			mainClass: main == null ? null : {name: main.pop(), pack: main},
-			packageRules: [for (p in others) p => Forbidden]
+			packageRules: [for (p in ["cpp", "cs", "flash", "hl", "java", "js", "jvm", "lua", "neko", "php", "python"]) p => Forbidden]
 		};
 	}
 

@@ -1706,9 +1706,7 @@ static TExpr *coerce_object_field(Compiler *c, TExpr *x, Type *t) {
     x = coerce(c, x, t, x->pos);
     if (ty_eq(c, x->t, t, EQ_STRICT) && !gains_null)
         return x;
-    if (c->cross && gains_null && !is_never_null(c, x->t) && x->k != X_NULL)
-        return x;
-    if (x->k == X_FUNC || (c->cross && x->k != X_NULL))
+    if (x->k == X_FUNC)
         return cast_expr(c, x, t, x->pos);
     TExpr *copy = ANEW(CA(c), TExpr);
     *copy = *x;
@@ -2521,7 +2519,6 @@ static TExpr *get_iterator(Compiler *c, TExpr *e, const char *name, Type **elem)
 static TExpr *tx_while(Compiler *c, TExpr *cond, TExpr **body, int n, Pos p) {
     TExpr *loop = tx(c, X_WHILE, c->t_void, p);
     loop->flag = 1;
-    loop->op = 1;
     loop->a = cond;
     loop->b = tx_block(c, body, n, c->t_void, p);
     return loop;
@@ -2619,26 +2616,12 @@ static TExpr *tx_loop_block(Compiler *c, TExpr *init, TExpr *loop, Pos p) {
     return tx_block(c, block, 2, c->t_void, p);
 }
 
-/* A generator finds it named after the variable of the loop, unless its methods are inline. */
-static Atom *iterator_name(Compiler *c, const ForLoop *f, Type *t) {
-    t = ty_follow(c, t);
-    if (!c->cross)
-        return ATOM(c, "`it");
-    if (t->k == TY_INST && t->i.d->k == D_CLASS) {
-        const Field *next = class_field(c, t, ATOM(c, "next"), NULL);
-        const Field *has_next = class_field(c, t, ATOM(c, "hasNext"), NULL);
-        if (next && has_next && next->meth == M_INLINE && has_next->meth == M_INLINE)
-            return ATOM(c, "`it");
-    }
-    return f->value->name;
-}
-
 /* {var it = iter; while (it.hasNext()) {var v = it.next(); body}}. The condition is typed after the
  * body. to_bool: hasNext() belongs to an abstract and may give a type that converts to Bool. */
 static TExpr *loop_with_iterator(Compiler *c, const ForLoop *f, TExpr *iter, Type *elem,
                                  bool to_bool) {
     Pos p = f->p;
-    Var *it = new_var(c, iterator_name(c, f, iter->t), iter->t, p);
+    Var *it = new_var(c, ATOM(c, "`it"), iter->t, p);
     TExpr *init = tx_filled_var(c, it, iter, p);
     Var *v = add_local(c, f->value->name, elem, f->value->pos);
     TExpr *body = type_loop_body(c, f->body);
@@ -2727,10 +2710,8 @@ static TExpr *loop_over_range(Compiler *c, const ForLoop *f) {
     int n = 0;
     Var *i = new_var(c, ATOM(c, "`i"), c->t_int, p), *limit = NULL;
     out[n++] = tx_filled_var(c, i, from, p);
-    if (c->cross && !ty_is(c, ty_strip_null(c, ty_follow(c, to->t)), c->d_int))
-        to = cast_expr(c, to, c->t_int, to->pos);
     if (to->k != X_INT) {
-        limit = new_var(c, ATOM(c, "`n"), c->cross && ty_is_null(c, to->t) ? to->t : c->t_int, p);
+        limit = new_var(c, ATOM(c, "`n"), c->t_int, p);
         out[n++] = tx_filled_var(c, limit, to, p);
     }
     Var *v = add_local(c, f->value->name, c->t_int, f->value->pos);
@@ -2872,8 +2853,7 @@ static TExpr *loop_over_values(Compiler *c, const ForLoop *f) {
         if (attempt(c, try_method0, &has_next) && attempt(c, try_method0, &next))
             return loop_with_iterator(c, f, subject, next.out->t, true);
         Type *under = ty_follow(c, ty_apply(c, &t->i.d->params, t->i.p, t->i.d->under));
-        if (!c->cross && forwards_iterator(c, t->i.d) && under->k == TY_INST &&
-            under->i.d == c->d_array)
+        if (forwards_iterator(c, t->i.d) && under->k == TY_INST && under->i.d == c->d_array)
             return loop_over_array(c, f, cast_expr(c, subject, under, subject->pos), under->i.p[0]);
     }
     if (!iter && t->k != TY_DYN && t->k != TY_MONO)
@@ -3176,9 +3156,7 @@ static Type *load_cast_type(Compiler *c, Type *t, Pos p) {
     }
     if (f->k == TY_INST && f->i.d->k == D_PARAM)
         FAIL(c, ERR_INVALID_VALUE, p, "Can't cast to a type parameter");
-    /* others with @:runtimeValue have a meaning for generators only */
-    if (f->k != TY_INST || (f->i.d->k == D_ABSTRACT && !is_testable_core(c, f->i.d) &&
-                            !(c->cross && meta_has(f->i.d->meta, ":runtimeValue"))))
+    if (f->k != TY_INST || (f->i.d->k == D_ABSTRACT && !is_testable_core(c, f->i.d)))
         FAIL(c, ERR_INVALID_VALUE, p, "Cast type must be a class or an enum");
     for (int i = 0; i < f->i.d->params.n; i++) {
         Type *param = ty_follow(c, f->i.p[i]);

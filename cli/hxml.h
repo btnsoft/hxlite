@@ -13,7 +13,6 @@ typedef struct HxmlBuild {
     const char **modules;   /* dotted names compiled besides the main file */
     int nmodules;
     bool main;              /* the file is an entry point, not merely a module to compile */
-    bool no_target;         /* no --interp, and nobody asked for a run */
 } HxmlBuild;
 
 /* Options that hxl reads itself. Each one takes the next argument as its value. */

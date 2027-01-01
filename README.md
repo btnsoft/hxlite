@@ -75,9 +75,6 @@ These controls do not provide process isolation.
 ## Compatibility
 
 hxlite aims to match Haxe 4.3.7 `--interp` and only targets its own VM.
-When an HXML project specifies no target, `hxl check` uses Haxe's `cross` platform.
-Macros can inspect the typed program and generate code. To use the Haxe standard
-library in this mode, set `HAXE_STD_PATH` to its `std` directory.
 
 `eval.NativeString` uses byte indexes. `eval.luv` support is limited to clocks,
 results, error messages and basic loop operations. Thread loops use the VM's
