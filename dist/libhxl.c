@@ -2224,10 +2224,11 @@ typedef struct NativeO {
 typedef struct MapEnt {
     Value k, v;
     uint32_t hash;
-    int next;  /* 1 + the next entry of the same bucket, 0 at the end */
-    bool live; /* false once removed; the place is taken back when the map grows */
+    int next; /* 1 + the next entry of the same bucket, 0 at the end; MAP_HOLE once removed, the
+                 place is taken back when the map grows */
 } MapEnt;
 enum { MAP_INT, MAP_STR, MAP_OBJ };
+enum { MAP_HOLE = -1 };
 /* Entries stay in the order of their insertion; buckets hold 1 + the index of their first entry. */
 typedef struct MapO {
     Obj h;
@@ -47366,7 +47367,7 @@ static void describe_value(Description *d, Value v) {
         const MapO *map = (MapO *)o;
         buf_putc(&d->b, 'm');
         for (int i = 0; i < map->used; i++) {
-            if (!map->e[i].live)
+            if (map->e[i].next == MAP_HOLE)
                 continue;
             describe_value(d, map->e[i].k);
             buf_putc(&d->b, '>');
@@ -57067,7 +57068,7 @@ static void visit_children_vm(VM *vm, Gray *g, Obj *o) {
     case O_MAP: {
         const MapO *m = (MapO *)o;
         for (int i = 0; i < m->used; i++) {
-            if (m->e[i].live) {
+            if (m->e[i].next != MAP_HOLE) {
                 shade(vm, g, m->e[i].k);
                 shade(vm, g, m->e[i].v);
             }
@@ -61325,8 +61326,8 @@ static void map_compact(VM *vm, MapO *m) {
     int count = 0;
     moved[0] = 0;
     for (int i = 0; i < m->used; i++) {
-        moved[i + 1] = m->e[i].live ? count + 1 : 0;
-        if (m->e[i].live)
+        moved[i + 1] = m->e[i].next != MAP_HOLE ? count + 1 : 0;
+        if (m->e[i].next != MAP_HOLE)
             m->e[count++] = m->e[i];
     }
     for (int i = 0; i < count; i++)
@@ -61353,14 +61354,14 @@ static void map_set(VM *vm, MapO *m, Value k, Value v) {
         if (m->n * 2 < m->used) {
             map_compact(vm, m);
         } else {
-            int cap = m->cap ? m->cap * 2 : 8;
+            int cap = m->cap ? m->cap * 2 : 2;
             m->e = mem_realloc(&vm->mem, m->e, sizeof *m->e * (size_t)cap);
             vm->bytes += sizeof *m->e * (size_t)(cap - m->cap);
             m->cap = cap;
         }
     }
     uint32_t b = h & (uint32_t)(m->nb - 1);
-    m->e[m->used] = (MapEnt){.k = k, .v = v, .hash = h, .next = m->bucket[b], .live = true};
+    m->e[m->used] = (MapEnt){.k = k, .v = v, .hash = h, .next = m->bucket[b]};
     m->bucket[b] = ++m->used;
     m->n++;
     if (m->n > m->nb * 2)
@@ -61468,7 +61469,7 @@ FN(h_remove) {
     while (*link != i + 1)
         link = &m->e[*link - 1].next;
     *link = m->e[i].next;
-    m->e[i].live = false;
+    m->e[i].next = MAP_HOLE;
     m->e[i].k = m->e[i].v = NULLV;
     m->n--;
     return true;
@@ -61493,7 +61494,7 @@ static Arr *map_keys(VM *vm, MapO *m) {
         return keys;
     }
     for (int i = 0; i < m->used; i++) {
-        if (m->e[i].live)
+        if (m->e[i].next != MAP_HOLE)
             keys->v[keys->n++] = m->e[i].k;
     }
     if (m->mode == MAP_STR && keys->n)
@@ -61574,7 +61575,7 @@ static void map_rehash(VM *vm, MapO *m) {
         m->bucket[i] = 0;
     for (int i = 0; i < m->used; i++) {
         MapEnt *e = &m->e[i];
-        if (!e->live)
+        if (e->next == MAP_HOLE)
             continue;
         e->hash = key_hash(m, e->k);
         int *bucket = &m->bucket[e->hash & (uint32_t)(m->nb - 1)];
@@ -82649,7 +82650,7 @@ static bool fill_object(Move *m, Obj *from, Obj *to) {
         MapO *a = (MapO *)from, *b = (MapO *)to;
         map_like(vm, b, a);
         for (int i = 0; i < a->used; i++) {
-            if (!a->e[i].live)
+            if (a->e[i].next == MAP_HOLE)
                 continue;
             if (!copy_value(m, a->e[i].k, &b->e[i].k) || !copy_value(m, a->e[i].v, &b->e[i].v))
                 return false;

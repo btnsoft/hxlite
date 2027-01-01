@@ -171,10 +171,11 @@ typedef struct NativeO {
 typedef struct MapEnt {
     Value k, v;
     uint32_t hash;
-    int next;  /* 1 + the next entry of the same bucket, 0 at the end */
-    bool live; /* false once removed; the place is taken back when the map grows */
+    int next; /* 1 + the next entry of the same bucket, 0 at the end; MAP_HOLE once removed, the
+                 place is taken back when the map grows */
 } MapEnt;
 enum { MAP_INT, MAP_STR, MAP_OBJ };
+enum { MAP_HOLE = -1 };
 /* Entries stay in the order of their insertion; buckets hold 1 + the index of their first entry. */
 typedef struct MapO {
     Obj h;

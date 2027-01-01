@@ -1291,8 +1291,8 @@ static void map_compact(VM *vm, MapO *m) {
     int count = 0;
     moved[0] = 0;
     for (int i = 0; i < m->used; i++) {
-        moved[i + 1] = m->e[i].live ? count + 1 : 0;
-        if (m->e[i].live)
+        moved[i + 1] = m->e[i].next != MAP_HOLE ? count + 1 : 0;
+        if (m->e[i].next != MAP_HOLE)
             m->e[count++] = m->e[i];
     }
     for (int i = 0; i < count; i++)
@@ -1319,14 +1319,14 @@ static void map_set(VM *vm, MapO *m, Value k, Value v) {
         if (m->n * 2 < m->used) {
             map_compact(vm, m);
         } else {
-            int cap = m->cap ? m->cap * 2 : 8;
+            int cap = m->cap ? m->cap * 2 : 2;
             m->e = mem_realloc(&vm->mem, m->e, sizeof *m->e * (size_t)cap);
             vm->bytes += sizeof *m->e * (size_t)(cap - m->cap);
             m->cap = cap;
         }
     }
     uint32_t b = h & (uint32_t)(m->nb - 1);
-    m->e[m->used] = (MapEnt){.k = k, .v = v, .hash = h, .next = m->bucket[b], .live = true};
+    m->e[m->used] = (MapEnt){.k = k, .v = v, .hash = h, .next = m->bucket[b]};
     m->bucket[b] = ++m->used;
     m->n++;
     if (m->n > m->nb * 2)
@@ -1434,7 +1434,7 @@ FN(h_remove) {
     while (*link != i + 1)
         link = &m->e[*link - 1].next;
     *link = m->e[i].next;
-    m->e[i].live = false;
+    m->e[i].next = MAP_HOLE;
     m->e[i].k = m->e[i].v = NULLV;
     m->n--;
     return true;
@@ -1459,7 +1459,7 @@ static Arr *map_keys(VM *vm, MapO *m) {
         return keys;
     }
     for (int i = 0; i < m->used; i++) {
-        if (m->e[i].live)
+        if (m->e[i].next != MAP_HOLE)
             keys->v[keys->n++] = m->e[i].k;
     }
     if (m->mode == MAP_STR && keys->n)
@@ -1540,7 +1540,7 @@ void map_rehash(VM *vm, MapO *m) {
         m->bucket[i] = 0;
     for (int i = 0; i < m->used; i++) {
         MapEnt *e = &m->e[i];
-        if (!e->live)
+        if (e->next == MAP_HOLE)
             continue;
         e->hash = key_hash(m, e->k);
         int *bucket = &m->bucket[e->hash & (uint32_t)(m->nb - 1)];

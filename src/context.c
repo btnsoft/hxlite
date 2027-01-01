@@ -3876,7 +3876,7 @@ static void describe_value(Description *d, Value v) {
         const MapO *map = (MapO *)o;
         buf_putc(&d->b, 'm');
         for (int i = 0; i < map->used; i++) {
-            if (!map->e[i].live)
+            if (map->e[i].next == MAP_HOLE)
                 continue;
             describe_value(d, map->e[i].k);
             buf_putc(&d->b, '>');

@@ -172,7 +172,7 @@ static void visit_children(VM *vm, Gray *g, Obj *o) {
     case O_MAP: {
         const MapO *m = (MapO *)o;
         for (int i = 0; i < m->used; i++) {
-            if (m->e[i].live) {
+            if (m->e[i].next != MAP_HOLE) {
                 shade(vm, g, m->e[i].k);
                 shade(vm, g, m->e[i].v);
             }

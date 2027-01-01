@@ -334,7 +334,7 @@ static bool fill_object(Move *m, Obj *from, Obj *to) {
         MapO *a = (MapO *)from, *b = (MapO *)to;
         map_like(vm, b, a);
         for (int i = 0; i < a->used; i++) {
-            if (!a->e[i].live)
+            if (a->e[i].next == MAP_HOLE)
                 continue;
             if (!copy_value(m, a->e[i].k, &b->e[i].k) || !copy_value(m, a->e[i].v, &b->e[i].v))
                 return false;
