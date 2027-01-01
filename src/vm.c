@@ -22,14 +22,17 @@
 /* ---- heap ---- */
 
 /* Only the first `clear` bytes are zeroed. Never collects: a new object that nothing refers to yet
- * is safe until the next safe point. 32 stands for the bookkeeping of the allocator. */
+ * is safe until the next safe point. Small objects without space for an idle list header and
+ * objects too large for Obj.size retain the ordinary allocation header. */
 static inline Obj *alloc_object(VM *vm, size_t n, size_t clear, int kind) {
-    Obj *o = mem_alloc(&vm->mem, n);
+    bool own = n >= sizeof(MemHdr) && n <= UINT32_MAX;
+    Obj *o = own ? mem_take_object(&vm->mem, &n) : mem_alloc(&vm->mem, n);
     memset(o, 0, clear);
+    o->size = own ? (uint32_t)n : 0;
     o->kind = (uint8_t)kind;
     o->next = vm->heap;
     vm->heap = o;
-    vm->bytes += n + 32;
+    vm->bytes += n + (own ? 0 : sizeof(MemHdr));
     return o;
 }
 
@@ -87,7 +90,10 @@ static void free_object(VM *vm, Obj *o) {
     default:
         break;
     }
-    mem_free(&vm->mem, o);
+    if (o->size)
+        mem_give_object(&vm->mem, o, o->size);
+    else
+        mem_free(&vm->mem, o);
 }
 
 /* ---- the collector ----
@@ -3093,17 +3099,21 @@ void vm_init(VM *vm) {
     vm->a_value = atom(vm->at, "value");
 }
 
-/* Ends what reaches outside: threads, files and the pointers of the host. The memory itself goes
- * with mem_free_all, which knows nothing of drop functions. */
+/* End external ownership and release the headerless allocations. mem_free_all follows
+ * immediately and settles the entire outstanding charge with the parent, if any. */
 void vm_release(VM *vm) {
     threads_drop(vm);
     errs_flush(vm, true);
     buf_free(&vm->errs);
     files_close(vm);
-    for (Obj *o = vm->heap; o; o = o->next) {
+    while (vm->heap) {
+        Obj *o = vm->heap;
+        vm->heap = o->next;
         if (o->kind == O_NATIVE)
             drop_native(vm, (NativeO *)o);
         else if (o->kind == O_PROCESS)
             os_close_process(o);
+        if (o->size)
+            free(o);
     }
 }

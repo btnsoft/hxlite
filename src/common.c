@@ -198,6 +198,33 @@ static void recycle(Mem *m, MemHdr *h, bool array) {
     }
 }
 
+/* The heap already links every object and records its size. Only idle blocks need a
+ * MemHdr, which fits inside the vacated object. The spare lists take payload sizes. */
+void *mem_take_object(Mem *m, size_t *bytes) {
+    /* Charge the entire slot, including any space reserved for reuse. */
+    size_t n = *bytes;
+    if (n <= MAX_UNITS * 16)
+        n = system_size(n);
+    if (!may_alloc(m, n))
+        mem_oom(m);
+    MemHdr *h = take_spare(m, n - sizeof *h, false);
+    if (!h) {
+        h = try_system_block(m, n);
+        if (!h)
+            mem_oom(m);
+    }
+    charge(m, 0, n);
+    *bytes = n;
+    return h;
+}
+
+void mem_give_object(Mem *m, void *p, size_t n) {
+    MemHdr *h = p;
+    charge(m, n, 0);
+    h->size = n - sizeof *h;
+    recycle(m, h, false);
+}
+
 static void *alloc_block(Mem *m, size_t n, bool array) {
     if (n > SIZE_MAX - sizeof(MemHdr) || !may_alloc(m, n + sizeof(MemHdr)))
         mem_oom(m);

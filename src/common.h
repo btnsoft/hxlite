@@ -28,8 +28,8 @@ typedef jmp_buf MemJump;
 #define mem_longjmp(env) longjmp(env, 1)
 #endif
 
-/* Stands in front of every block. Live blocks form a ring through Mem.head, idle ones a list
- * through next. */
+/* Stands in front of ordinary blocks. Live blocks form a ring through Mem.head, idle ones a
+ * list through next. The GC tracks its own blocks while live, see mem_take_object. */
 typedef struct MemHdr {
     struct MemHdr *prev, *next;
     size_t size;      /* bytes that were asked for, without this header */
@@ -65,6 +65,10 @@ void mem_init(Mem *m);
 void mem_free_all(Mem *m);
 /* Both longjmp to m->oom on failure. The old block of a failed mem_realloc stays valid. */
 void *mem_alloc(Mem *m, size_t n);
+/* Headerless blocks owned by the GC. The caller records the returned allocation size
+ * and releases each block before mem_free_all. No resize, scratch or adoption. */
+void *mem_take_object(Mem *m, size_t *bytes);
+void mem_give_object(Mem *m, void *p, size_t n);
 void *mem_realloc(Mem *m, void *p, size_t n);
 void *mem_grow_array(Mem *m, void *p, size_t n);
 void mem_free_array(Mem *m, void *p);

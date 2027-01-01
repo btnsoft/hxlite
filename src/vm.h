@@ -75,7 +75,7 @@ struct Obj {
     uint8_t mark; /* reached by the collection under way */
     uint8_t perm; /* never swept */
     uint8_t flag; /* an O_ARR that stands for a vector: it keeps its size */
-    uint32_t size;
+    uint32_t size; /* headerless allocation in bytes, or zero for ordinary storage */
     Obj *next;
 };
 

@@ -70,8 +70,8 @@ typedef jmp_buf MemJump;
 #define mem_longjmp(env) longjmp(env, 1)
 #endif
 
-/* Stands in front of every block. Live blocks form a ring through Mem.head, idle ones a list
- * through next. */
+/* Stands in front of ordinary blocks. Live blocks form a ring through Mem.head, idle ones a
+ * list through next. The GC tracks its own blocks while live, see mem_take_object. */
 typedef struct MemHdr {
     struct MemHdr *prev, *next;
     size_t size;      /* bytes that were asked for, without this header */
@@ -107,6 +107,10 @@ static void mem_init(Mem *m);
 static void mem_free_all(Mem *m);
 /* Both longjmp to m->oom on failure. The old block of a failed mem_realloc stays valid. */
 static void *mem_alloc(Mem *m, size_t n);
+/* Headerless blocks owned by the GC. The caller records the returned allocation size
+ * and releases each block before mem_free_all. No resize, scratch or adoption. */
+static void *mem_take_object(Mem *m, size_t *bytes);
+static void mem_give_object(Mem *m, void *p, size_t n);
 static void *mem_realloc(Mem *m, void *p, size_t n);
 static void *mem_grow_array(Mem *m, void *p, size_t n);
 static void mem_free_array(Mem *m, void *p);
@@ -2124,7 +2128,7 @@ struct Obj {
     uint8_t mark; /* reached by the collection under way */
     uint8_t perm; /* never swept */
     uint8_t flag; /* an O_ARR that stands for a vector: it keeps its size */
-    uint32_t size;
+    uint32_t size; /* headerless allocation in bytes, or zero for ordinary storage */
     Obj *next;
 };
 
@@ -3333,6 +3337,33 @@ static void recycle(Mem *m, MemHdr *h, bool array) {
     } else {
         free(h);
     }
+}
+
+/* The heap already links every object and records its size. Only idle blocks need a
+ * MemHdr, which fits inside the vacated object. The spare lists take payload sizes. */
+static void *mem_take_object(Mem *m, size_t *bytes) {
+    /* Charge the entire slot, including any space reserved for reuse. */
+    size_t n = *bytes;
+    if (n <= MAX_UNITS * 16)
+        n = system_size(n);
+    if (!may_alloc(m, n))
+        mem_oom(m);
+    MemHdr *h = take_spare(m, n - sizeof *h, false);
+    if (!h) {
+        h = try_system_block(m, n);
+        if (!h)
+            mem_oom(m);
+    }
+    charge(m, 0, n);
+    *bytes = n;
+    return h;
+}
+
+static void mem_give_object(Mem *m, void *p, size_t n) {
+    MemHdr *h = p;
+    charge(m, n, 0);
+    h->size = n - sizeof *h;
+    recycle(m, h, false);
 }
 
 static void *alloc_block(Mem *m, size_t n, bool array) {
@@ -56886,14 +56917,17 @@ static int vm_disasm(const Proto *p, char *out, size_t cap) {
 /* ---- heap ---- */
 
 /* Only the first `clear` bytes are zeroed. Never collects: a new object that nothing refers to yet
- * is safe until the next safe point. 32 stands for the bookkeeping of the allocator. */
+ * is safe until the next safe point. Small objects without space for an idle list header and
+ * objects too large for Obj.size retain the ordinary allocation header. */
 static inline Obj *alloc_object(VM *vm, size_t n, size_t clear, int kind) {
-    Obj *o = mem_alloc(&vm->mem, n);
+    bool own = n >= sizeof(MemHdr) && n <= UINT32_MAX;
+    Obj *o = own ? mem_take_object(&vm->mem, &n) : mem_alloc(&vm->mem, n);
     memset(o, 0, clear);
+    o->size = own ? (uint32_t)n : 0;
     o->kind = (uint8_t)kind;
     o->next = vm->heap;
     vm->heap = o;
-    vm->bytes += n + 32;
+    vm->bytes += n + (own ? 0 : sizeof(MemHdr));
     return o;
 }
 
@@ -56951,7 +56985,10 @@ static void free_object(VM *vm, Obj *o) {
     default:
         break;
     }
-    mem_free(&vm->mem, o);
+    if (o->size)
+        mem_give_object(&vm->mem, o, o->size);
+    else
+        mem_free(&vm->mem, o);
 }
 
 /* ---- the collector ----
@@ -59957,18 +59994,22 @@ static void vm_init(VM *vm) {
     vm->a_value = atom(vm->at, "value");
 }
 
-/* Ends what reaches outside: threads, files and the pointers of the host. The memory itself goes
- * with mem_free_all, which knows nothing of drop functions. */
+/* End external ownership and release the headerless allocations. mem_free_all follows
+ * immediately and settles the entire outstanding charge with the parent, if any. */
 static void vm_release(VM *vm) {
     threads_drop(vm);
     errs_flush(vm, true);
     buf_free(&vm->errs);
     files_close(vm);
-    for (Obj *o = vm->heap; o; o = o->next) {
+    while (vm->heap) {
+        Obj *o = vm->heap;
+        vm->heap = o->next;
         if (o->kind == O_NATIVE)
             drop_native(vm, (NativeO *)o);
         else if (o->kind == O_PROCESS)
             os_close_process(o);
+        if (o->size)
+            free(o);
     }
 }
 
