@@ -262,14 +262,14 @@ static Type *type_of_declaration(Compiler *c, Decl *d) {
 static Pat *type_constant_pattern(PCtx *x, Expr *e, Type *t, bool *mutable, bool quiet) {
     Compiler *c = x->c;
     TypeTry q = {.e = e, .t = t};
-    bool untyped = c->untyped;
-    c->untyped = true;
+    bool untyped = c->typing.untyped;
+    c->typing.untyped = true;
     bool ok = true;
     if (quiet)
         ok = attempt(c, try_expression, &q);
     else
         try_expression(c, &q);
-    c->untyped = untyped;
+    c->typing.untyped = untyped;
     if (!ok)
         return NULL;
 
@@ -987,11 +987,11 @@ static const char *describe_subject_path(Compiler *c, Subject *s) {
     return hx_sprintf(c->k, "%s:%s:%d", up, s->ctor ? s->ctor->name->s : "", s->index);
 }
 
-/* Compiler.null_places: the parts that some pattern compares with null. There a test for anything
- * else has to exclude null first. */
+/* TypingState.null_places: the parts that some pattern compares with null. There a test for
+ * anything else has to exclude null first. */
 static void collect_null_places(Compiler *c, Pat *p, const char *at) {
     if (is_null_pattern(p)) {
-        VPUSH(CA(c), &c->null_places, ATOM(c, at));
+        VPUSH(CA(c), &c->typing.null_places, ATOM(c, at));
         return;
     }
     if (p->k == P_EXTRACT)
@@ -1011,11 +1011,11 @@ static void collect_null_places(Compiler *c, Pat *p, const char *at) {
 }
 
 static bool is_null_place(Compiler *c, Subject *s) {
-    if (!c->null_places.n)
+    if (!c->typing.null_places.n)
         return false;
     const Atom *place = ATOM(c, describe_subject_path(c, s));
-    for (int i = 0; i < c->null_places.n; i++) {
-        if (c->null_places.v[i] == place)
+    for (int i = 0; i < c->typing.null_places.n; i++) {
+        if (c->typing.null_places.v[i] == place)
             return true;
     }
     return false;
@@ -1092,7 +1092,7 @@ static TExpr *make_constructor_test(Compiler *c, Pat *p, Subject *s) {
     case C_CONST:
         if (p->e->k == X_THIS)
             FAIL(c, ERR_PATTERN, p->pos, "Unsupported constant");
-        if (!c->has_catch_all && p->e->k == X_BOOL && !p->e->i && ty_is_null(c, s->e->t)) {
+        if (!c->typing.has_catch_all && p->e->k == X_BOOL && !p->e->i && ty_is_null(c, s->e->t)) {
             /* The other half of a complete Bool switch takes null as well: !(value == true) */
             TExpr *negation = tx(c, X_UNOP, c->t_bool, p->pos);
             negation->op = OP_NOT;
@@ -1106,13 +1106,13 @@ static TExpr *make_constructor_test(Compiler *c, Pat *p, Subject *s) {
     case C_ENUM: {
         const Decl *owner = p->f->owner;
         bool only_one = owner->statics.n == 1 && !p->n && !(owner->flags & DF_EXTERN);
-        if (only_one && !c->null_pattern_count && !ty_is_null(c, s->e->t))
+        if (only_one && !c->typing.null_pattern_count && !ty_is_null(c, s->e->t))
             return do_then(c, s->e, tx_bool(c, true, p->pos),
                            p->pos); /* it could be nothing else */
         TExpr *test = tx(c, X_ENUM_IS, c->t_bool, s->e->pos);
         test->a = s->e;
         test->fld = p->f;
-        test->flag = c->null_pattern_count > 0 && (!s->up || ty_is_null(c, s->e->t));
+        test->flag = c->typing.null_pattern_count > 0 && (!s->up || ty_is_null(c, s->e->t));
         return test;
     }
     case C_ARRAY:
@@ -1201,7 +1201,7 @@ static TExpr *lower_pattern(Compiler *c, Pat *p, Subject *s) {
         }
     }
     /* The parts of null must not be looked at. */
-    if (test && ((c->has_catch_all && ty_is_null(c, s->e->t)) || is_null_place(c, s))) {
+    if (test && ((c->typing.has_catch_all && ty_is_null(c, s->e->t)) || is_null_place(c, s))) {
         TExpr *not_null = tx_binop(c, OP_NEQ, s->e, tx_null(c, p->pos), c->t_bool, p->pos);
         test = and_then(c, not_null, test);
     }
@@ -2956,10 +2956,10 @@ static TExpr *emit_switch(Tree *t, Node *x, const PendingFetch *pending) {
     TExpr *r = complete ? NULL : emit_node(t, x->other, pending);
     for (int i = x->n - 1; i >= 0; i--) {
         TExpr *yes = emit_node(t, x->branches[i].node, pending);
-        c->has_catch_all = !complete || x->branches[0].node == x->branches[1].node;
+        c->typing.has_catch_all = !complete || x->branches[0].node == x->branches[1].node;
         TExpr *test = make_constructor_test(c, x->branches[i].con, x->s);
         r = make_if(c, test, yes, r);
-        c->has_catch_all = false;
+        c->typing.has_catch_all = false;
     }
     return in_order(c, fetched, r);
 }
@@ -3306,7 +3306,7 @@ static void type_case_parts(Compiler *c, void *ud) {
     TypedCase *out = k->out;
     out->pat = type_pattern(k->x, k->pattern, k->t);
     if (has_null_pattern(out->pat))
-        c->null_pattern_count++;
+        c->typing.null_pattern_count++;
     close_params(c, k->x->scopes, k->x->nscopes);
     close_params(c, k->x->ctors.v, k->x->ctors.n);
     if (k->guard)
@@ -3681,10 +3681,10 @@ static TExpr *emit_tree(Tree *t, Node *root) {
     Compiler *c = t->c;
     t->pick = new_var(c, ATOM(c, "`case"), c->t_int, t->pos);
     t->pick->declared = true;
-    bool open = c->has_catch_all;
-    c->has_catch_all = false;
+    bool open = c->typing.has_catch_all;
+    c->typing.has_catch_all = false;
     TExpr *r = emit_node(t, root, NULL);
-    c->has_catch_all = open;
+    c->typing.has_catch_all = open;
     return t->budget < 0 ? NULL : r;
 }
 
@@ -3776,13 +3776,13 @@ static TExpr *lower_switch(Switch *s, const Tree *t, TExpr *tree) {
 
     /* make_constructor_test() and lower_pattern() read these. Lowering can type other
      * functions with switches of their own, so the state of an outer switch has to come back. */
-    bool has_catch_all = c->has_catch_all;
-    NullPlaces null_places = c->null_places;
-    c->null_places = (NullPlaces){0};
-    c->has_catch_all = false;
+    bool has_catch_all = c->typing.has_catch_all;
+    NullPlaces null_places = c->typing.null_places;
+    c->typing.null_places = (NullPlaces){0};
+    c->typing.has_catch_all = false;
     for (int i = 0; i < s->ncases; i++) {
         collect_null_places(c, s->cases[i].pat, "0");
-        c->has_catch_all |= !s->cases[i].guard && takes_everything(s->cases[i].pat);
+        c->typing.has_catch_all |= !s->cases[i].guard && takes_everything(s->cases[i].pat);
     }
 
     s->out->cases = arena_alloc(CA(c), sizeof(TCase) * (size_t)(s->ncases + 1));
@@ -3791,8 +3791,8 @@ static TExpr *lower_switch(Switch *s, const Tree *t, TExpr *tree) {
     else
         lower_cases_in_order(s);
 
-    c->null_places = null_places;
-    c->has_catch_all = has_catch_all;
+    c->typing.null_places = null_places;
+    c->typing.has_catch_all = has_catch_all;
 
     if (tree)
         return assemble_tree_switch(s, decls, tree);
@@ -3816,10 +3816,10 @@ TExpr *type_switch(Compiler *c, Expr *e, WithType w) {
 
     /* 2. patterns, guards and bodies */
     CaseType want = choose_case_type(c, w);
-    int null_pattern_count = c->null_pattern_count; /* of the switch around this one */
-    c->null_pattern_count = 0;
+    int null_pattern_count = c->typing.null_pattern_count; /* of the switch around this one */
+    c->typing.null_pattern_count = 0;
     if (!type_cases(&s, want.w)) {
-        c->null_pattern_count = null_pattern_count;
+        c->typing.null_pattern_count = null_pattern_count;
         return broken_switch(&s, w);
     }
     s.pre = arena_alloc(CA(c), sizeof(TExpr *) * (size_t)(s.values.n + 2));
@@ -3848,13 +3848,13 @@ TExpr *type_switch(Compiler *c, Expr *e, WithType w) {
     if (c->cross && root) {
         TExpr *shape = shape_tree(&tree, root, s.out->t, s.pre, s.npre);
         if (shape) {
-            c->null_pattern_count = null_pattern_count;
+            c->typing.null_pattern_count = null_pattern_count;
             return shape;
         }
     }
     TExpr *decision = needs_tree_order(&s, &tree, root) ? emit_tree(&tree, root) : NULL;
     TExpr *r = lower_switch(&s, &tree, decision);
-    c->null_pattern_count = null_pattern_count;
+    c->typing.null_pattern_count = null_pattern_count;
     return r;
 }
 
@@ -3883,8 +3883,8 @@ TExpr *type_match(Compiler *c, Expr *subject, Expr *pat, Pos p) {
     Values values = type_values(c, subject, true);
     ExprVec pats = {0};
     VPUSH(CA(c), &pats, pat);
-    int null_pattern_count = c->null_pattern_count;
-    c->null_pattern_count = 0;
+    int null_pattern_count = c->typing.null_pattern_count;
+    c->typing.null_pattern_count = 0;
     TypedCase only = {0};
     type_case(c, values.t, &pats, NULL, NULL, WNONE, true, p, &only);
     int npre = 0;
@@ -3908,16 +3908,16 @@ TExpr *type_match(Compiler *c, Expr *subject, Expr *pat, Pos p) {
         Node *root = build_node(&answer, &rows, s, values.n, tuple);
         TExpr *shape = shape_tree(&answer, root, c->t_bool, pre, npre);
         if (shape) {
-            c->null_pattern_count = null_pattern_count;
+            c->typing.null_pattern_count = null_pattern_count;
             return shape;
         }
     }
 
-    bool has_catch_all = c->has_catch_all;
-    c->has_catch_all = true;
+    bool has_catch_all = c->typing.has_catch_all;
+    c->typing.has_catch_all = true;
     TExpr *cond = lower_case_pattern(c, only.pat, s, values.n);
-    c->has_catch_all = has_catch_all;
-    c->null_pattern_count = null_pattern_count;
+    c->typing.has_catch_all = has_catch_all;
+    c->typing.null_pattern_count = null_pattern_count;
 
     TExpr *sw = tx(c, X_SWITCH, c->t_bool, p);
     sw->cases = ANEW(CA(c), TCase);

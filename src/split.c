@@ -145,10 +145,10 @@ static bool expand_method(Split *s, TExpr *call) {
     TExpr *direct = ANEW(CA(c), TExpr);
     *direct = *call;
     direct->a = member;
-    const bool before = c->splitting;
-    c->splitting = true;
+    const bool before = c->typing.splitting;
+    c->typing.splitting = true;
     TExpr *body = inlined_call(c, direct);
-    c->splitting = before;
+    c->typing.splitting = before;
     if (!body)
         return false;
     s->depth++;

@@ -229,12 +229,12 @@ static bool guard_service(VM *vm, Service fn, Value *a, int n, Value *ret) {
     int temps = vm->ntemps;
     MacCtx *cur = m->cur;
     int depth = m->depth;
-    Atom *arg_name = c->arg_name;
+    Atom *arg_name = c->typing.arg_name;
     vm->gc_off = true;
     m->want = NULL;
-    c->arg_name = NULL;
+    c->typing.arg_name = NULL;
     bool ok = attempt(c, run_service, &call);
-    c->arg_name = arg_name;
+    c->typing.arg_name = arg_name;
     m->cur = cur;
     m->depth = depth;
     vm->ntemps = temps;
@@ -2048,8 +2048,8 @@ static TExpr *assigned_place(Compiler *c, TExpr *e, TExpr **out, int *nout) {
 
 /* The tree that stands for the call e of the function fn, NULL when the call stays. */
 static TExpr *expanded_call(Compiler *c, TExpr *e, TFunc *fn, bool is_ctor) {
-    const bool splitting = c->splitting;
-    c->splitting = false;
+    const bool splitting = c->typing.splitting;
+    c->typing.splitting = false;
     const int hidden = e->flag; /* the receiver of an abstract is the first argument */
     const int n = fn->nargs;
     Inlining in = {.c = c,
@@ -2120,9 +2120,14 @@ static TExpr *expanded_call(Compiler *c, TExpr *e, TFunc *fn, bool is_ctor) {
         const bool has_default = !missing && def && def->k != X_NULL;
         if (has_default && !is_literal(def))
             return NULL;
-        for (TExpr *inner; arg->k == X_CALL && (c->inline_depth++, inner = inlined_call(c, arg),
-                                                                   c->inline_depth--, inner);)
+        while (arg->k == X_CALL) {
+            c->typing.inline_depth++;
+            TExpr *inner = inlined_call(c, arg);
+            c->typing.inline_depth--;
+            if (!inner)
+                break;
             arg = inner;
+        }
         Type *want = i < 0 ? arg->t : inlined_type(&in, fn->args[i].v->type);
         /* a target where numbers cannot be null needs no test, but a variable of the exact type */
         const bool is_number = c->cross && !is_self && is_never_null(c, want);
@@ -2209,9 +2214,9 @@ static TExpr *expanded_call(Compiler *c, TExpr *e, TFunc *fn, bool is_ctor) {
     if (is_cast && inside)
         value = unchecked_cast(c, value, e->t);
     if (nout && c->cross && !list && value->k == X_CALL) {
-        c->inline_depth++;
+        c->typing.inline_depth++;
         TExpr *inner = inlined_call(c, value);
-        c->inline_depth--;
+        c->typing.inline_depth--;
         value = inner ? inner : value;
     }
     if (nout && c->cross && !list && value->k == X_BLOCK && value->nargs) {
@@ -2233,7 +2238,7 @@ static TExpr *expanded_call(Compiler *c, TExpr *e, TFunc *fn, bool is_ctor) {
 }
 
 TExpr *inlined_call(Compiler *c, TExpr *e) {
-    TFunc *fn = c->inline_depth < MAX_INLINE_DEPTH ? shown_inline(c, e) : NULL;
+    TFunc *fn = c->typing.inline_depth < MAX_INLINE_DEPTH ? shown_inline(c, e) : NULL;
     return fn && fn->body ? expanded_call(c, e, fn, false) : NULL;
 }
 
@@ -2255,9 +2260,9 @@ TExpr *inlined_ctor(Compiler *c, TExpr *made, TExpr *self) {
 static Value tx_val(Mac *m, TExpr *e, bool called);
 
 static Value inlined_val(Mac *m, TExpr *e, bool called) {
-    C->inline_depth++;
+    C->typing.inline_depth++;
     Value v = tx_val(m, e, called);
-    C->inline_depth--;
+    C->typing.inline_depth--;
     return v;
 }
 
@@ -3180,7 +3185,7 @@ static TExpr *type_in_context(Mac *m, Value v) {
         c->sc = m->cur->build ? m->cur->build->mod->scope : c->root->scope;
     Local *locals = c->locals;
     Expr *syntax = un_expr(m, v, m->cur->pos);
-    bool reflect = c->reflect_expr;
+    bool reflect = c->typing.reflect_expr;
     bool caught = c->k->caught;
 
     ErrFrame fr;
@@ -3188,18 +3193,18 @@ static TExpr *type_in_context(Mac *m, Value v) {
     if (mem_setjmp(fr.jb)) {
         TRY_END(c, fr);
         c->k->caught = caught;
-        c->reflect_expr = reflect;
+        c->typing.reflect_expr = reflect;
         c->locals = locals;
         c->fn = outer;
         hx_rethrow(c->k);
     }
     c->k->caught = true; /* the script may catch the error */
-    c->reflect_expr = true;
+    c->typing.reflect_expr = true;
     const int values = c->type_values.n;
     TExpr *e = type_expr(c, syntax, WVAL);
     c->type_values.n = values; /* a script may look at an abstract as a value */
     TRY_END(c, fr);
-    c->reflect_expr = reflect;
+    c->typing.reflect_expr = reflect;
     c->k->caught = caught;
     c->locals = locals;
     c->fn = outer;
@@ -4277,10 +4282,10 @@ static bool is_constant_syntax(Expr *e) {
 static Value convert_syntax(Mac *m, Compiler *c, const TArg *param, Expr *e, Pos p) {
     if (param->name && (e->k == E_ARRAYDECL || e->k == E_OBJECT) && is_constant_syntax(e)) {
         /* a constant has to be a well typed value of its own */
-        Atom *outer = c->arg_name;
-        c->arg_name = param->name;
+        Atom *outer = c->typing.arg_name;
+        c->typing.arg_name = param->name;
         type_expr(c, plain_literal(c, e), WVAL);
-        c->arg_name = outer;
+        c->typing.arg_name = outer;
     }
     /* a context for the conversion alone, enter_macro() comes later */
     MacCtx x = {.up = m->cur, .c = c, .pos = p, .base = m->vm->nframes};
@@ -4668,12 +4673,12 @@ Expr *macro_expand(Compiler *c, Field *f, ExprVec *args, TExpr *this_e, WithType
 
 /* The answer is typed in place of the call, which may expand further macros. */
 TExpr *macro_call(Compiler *c, Field *f, ExprVec *args, TExpr *this_e, WithType w, Pos p) {
-    if (++c->macro_depth > 200)
+    if (++c->typing.macro_depth > 200)
         FAIL(c, ERR_LIMIT, p, MSG_MACRO_TOO_DEEP);
     if (c->mac)
         before_typing(c->mac);
     TExpr *r = type_expr(c, macro_expand(c, f, args, this_e, w, p), w);
-    c->macro_depth--;
+    c->typing.macro_depth--;
     return r;
 }
 
@@ -4996,7 +5001,7 @@ static Type *run_type_macro(Compiler *c, Expr *call, MacCtx *x, Scope *s) {
 Type *macro_type_call(Compiler *c, Decl *d, Expr *arg, Scope *s, Pos p) {
     if (!arg || arg->k != E_ARRAYDECL || arg->args.n != 1 || arg->args.v[0]->k != E_CALL)
         FAIL(c, ERR_MACRO_CONTEXT, p, "MacroType requires a single expression call parameter");
-    MacCtx x = {.c = c, .pos = p, .used = d, .nrest = -1, .args = c->new_args};
+    MacCtx x = {.c = c, .pos = p, .used = d, .nrest = -1, .args = c->typing.new_args};
     return run_type_macro(c, arg->args.v[0], &x, s);
 }
 
@@ -5014,7 +5019,7 @@ Type *macro_generic(Compiler *c, Decl *d, Type *t, Type **rest, int nrest, Scope
         .local = t,
         .rest = rest,
         .nrest = nrest,
-        .args = c->new_args,
+        .args = c->typing.new_args,
     };
     return run_type_macro(c, b->params.v[0], &x, s);
 }

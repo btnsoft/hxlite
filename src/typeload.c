@@ -1312,7 +1312,7 @@ static void add_parent_imports(Compiler *c, Module *m) {
  * names and parents yet, and the fields of a new module may lead to them. The outermost one takes
  * all that came up, the imported ones first. */
 static void build_late_modules(Compiler *c) {
-    while (!c->importing && c->late_modules.n) {
+    while (!c->typing.importing && c->late_modules.n) {
         Module *next = c->late_modules.v[0];
         c->late_modules.n--;
         memmove(c->late_modules.v, c->late_modules.v + 1,
@@ -1362,7 +1362,7 @@ void module_ready(Compiler *c, Module *m) {
     if (m->state)
         return;
     m->state = 1;
-    c->importing++;
+    c->typing.importing++;
     add_parent_imports(c, m);
     for (int i = 0; i < m->ast->decls.n; i++) {
         TypeDecl *td = m->ast->decls.v[i];
@@ -1374,7 +1374,7 @@ void module_ready(Compiler *c, Module *m) {
     m->turn = ++c->turns;
     for (int i = 0; i < m->imports.n; i++)
         recover(c, try_static_import, &(ImportWork){.m = m, .i = i});
-    c->importing--;
+    c->typing.importing--;
     catch_up_fields(c, m);
 }
 
@@ -1948,7 +1948,7 @@ static _Noreturn void fail_missing_path(Compiler *c, const TypePath *tp) {
 /* A private type is open to its own module and to code marked with @:access or @:privateAccess.
  * Nothing is reported on top of an earlier error. */
 static void check_type_access(Compiler *c, const Scope *s, const Decl *d, Pos pos) {
-    if (!(d->flags & DF_PRIVATE) || d->mod == s->mod || c->priv_access || c->k->diag.set)
+    if (!(d->flags & DF_PRIVATE) || d->mod == s->mod || c->typing.priv_access || c->k->diag.set)
         return;
     if (s->cls && (meta_has(s->cls->meta, ":access") || meta_has(s->cls->meta, ":privateAccess")))
         return;
@@ -2272,7 +2272,7 @@ static void extend_struct(Compiler *c, Type *into, Type *from, Pos p, bool inter
     Decl *loading = NULL;
     if (direct->k == TY_INST && direct->i.d->k == D_TYPEDEF && direct->i.d->busy)
         loading = direct->i.d;
-    if (loading && c->struct_depth > loading->busy_depth) {
+    if (loading && c->typing.struct_depth > loading->busy_depth) {
         /* inside a field of the typedef itself: filled in once that is known */
         VPUSH(CA(c), &c->late_ext, ((LateExt){into, from, loading, p}));
         return;
@@ -2349,10 +2349,10 @@ static Type *load_structure(Compiler *c, Scope *s, CType *t) {
         extend_struct(c, r, load_tpath(c, s, t->ext.v[i], false), t->ext.v[i]->pos, false);
     for (int i = 0; i < t->fields.n; i++) {
         FieldDecl *fd = t->fields.v[i];
-        c->struct_depth++;
+        c->typing.struct_depth++;
         Field *f = load_struct_field(c, s, fd);
         Field *known = anon_field(r->an, f->name);
-        c->struct_depth--;
+        c->typing.struct_depth--;
         if (!known) {
             VPUSH(CA(c), &r->an->f, f);
             continue;
@@ -3701,7 +3701,7 @@ static void add_type_usings(Compiler *c, Decl *d, Expr *e) {
 /* What the declaration line says: parents, the underlying type or the target of a typedef. */
 static void build_header(Compiler *c, Decl *d) {
     d->busy = true;
-    d->busy_depth = c->struct_depth;
+    d->busy_depth = c->typing.struct_depth;
     if (d->k == D_CLASS || d->k == D_INTERFACE)
         class_header(c, d);
     else if (d->k == D_ABSTRACT)
@@ -3753,9 +3753,9 @@ void ensure(Compiler *c, Decl *d, int phase) {
                 FAIL(c, ERR_RECURSIVE_TYPE, d->pos, MSG_RECURSIVE_TYPEDEF);
             return;
         }
-        c->importing++;
+        c->typing.importing++;
         build_header(c, d);
-        c->importing--;
+        c->typing.importing--;
         build_late_modules(c);
     }
     if (phase >= PH_FIELDS && d->phase == PH_HEADER) {
@@ -4067,9 +4067,9 @@ static void build_signature(Compiler *c, Field *f) {
 static void resolve_signature(Compiler *c, Field *f) {
     Scope *scope = c->sc;
     const int trying = begin_declaration(c);
-    c->importing++;
+    c->typing.importing++;
     build_signature(c, f);
-    c->importing--;
+    c->typing.importing--;
     c->sc = scope;
     build_late_modules(c);
     end_declaration(c, trying);
@@ -4091,7 +4091,7 @@ Type *field_type(Compiler *c, Field *f) {
         FAIL(c, ERR_RECURSIVE_TYPE, f->npos, MSG_SIGNATURE_LOOP);
     if (f->body == BODY_NONE && f->owner && f->ast) {
         /* reading a field types its body or value first */
-        bool early = has_untyped_body(f) && c->bodies && c->depth_typing < 90 &&
+        bool early = has_untyped_body(f) && c->bodies && c->typing.depth_typing < 90 &&
                      !(f->owner->flags & DF_STD) && f->owner->phase >= PH_FIELDS;
         if (early) /* its class may have been loaded only now */
             ensure(c, f->owner, PH_CHECKED);

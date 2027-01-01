@@ -388,7 +388,7 @@ void check_specialization(Compiler *c, Type *source, Type *target, Pos p) {
 static void use_super_as_is(Compiler *c, Decl *d);
 
 static void enter_instance(Compiler *c, Pos p, const Atom *name) {
-    if (++c->generic_depth > MAX_NESTED_INSTANCES)
+    if (++c->typing.generic_depth > MAX_NESTED_INSTANCES)
         FAIL(c, ERR_GENERIC, p, "Too many nested specializations of %s", name->s);
 }
 
@@ -510,7 +510,7 @@ Decl *generic_class(Compiler *c, Type *t, Pos p) {
     if (g->ctor)
         generic_walk_field(c, g->ctor);
     c->sc = scope;
-    c->generic_depth--;
+    c->typing.generic_depth--;
     return g;
 }
 
@@ -586,7 +586,7 @@ static Field *generic_field(Compiler *c, Field *f, Type **args, Type *host, Pos 
         g->expr->fn->name = name;
     generic_walk_field(c, g);
     c->sc = scope;
-    c->generic_depth--;
+    c->typing.generic_depth--;
     return g;
 }
 
@@ -736,7 +736,7 @@ static Field *instance_for_call(Compiler *c, Field *f, const TParams *ps, Type *
         g->expr->fn->name = f->name;
     generic_walk_field(c, g);
     c->sc = scope;
-    c->generic_depth--;
+    c->typing.generic_depth--;
     return g;
 }
 

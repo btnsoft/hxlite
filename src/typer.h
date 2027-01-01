@@ -82,7 +82,7 @@ typedef struct FnCtx {
     bool is_static;
     bool in_loop;
     bool is_ctor;
-    bool is_impl;     /* instance function of an abstract: `this` is Compiler.this_var */
+    bool is_impl;     /* instance function of an abstract: `this` is TypingState.this_var */
     bool in_init;     /* no function at all but the initializer of a field */
     bool saw_return;  /* a return with a value was typed */
     bool loop_around; /* inline local function declared in a loop: break and continue may mean the
@@ -249,6 +249,43 @@ typedef VEC(Atom *) NullPlaces;
 
 /* ---- the compiler ---- */
 
+/* What surrounds the expression being typed. Code that changes a member for a part of an expression
+ * puts it back after that part. When an error cuts that short, attempt() and recover() put back all
+ * of them at once, so a new piece of such state belongs here. */
+typedef struct TypingState {
+    Type *this_type;
+    Var *this_var;          /* abstract implementation receiver */
+    Atom *arg_name;         /* argument being typed, NULL outside of calls */
+    ExprVec *new_args;      /* arguments of the "new" whose type is being resolved */
+    NullPlaces null_places; /* where null patterns look, see describe_subject_path */
+    int null_pattern_count; /* null patterns seen in the switch being typed */
+    int bypass;             /* open @:bypassAccessor marks */
+    int trying;             /* calls of attempt() around the code being typed */
+
+    /* how deep the work is nested */
+    int depth_typing;       /* bodies and declarations being worked on inside each other */
+    int importing;          /* imports, headers and signatures being worked on */
+    int macro_depth;        /* nested macro calls */
+    int generic_depth;      /* specializations being made inside each other */
+    int struct_depth;       /* fields of structure types being loaded */
+    int inline_depth;       /* calls of inline functions replaced inside each other */
+
+    bool untyped;
+    bool priv_access;       /* private fields may be used */
+    bool eq_under;          /* equality looks through abstracts */
+    bool arg_opt;           /* the argument being typed is optional */
+    bool arg_shown;         /* errors now are about code inside of it, not about the call */
+    bool in_default;        /* the default of a parameter is being typed */
+    bool no_dyn_cast;       /* Dynamic does not unify with other types */
+    bool folding;           /* an inline variable gets its value: matches and blocks count */
+    bool fn_value_ok;       /* a function without a name may stand here as a statement */
+    bool op_target;         /* the left of a compound assignment is being resolved */
+    bool has_catch_all;     /* the switch being lowered has a branch for everything else */
+    bool any_params;        /* fresh type parameters go without their constraints */
+    bool reflect_expr;      /* Context.typeExpr sees syntax before simplification */
+    bool splitting;         /* the inlined method belongs to an object that split.c takes apart */
+} TypingState;
+
 /* One compilation. A program with macros has two of them: `macro` compiles the code that runs
  * during the compilation, `main` leads back from there. */
 struct Compiler {
@@ -273,11 +310,7 @@ struct Compiler {
     int wanted;    /* counts those that were needed later on */
     Compiler *macro, *main;
     struct Mac *mac;
-    int macro_depth;   /* nested macro calls */
-    int inline_depth;  /* calls of inline functions replaced inside each other */
     bool may_split;    /* split.c has not run yet */
-    bool splitting;    /* the inlined method belongs to an object that split.c takes apart */
-    bool reflect_expr; /* Context.typeExpr sees syntax before simplification */
     struct HxlVM *vm;
 
     /* modules and declarations */
@@ -286,7 +319,6 @@ struct Compiler {
     Atom *absent[512]; /* see load_module */
     VEC(Module *) modlist;
     VEC(Module *) late_modules; /* loaded while importing was set, their fields are still to do */
-    int importing;              /* imports, headers and signatures being worked on */
     VEC(Decl *) decls;
 
     /* the types of the language */
@@ -300,36 +332,18 @@ struct Compiler {
     VEC(TypeChange) trail;                     /* what inference has settled, for trail_undo() */
     VEC(UErr) ue;                              /* last unification failure, innermost first */
     VEC(UPair) ustack, estack, vstack, astack; /* pairs being compared: recursive types end here */
-    bool eq_under;                             /* equality looks through abstracts */
     VEC(Type *) pr_monos; /* unknown types named in the current message; reset before each one */
     int next_mono, next_var;
 
     /* expression typing state */
+    TypingState typing;
     Scope *sc;
     FnCtx *fn; /* NULL outside of functions and initializers */
     Local *locals;
-    int bypass; /* open @:bypassAccessor marks */
-    bool untyped;
-    bool priv_access; /* private fields may be used */
-    Type *this_type;
-    Var *this_var;            /* abstract implementation receiver */
-    bool in_default;          /* the default of a parameter is being typed */
-    bool no_dyn_cast;         /* Dynamic does not unify with other types */
-    bool folding;             /* an inline variable gets its value: matches and blocks count */
     void *codegen;            /* the Gen of code.c, kept for bodies that are added later */
-    int depth_typing;         /* bodies and declarations being worked on inside each other */
     VEC(Atom *) lost_names;   /* missing for a reason that is noted as an error already */
-    int trying;               /* calls of attempt() around the code being typed */
     bool bodies;              /* every signature is known, bodies are being typed */
     VEC(Field *) cast_fields; /* implicit casts being applied */
-    Atom *arg_name;           /* argument being typed, NULL outside of calls */
-    bool arg_opt;             /* that argument is optional */
-    bool arg_shown;           /* errors now are about code inside of it, not about the call */
-    bool fn_value_ok;         /* a function without a name may stand here as a statement */
-    ExprVec *new_args;        /* arguments of the "new" whose type is being resolved */
-    bool has_catch_all;       /* the switch being lowered has a branch for everything else */
-    NullPlaces null_places;   /* where null patterns look, see describe_subject_path */
-    bool any_params;          /* fresh type parameters go without their constraints */
 
     /* the program and what macros have changed about it */
     bool init_done;        /* the calls given on the command line are over */
@@ -349,14 +363,11 @@ struct Compiler {
     int hooks;              /* bit set of MacroEvent: 1 << event for each one macros listen to */
 
     /* more typing state */
-    bool op_target;   /* the left of a compound assignment is being resolved */
-    int struct_depth; /* fields of structure types being loaded */
     struct {
         Pos pos;
         const char *code, *text;
     } late;                 /* wrong typedefs, told after the mistakes in signatures */
     VEC(LateExt) late_ext;  /* structures extending a typedef that is still loading */
-    int null_pattern_count; /* null patterns seen in the switch being typed */
 
     /* what can only be decided later */
     VEC(LateCheck) late_checks;
@@ -369,7 +380,6 @@ struct Compiler {
     VEC(Anon *) literals;
     VEC(GenericUse) generic_types; /* uses of @:generic classes, see generic_finish() */
     VEC(BoundType) bound_types;    /* written types whose parameters have constraints to meet */
-    int generic_depth;             /* specializations being made inside each other */
     VEC(TypeValueUse) type_values; /* abstracts used as values */
     VEC(Var *) open_vars;          /* locals of a type still unknown at their declaration */
     VEC(LateString) late_strings;
@@ -412,8 +422,8 @@ static inline bool macro_listens(const Compiler *c, MacroEvent event) {
  * argument of a call also says which one. */
 #define FAIL(c, code, ...) (NAME_ARGUMENT(c), hx_fail((c)->k, code, __VA_ARGS__))
 #define NAME_ARGUMENT(c)                                                                           \
-    ((c)->k->arg = (c)->arg_name ? (c)->arg_name->s : NULL, (c)->k->arg_opt = (c)->arg_opt,        \
-     (c)->k->arg_shown = (c)->arg_shown)
+    ((c)->k->arg = (c)->typing.arg_name ? (c)->typing.arg_name->s : NULL,                          \
+     (c)->k->arg_opt = (c)->typing.arg_opt, (c)->k->arg_shown = (c)->typing.arg_shown)
 
 /* The same for a mistake that does not keep the code after it from being checked: notes the error
  * and returns, unless can_go_on() says no. */

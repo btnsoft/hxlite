@@ -817,11 +817,11 @@ void check_setter(Compiler *c, Field *f) {
         return;
     /* an error here is not about the argument being typed */
     Scope *old = c->sc;
-    Atom *arg = c->arg_name;
+    Atom *arg = c->typing.arg_name;
     c->sc = scope_new(c, d->mod, d, NULL, tp_push(c, &d->params, NULL));
-    c->arg_name = NULL;
+    c->typing.arg_name = NULL;
     check_accessor(c, d, f, true, true);
-    c->arg_name = arg;
+    c->typing.arg_name = arg;
     c->sc = old;
 }
 

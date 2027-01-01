@@ -224,10 +224,10 @@ char *unify_message(Compiler *c, const char **code) {
 
 /* The line about the argument being typed, "" outside of calls. */
 const char *arg_note(Compiler *c) {
-    if (!c->arg_name)
+    if (!c->typing.arg_name)
         return "";
-    return hx_sprintf(c->k, "\nFor %sfunction argument '%s'", c->arg_opt ? "optional " : "",
-                      c->arg_name->s);
+    return hx_sprintf(c->k, "\nFor %sfunction argument '%s'", c->typing.arg_opt ? "optional " : "",
+                      c->typing.arg_name->s);
 }
 
 /* Puts the reason why a does not unify with b into c->k->diag. */
@@ -251,7 +251,7 @@ _Noreturn void unify_fail(Compiler *c, Type *a, Type *b, Pos p) {
 /* The mismatch of an argument ends the call, any other leaves the types as they are written. */
 static void report_mismatch(Compiler *c, Type *a, Type *b, Pos p) {
     describe_mismatch(c, a, b, p);
-    if (c->arg_name)
+    if (c->typing.arg_name)
         hx_rethrow(c->k);
     go_on_or_leave(c);
 }
@@ -263,13 +263,13 @@ void unify_or_raise(Compiler *c, Type *a, Type *b, Pos p) {
 
 /* Untyped code may put anything anywhere, except into the arguments of a call. */
 void unify_or_fail(Compiler *c, Type *a, Type *b, Pos p) {
-    if (!ty_unify(c, a, b) && !c->untyped)
+    if (!ty_unify(c, a, b) && !c->typing.untyped)
         report_mismatch(c, a, b, p);
 }
 
 /* What does not fit into a pattern makes the case useless, so nothing goes on with it. */
 void unify_pattern(Compiler *c, Type *a, Type *b, Pos p) {
-    if (!ty_unify(c, a, b) && !c->untyped)
+    if (!ty_unify(c, a, b) && !c->typing.untyped)
         unify_fail(c, a, b, p);
 }
 
@@ -674,7 +674,7 @@ bool can_coerce(Compiler *c, TExpr *e, Type *t, TExpr **out) {
  * follow. strict: a mismatch is an error in untyped code too. */
 static TExpr *coerce_or_fail(Compiler *c, TExpr *e, Type *t, Pos p, bool strict) {
     CastHit h;
-    if (strict || !c->untyped)
+    if (strict || !c->typing.untyped)
         check_specialization(c, e->t, t, p);
     if (ty_eq(c, t, e->t, EQ_STRICT))
         return e;
@@ -688,7 +688,7 @@ static TExpr *coerce_or_fail(Compiler *c, TExpr *e, Type *t, Pos p, bool strict)
         return e; /* an unknown type may have been settled on the way */
     if (strict)
         unify_fail(c, e->t, t, p);
-    if (!c->untyped)
+    if (!c->typing.untyped)
         report_mismatch(c, e->t, t, p);
     return e;
 }
@@ -952,7 +952,7 @@ Type *min_type(Compiler *c, TExpr **el, int n, Pos p, bool array) {
     Type *t = find_min_type(c, el, n, &bad, &want);
     if (t)
         return t;
-    if (c->untyped)
+    if (c->typing.untyped)
         return c->t_dyn;
     if (!bad)
         FAIL(c, ERR_INFERENCE, n > 1 ? el[1]->pos : p,
@@ -1102,12 +1102,12 @@ TExpr *own_string(Compiler *c, TExpr *e) {
     TExpr *decl = NULL;
     TExpr *value = c->cross && is_plain_place(e) ? e : temp_var(c, e, &decl);
     /* like a call written there, which the visibility does not stop */
-    bool priv = c->priv_access;
+    bool priv = c->typing.priv_access;
     ExprVec none = {0};
-    c->priv_access = true;
+    c->typing.priv_access = true;
     Acc a = field_access(c, value, name, e->pos, e->pos, MODE_CALL);
     TExpr *r = acc_call(c, &a, &none, WTYPE(c->t_string), e->pos);
-    c->priv_access = priv;
+    c->typing.priv_access = priv;
     if (r->k == X_CALL)
         r->flag = 1; /* first argument is an abstract receiver */
 
@@ -1141,8 +1141,8 @@ void string_arg(Compiler *c, TExpr **at) {
     LateString s = {
         .at = at,
         .sc = c->sc,
-        .this_type = c->this_type,
-        .this_var = c->this_var,
+        .this_type = c->typing.this_type,
+        .this_var = c->typing.this_var,
         .depth = c->fn ? c->fn->depth : 0,
         .is_static = c->fn && c->fn->is_static,
     };
@@ -1156,16 +1156,16 @@ void run_late_strings(Compiler *c) {
         return;
     Scope *sc = c->sc;
     FnCtx *fn = c->fn;
-    Type *this_type = c->this_type;
-    Var *this_var = c->this_var;
-    Atom *arg = c->arg_name;
-    bool untyped = c->untyped;
-    bool under = c->eq_under;
-    int bypass = c->bypass;
-    c->arg_name = NULL;
-    c->untyped = false;
-    c->eq_under = false;
-    c->bypass = 0;
+    Type *this_type = c->typing.this_type;
+    Var *this_var = c->typing.this_var;
+    Atom *arg = c->typing.arg_name;
+    bool untyped = c->typing.untyped;
+    bool under = c->typing.eq_under;
+    int bypass = c->typing.bypass;
+    c->typing.arg_name = NULL;
+    c->typing.untyped = false;
+    c->typing.eq_under = false;
+    c->typing.bypass = 0;
 
     int keep = 0;
     /* a conversion may type further bodies, which add to the list */
@@ -1179,20 +1179,20 @@ void run_late_strings(Compiler *c) {
         FnCtx fc = {.is_static = s.is_static, .ret = c->t_dyn, .depth = s.depth, .fn = &holder};
         c->sc = s.sc;
         c->fn = s.depth ? &fc : NULL;
-        c->this_type = s.this_type;
-        c->this_var = s.this_var;
+        c->typing.this_type = s.this_type;
+        c->typing.this_var = s.this_var;
         *s.at = own_string(c, *s.at);
     }
     c->late_strings.n = keep;
 
     c->sc = sc;
     c->fn = fn;
-    c->this_type = this_type;
-    c->this_var = this_var;
-    c->arg_name = arg;
-    c->untyped = untyped;
-    c->eq_under = under;
-    c->bypass = bypass;
+    c->typing.this_type = this_type;
+    c->typing.this_var = this_var;
+    c->typing.arg_name = arg;
+    c->typing.untyped = untyped;
+    c->typing.eq_under = under;
+    c->typing.bypass = bypass;
 }
 
 /* Operand of a concatenation: conversions to String count as well. */
@@ -1393,11 +1393,11 @@ static TExpr *make_equality(Compiler *c, int op, TExpr *a, TExpr *b, Pos p) {
 
 /* a...b is a new IntIterator(a, b). Its bounds are checked in untyped code too. */
 static TExpr *make_interval(Compiler *c, TExpr *a, TExpr *b, Pos p) {
-    bool untyped = c->untyped;
-    c->untyped = false;
+    bool untyped = c->typing.untyped;
+    c->typing.untyped = false;
     a = coerce(c, a, c->t_int, a->pos);
     b = coerce(c, b, c->t_int, b->pos);
-    c->untyped = untyped;
+    c->typing.untyped = untyped;
     Decl *d = std_type(c, "IntIterator");
     ensure(c, d, PH_FIELDS);
     TExpr *e = tx(c, X_NEW, d->self, p);
@@ -1761,9 +1761,9 @@ static WithType target_expected_type(Expr *e, WithType w) {
 
 /* The left side of e, an assignment. */
 static Acc type_target(Compiler *c, Expr *e, WithType w) {
-    c->op_target = e->a->k == E_IDENT || e->a->k == E_FIELD;
+    c->typing.op_target = e->a->k == E_IDENT || e->a->k == E_FIELD;
     Acc a = type_access(c, e->a, MODE_SET, target_expected_type(e, w));
-    c->op_target = false;
+    c->typing.op_target = false;
     return a;
 }
 

@@ -1010,7 +1010,7 @@ static Type *underlying_type(Compiler *c, Type *t) {
  *   EQ_RIGHT_DYN   the same, but Dynamic on the right accepts everything
  *   EQ_BOTH_DYN    Dynamic on either side accepts everything
  *   EQ_NO_NULL     Null<T> differs from T
- * With Compiler.eq_under abstracts equal what they stand for.
+ * With TypingState.eq_under abstracts equal what they stand for.
  * Unknown types are bound; the caller undoes that when the answer is no. */
 static bool equate(Compiler *c, Type *a, Type *b, int mode) {
     a = ty_resolve(a);
@@ -1059,7 +1059,7 @@ static bool equate(Compiler *c, Type *a, Type *b, int mode) {
     if (a->k == TY_ANON && b->k == TY_ANON)
         return equate_structures(c, a, b, mode);
 
-    if (c->eq_under) {
+    if (c->typing.eq_under) {
         Type *under = underlying_type(c, a);
         if (under)
             return equate(c, under, b, mode);
@@ -1144,10 +1144,10 @@ Type *ty_cast_target(Compiler *c, Decl *d, int i, bool to) {
         return conversion->t;
 
     conversion->checked = true; /* a recursive reference sees the type being checked */
-    if (++c->depth_typing > 180)
+    if (++c->typing.depth_typing > 180)
         FAIL(c, ERR_LIMIT, d->pos, MSG_NESTED_TOO_DEEP);
-    bool eq_under = c->eq_under;
-    c->eq_under = false;
+    bool eq_under = c->typing.eq_under;
+    c->typing.eq_under = false;
     bool ok;
     if (to)
         ok = ty_unify_quiet(c, d->under, conversion->t);
@@ -1157,8 +1157,8 @@ Type *ty_cast_target(Compiler *c, Decl *d, int i, bool to) {
         Pos at = to ? d->ast->to.v[i]->pos : d->ast->from.v[i]->pos;
         hx_fail(c->k, ERR_ABSTRACT_TYPE, at, "You can only declare from/to with compatible types");
     }
-    c->eq_under = eq_under;
-    c->depth_typing--;
+    c->typing.eq_under = eq_under;
+    c->typing.depth_typing--;
     return conversion->t;
 }
 
@@ -1263,10 +1263,10 @@ static bool share_representation(Compiler *c, Type *a, Type *b, bool casts, int 
     if (!converts)
         return false;
     /* A declared conversion is not enough, the values have to look alike as well. */
-    bool eq_under = c->eq_under;
-    c->eq_under = true;
+    bool eq_under = c->typing.eq_under;
+    c->typing.eq_under = true;
     bool ok = ty_eq(c, a, b, EQ_BOTH_DYN);
-    c->eq_under = eq_under;
+    c->typing.eq_under = eq_under;
     return ok;
 }
 
@@ -1695,7 +1695,7 @@ static bool unify(Compiler *c, Type *a, Type *b, int allow_casts) {
     if (is_plain_dynamic(b))
         return !is_void_instance(c, a) || note_mismatch(c, a, b);
     if (is_plain_dynamic(a)) {
-        if (c->no_dyn_cast)
+        if (c->typing.no_dyn_cast)
             return note_mismatch(c, a, b);
         return !is_void_instance(c, b) || note_mismatch(c, a, b);
     }

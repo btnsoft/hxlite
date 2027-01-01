@@ -247,7 +247,7 @@ static Type *instantiate_params(Compiler *c, TParams *ps, Type *t, Type *owner, 
     for (int i = 0; i < ps->n; i++) {
         Decl *param = ps->v[i].d;
         ensure(c, param, PH_HEADER);
-        for (int k = 0; k < param->cons.n && !c->any_params; k++) {
+        for (int k = 0; k < param->cons.n && !c->typing.any_params; k++) {
             Type *want = param->cons.v[k];
             if (owner && owner->k == TY_INST && owner->i.d->params.n)
                 want = ty_apply(c, &owner->i.d->params, owner->i.p, want);
@@ -422,7 +422,7 @@ bool can_access(Compiler *c, Decl *d, Field *f, Type *host) {
     (void)host;
     if (f->flags & FF_PUBLIC || !c->sc)
         return true;
-    if (c->untyped || c->priv_access)
+    if (c->typing.untyped || c->typing.priv_access)
         return true;
     Decl *cur = c->sc->cls;
     if (!d || cur == d)
@@ -472,7 +472,7 @@ const char *cur_method(Compiler *c) {
 /* ---- field access ---- */
 
 static bool is_this(Compiler *c, TExpr *e) {
-    return e->k == X_THIS || (e->k == X_LOCAL && c->this_var && e->v == c->this_var);
+    return e->k == X_THIS || (e->k == X_LOCAL && c->typing.this_var && e->v == c->typing.this_var);
 }
 
 static void mark_this_used(Compiler *c) {
@@ -513,7 +513,7 @@ static void check_method_use(Compiler *c, const Acc *a, int mode) {
     if (mode != MODE_CALL && (meta_has(f->meta, ":noClosure") ||
                               (f->owner && meta_has(f->owner->meta, ":noClosure"))))
         FAIL(c, ERR_INVALID_VALUE, a->npos, "Method %s cannot be used as a value", f->name->s);
-    if (mode == MODE_SET && f->meth != M_DYNAMIC && !c->untyped)
+    if (mode == MODE_SET && f->meth != M_DYNAMIC && !c->typing.untyped)
         FAIL(c, ERR_READ_ONLY, a->npos,
              "Cannot rebind this method : please use 'dynamic' before method declaration");
     if ((f->meth == M_MACRO || is_nested_macro(c, f)) && mode == MODE_GET)
@@ -542,8 +542,8 @@ static void check_method_use(Compiler *c, const Acc *a, int mode) {
 static void finish_field_access(Compiler *c, Acc *a, int mode, Decl *visible_in) {
     Field *f = a->f;
     bool set = mode == MODE_SET;
-    if (c->bypass) {
-        c->bypass--;
+    if (c->typing.bypass) {
+        c->typing.bypass--;
         a->bypass = set ? 2 : 1;
     }
     if (visible_in && !(f->flags & FF_OVERLOAD && mode == MODE_CALL))
@@ -571,11 +571,11 @@ static bool has_private_rights(Compiler *c, Decl *d, Field *f) {
     return allowed;
 }
 
-/* The first field met below the metadata takes the mark; before is Compiler.bypass from ahead of
+/* The first field met below the metadata takes the mark; before is TypingState.bypass from ahead of
  * it. */
 void check_bypass_used(Compiler *c, Expr *e, int before) {
-    if (c->bypass > before) {
-        c->bypass = before;
+    if (c->typing.bypass > before) {
+        c->typing.bypass = before;
         FAIL(c, ERR_METADATA, e->meta->pos,
              "Field access expression expected after @:bypassAccessor metadata");
     }
@@ -637,23 +637,23 @@ static bool is_init_in_ctor(Compiler *c, Acc *a) {
 
 static void check_writable(Compiler *c, Acc *a) {
     Field *f = a->f;
-    if (f->kind != F_VAR || c->untyped || a->granted || (f->flags & FF_LOCAL_STATIC))
+    if (f->kind != F_VAR || c->typing.untyped || a->granted || (f->flags & FF_LOCAL_STATIC))
         return;
     if (f->write == ACC_NEVER || f->write == ACC_INLINE) {
         if (is_init_in_ctor(c, a))
             return;
         FAIL(c, ERR_READ_ONLY, a->npos, MSG_NOT_WRITABLE);
     }
-    if (f->write == ACC_NO && !c->priv_access &&
+    if (f->write == ACC_NO && !c->typing.priv_access &&
         !has_private_rights(c, accessing_class(c, a), f))
         FAIL(c, ERR_READ_ONLY, a->npos, MSG_NOT_WRITABLE);
 }
 
 void check_readable(Compiler *c, Acc *a) {
     Field *f = a->f;
-    if (f->kind != F_VAR || c->untyped)
+    if (f->kind != F_VAR || c->typing.untyped)
         return;
-    if (f->read == ACC_NEVER || (f->read == ACC_NO && !c->priv_access &&
+    if (f->read == ACC_NEVER || (f->read == ACC_NO && !c->typing.priv_access &&
                                  !has_private_rights(c, accessing_class(c, a), f)))
         FAIL(c, ERR_INVALID_ACCESS, a->npos, MSG_NOT_READABLE);
 }
@@ -697,9 +697,9 @@ static bool is_forwarded(Decl *d, const char *meta, Atom *name) {
 
 /* The parameters of a function that is not called at once may be anything. */
 static Type *field_type_for_mode(Compiler *c, Field *f, Type *owner, int mode) {
-    c->any_params = mode == MODE_GET && f->kind == F_METHOD;
+    c->typing.any_params = mode == MODE_GET && f->kind == F_METHOD;
     Type *t = inst_method(c, f, owner);
-    c->any_params = false;
+    c->typing.any_params = false;
     return t;
 }
 
@@ -965,9 +965,9 @@ static bool fits_extension(Compiler *c, Decl *u, Field *f, TExpr *host, Type *pa
     if (multi)
         return can_coerce(c, host, param, receiver);
     /* function casts do not take part, and Dynamic only fits Dynamic */
-    c->no_dyn_cast = !ty_is_dyn(c, host->t);
+    c->typing.no_dyn_cast = !ty_is_dyn(c, host->t);
     bool ok = ty_unify_quiet(c, host->t, param);
-    c->no_dyn_cast = false;
+    c->typing.no_dyn_cast = false;
     return ok;
 }
 
@@ -1207,7 +1207,7 @@ Acc field_access(Compiler *c, TExpr *host, Atom *name, Pos p, Pos np, int mode) 
     Acc a;
     if (try_field(c, host, name, p, np, mode, &a))
         return a;
-    if (c->untyped)
+    if (c->typing.untyped)
         return dynamic_field(host, name, ty_mono(c), p, np);
 
     Type *t = ty_follow(c, host->t);
@@ -1228,7 +1228,7 @@ Acc field_access(Compiler *c, TExpr *host, Atom *name, Pos p, Pos np, int mode) 
 /* "this" as an expression. Code that must not use it in an initializer is refused later, once its
  * type is known to fit; until then the first place is kept in FnCtx.this_at. */
 static TExpr *this_expr(Compiler *c, Pos p) {
-    if (c->in_default && c->sc->cls && c->sc->cls->k == D_ABSTRACT)
+    if (c->typing.in_default && c->sc->cls && c->sc->cls->k == D_ABSTRACT)
         FAIL(c, ERR_ABSTRACT_TYPE, p, "Cannot reference this abstract here");
     if (c->fn && c->fn->is_static)
         FAIL(c, ERR_INVALID_ACCESS, p, "Cannot access this from a static function");
@@ -1236,10 +1236,10 @@ static TExpr *this_expr(Compiler *c, Pos p) {
         if (f->in_init && !f->this_at.f)
             f->this_at = p;
     }
-    if (c->this_var)
-        return tx_local(c, c->this_var, p);
+    if (c->typing.this_var)
+        return tx_local(c, c->typing.this_var, p);
     mark_this_used(c);
-    return tx(c, X_THIS, c->this_type, p);
+    return tx(c, X_THIS, c->typing.this_type, p);
 }
 
 static bool is_in_initializer(Compiler *c) {
@@ -1333,7 +1333,7 @@ static Decl *expected_enum(Compiler *c, Type *t) {
 /* Inside abstracts "this" is the represented value, a variable that inline functions may assign. */
 static Acc access_this(Compiler *c, Pos p, int mode) {
     TExpr *e = this_expr(c, p);
-    if (!c->this_var) {
+    if (!c->typing.this_var) {
         if (mode == MODE_SET)
             FAIL(c, ERR_READ_ONLY, p, MSG_NOT_WRITABLE);
         return make_value_access(e, p);
@@ -1344,7 +1344,7 @@ static Acc access_this(Compiler *c, Pos p, int mode) {
             FAIL(c, ERR_ABSTRACT_TYPE, p,
                  "Abstract 'this' value can only be modified inside an inline function");
         f->flags |= FF_MOD_THIS;
-        c->this_var->mutated = true;
+        c->typing.this_var->mutated = true;
     }
     if (c->sc->cls->under)
         e->t = c->sc->cls->under;
@@ -1450,7 +1450,7 @@ static bool try_own_member(Compiler *c, Decl *cls, Atom *name, Pos p, int mode, 
             return false;
         /* an initializer may call what never touches the object, so that is no use of "this" */
         if (mode == MODE_CALL && is_in_initializer(c) && needs_no_this(c, f))
-            self = tx(c, X_THIS, c->this_type, p);
+            self = tx(c, X_THIS, c->typing.this_type, p);
         else
             self = this_expr(c, p);
     }
@@ -1615,7 +1615,7 @@ static Decl *find_in_module(Compiler *c, Module *m, Atom *name, int *used) {
     /* A module path names its subtype before a static of the main type.
      * A directly imported type has already had its static lookup in resolve_type_name(). */
     Decl *sub = lower_ident(name->s) ? NULL : find_module_type(m, name);
-    if (sub && (!(sub->flags & DF_PRIVATE) || m == c->sc->mod || c->priv_access)) {
+    if (sub && (!(sub->flags & DF_PRIVATE) || m == c->sc->mod || c->typing.priv_access)) {
         *used = 2;
         return sub;
     }
@@ -1698,7 +1698,7 @@ static Decl *pick_module_decl(Compiler *c, Module *m, Expr **parts, int n, int a
         Decl *d = m->types.v[i];
         /* a private type gives way to a main type that could have a field of that name */
         bool hidden = top && top->k != D_TYPEDEF && d->flags & DF_PRIVATE && m != c->sc->mod &&
-                      !c->priv_access;
+                      !c->typing.priv_access;
         if (d->name == next && !hidden)
             sub = d;
     }
@@ -1746,7 +1746,7 @@ static Decl *resolve_packaged_type(Compiler *c, Expr **parts, int n, int *used) 
         return d;
     }
     /* the package exists only as text: report the type that was meant */
-    if (!c->untyped)
+    if (!c->typing.untyped)
         fail_type_not_found(c, p, strncmp(path->s, "std.", 4) ? path->s : path->s + 4);
     return NULL;
 }
@@ -1762,7 +1762,7 @@ static Acc make_type_access(Compiler *c, Decl *d, Pos p, int mode, bool whole) {
         return make_value_access(e, p);
     }
     if (d->flags & DF_PRIVATE && !(d->flags & DF_MODULE_FIELDS) && d->mod != c->sc->mod &&
-        !c->priv_access && !(c->sc->cls && meta_has(c->sc->cls->meta, ":access")))
+        !c->typing.priv_access && !(c->sc->cls && meta_has(c->sc->cls->meta, ":access")))
         FAIL(c, ERR_PRIVATE_ACCESS, p, MSG_PRIVATE_TYPE, d->name->s, d->mod->path->s);
 
     if (d->generic_build) {
@@ -1786,7 +1786,7 @@ static Acc make_type_access(Compiler *c, Decl *d, Pos p, int mode, bool whole) {
     if (d->k == D_ABSTRACT && d->flags & DF_CORE && !meta_has(d->meta, ":runtimeValue"))
         FAIL(c, ERR_INVALID_VALUE, p, MSG_NOT_A_VALUE, decl_str(d));
     TExpr *e = type_type(c, d, p);
-    if (whole && mode == MODE_SET && !c->op_target)
+    if (whole && mode == MODE_SET && !c->typing.op_target)
         FAIL(c, ERR_ASSIGN_TARGET, p, MSG_INVALID_ASSIGN);
     return make_value_access(e, p);
 }
@@ -1810,13 +1810,13 @@ static Acc resolve_path_start(Compiler *c, Expr **parts, int n, int mode, WithTy
         d = resolve_type_name(c, parts, n, used);
     else if (!alone)
         d = resolve_packaged_type(c, parts, n, used);
-    if (d && d->k == D_PARAM && c->untyped && !is_generic_param(c, d))
+    if (d && d->k == D_PARAM && c->typing.untyped && !is_generic_param(c, d))
         d = NULL; /* just a name, for a target that has such parameters */
     if (d)
         return make_type_access(c, d, parts[*used - 1]->pos, mode, *used == n);
 
     *used = 1;
-    if (!c->untyped)
+    if (!c->typing.untyped)
         fail_unknown_ident(c, name, p, w, !alone);
     TExpr *e = tx(c, X_IDENT, ty_mono(c), p);
     e->s = name;
@@ -1898,7 +1898,7 @@ void note_receiver(Compiler *c, Field *f, TExpr *self, Pos p) {
                          "Cannot modify the abstract value, store it into a local first");
 
     if (self->k == X_LOCAL) {
-        ThisMod mod = {c->sc->field, f, self->v, p, self->v == c->this_var};
+        ThisMod mod = {c->sc->field, f, self->v, p, self->v == c->typing.this_var};
         VPUSH(CA(c), &c->this_mods, mod);
     } else if (final_field) {
         ThisMod mod = {c->sc->field, f, NULL, p, false};
@@ -2298,126 +2298,63 @@ static TExpr *type_arg_as(Compiler *c, Expr *e, Type *t) {
 
 /* ---- speculative typing ---- */
 
-/* What typing an expression changes in the compiler and a failed attempt has to put back. A new
- * piece of expression state in Compiler belongs here as well. A nested switch replaces the
- * null_places vector. For the other stacks only the previous length is needed. */
+/* What typing an expression changes in the compiler and a failed attempt has to put back. For the
+ * stacks only the previous length is needed. */
 typedef struct TyperState {
+    TypingState typing;
     Scope *sc;
     FnCtx *fn;
     Local *locals;
-    Type *this_type;
-    Var *this_var;
-    Atom *arg_name;
+    bool in_loop, saw_return; /* of fn */
+    Pos this_at;
     int core_depth;
     int trail; /* mark of the type bindings, see trail_undo() */
     int ustack, estack, vstack, astack;
-    int depth_typing, bypass, importing;
-    bool in_loop, saw_return; /* of fn */
-    Pos this_at;
-    int macro_depth, generic_depth, struct_depth;
-    int null_pattern_count;
-    bool in_default, no_dyn_cast, folding, fn_value_ok;
-    bool op_target, any_params, has_catch_all, reflect_expr;
-    ExprVec *new_args;
-    NullPlaces null_places;
     int cast_fields, open_monos, literals, open_vars;
-    bool untyped, priv_access, eq_under;
-    bool arg_opt, arg_shown;
-    int trying;
 } TyperState;
 
 static TyperState save_typer_state(Compiler *c) {
     return (TyperState){
+        .typing = c->typing,
         .sc = c->sc,
         .fn = c->fn,
         .locals = c->locals,
-        .this_type = c->this_type,
-        .this_var = c->this_var,
-        .arg_name = c->arg_name,
+        .in_loop = c->fn && c->fn->in_loop,
+        .saw_return = c->fn && c->fn->saw_return,
+        .this_at = c->fn ? c->fn->this_at : (Pos){0},
         .core_depth = c->k->depth,
         .trail = trail_mark(c),
         .ustack = c->ustack.n,
         .estack = c->estack.n,
         .vstack = c->vstack.n,
         .astack = c->astack.n,
-        .depth_typing = c->depth_typing,
-        .bypass = c->bypass,
-        .importing = c->importing,
-        .in_loop = c->fn ? c->fn->in_loop : false,
-        .saw_return = c->fn && c->fn->saw_return,
-        .this_at = c->fn ? c->fn->this_at : (Pos){0},
-        .macro_depth = c->macro_depth,
-        .generic_depth = c->generic_depth,
-        .struct_depth = c->struct_depth,
-        .null_pattern_count = c->null_pattern_count,
-        .in_default = c->in_default,
-        .no_dyn_cast = c->no_dyn_cast,
-        .folding = c->folding,
-        .fn_value_ok = c->fn_value_ok,
-        .op_target = c->op_target,
-        .any_params = c->any_params,
-        .has_catch_all = c->has_catch_all,
-        .reflect_expr = c->reflect_expr,
-        .new_args = c->new_args,
-        .null_places = c->null_places,
         .cast_fields = c->cast_fields.n,
         .open_monos = c->open_monos.n,
         .literals = c->literals.n,
         .open_vars = c->open_vars.n,
-        .untyped = c->untyped,
-        .priv_access = c->priv_access,
-        .eq_under = c->eq_under,
-        .arg_opt = c->arg_opt,
-        .arg_shown = c->arg_shown,
-        .trying = c->trying,
     };
 }
 
 /* Marks the diagnostic as seen. What was learned about types meanwhile stays. */
 static void restore_typer_state(Compiler *c, const TyperState *s) {
+    c->typing = s->typing;
     c->sc = s->sc;
     c->fn = s->fn;
     c->locals = s->locals;
-    c->this_type = s->this_type;
-    c->this_var = s->this_var;
-    c->arg_name = s->arg_name;
-    c->k->depth = s->core_depth;
-    c->ustack.n = s->ustack;
-    c->estack.n = s->estack;
-    c->vstack.n = s->vstack;
-    c->astack.n = s->astack;
-    c->depth_typing = s->depth_typing;
-    c->bypass = s->bypass;
     if (c->fn) {
         c->fn->in_loop = s->in_loop;
         c->fn->saw_return = s->saw_return;
         c->fn->this_at = s->this_at;
     }
-    c->macro_depth = s->macro_depth;
-    c->generic_depth = s->generic_depth;
-    c->struct_depth = s->struct_depth;
-    c->null_pattern_count = s->null_pattern_count;
-    c->in_default = s->in_default;
-    c->no_dyn_cast = s->no_dyn_cast;
-    c->folding = s->folding;
-    c->fn_value_ok = s->fn_value_ok;
-    c->op_target = s->op_target;
-    c->any_params = s->any_params;
-    c->has_catch_all = s->has_catch_all;
-    c->reflect_expr = s->reflect_expr;
-    c->new_args = s->new_args;
-    c->null_places = s->null_places;
+    c->k->depth = s->core_depth;
+    c->ustack.n = s->ustack;
+    c->estack.n = s->estack;
+    c->vstack.n = s->vstack;
+    c->astack.n = s->astack;
     c->cast_fields.n = s->cast_fields;
     c->open_monos.n = s->open_monos;
     c->literals.n = s->literals;
     c->open_vars.n = s->open_vars;
-    c->untyped = s->untyped;
-    c->importing = s->importing;
-    c->priv_access = s->priv_access;
-    c->eq_under = s->eq_under;
-    c->arg_opt = s->arg_opt;
-    c->arg_shown = s->arg_shown;
-    c->trying = s->trying;
     c->k->diag.set = false;
 }
 
@@ -2446,9 +2383,9 @@ bool attempt(Compiler *c, void (*fn)(Compiler *, void *), void *ud) {
     ErrFrame fr;
     TRY_BEGIN(c, fr);
     if (mem_setjmp(fr.jb) == 0) {
-        c->trying++;
+        c->typing.trying++;
         fn(c, ud);
-        c->trying--;
+        c->typing.trying--;
         TRY_END(c, fr);
         if (c->k->tentative.n == mark)
             return true;
@@ -2458,7 +2395,7 @@ bool attempt(Compiler *c, void (*fn)(Compiler *, void *), void *ud) {
         gather_tentative(c, mark, true);
         /* A probe may force a field body or a conversion declaration. Its errors cannot be rolled
          * back with the candidate expression. */
-        if (c->depth_typing > s.depth_typing)
+        if (c->typing.depth_typing > s.typing.depth_typing)
             hx_rethrow(c->k);
     }
     restore_typer_state(c, &s);
@@ -2505,7 +2442,7 @@ _Noreturn void fail_unknown(Compiler *c, const char *code, Pos p, const char *te
 static void note_error(Compiler *c) {
     c->k->diag.set = false;
     c->ue.n = 0;
-    add_errors(c->k, c->trying ? &c->k->tentative : &c->k->errors, &c->k->diag);
+    add_errors(c->k, c->typing.trying ? &c->k->tentative : &c->k->errors, &c->k->diag);
 }
 
 /* Runs fn, which works on one part of the program that others do not build on. An error in it is
@@ -2547,15 +2484,15 @@ void go_on_or_leave(Compiler *c) {
 /* A declaration is worked on whatever expression has asked for it, so errors in it are no longer
  * part of an attempt. Returns what end_declaration() takes. */
 int begin_declaration(Compiler *c) {
-    int trying = c->trying;
-    c->trying = 0;
+    int trying = c->typing.trying;
+    c->typing.trying = 0;
     c->k->unfinished++;
     return trying;
 }
 
 void end_declaration(Compiler *c, int trying) {
     c->k->unfinished--;
-    c->trying = trying;
+    c->typing.trying = trying;
 }
 
 typedef struct ArgTry {
@@ -2660,15 +2597,15 @@ TExpr **call_args(Compiler *c, ExprVec *args, Type *ft, int *nout, Pos p, const 
     int n = 0;
     int next = 0; /* the first argument that no parameter has taken yet */
     Diag first_skip = {0};
-    Atom *outer_name = c->arg_name;
-    bool outer_opt = c->arg_opt, outer_shown = c->arg_shown;
-    c->arg_shown = false;
+    Atom *outer_name = c->typing.arg_name;
+    bool outer_opt = c->typing.arg_opt, outer_shown = c->typing.arg_shown;
+    c->typing.arg_shown = false;
 
     for (int i = 0; i < nparams; i++) {
         TArg *param = &ft->fn.a[i];
         bool rest = is_rest_type(c, param->t);
-        c->arg_name = param->name;
-        c->arg_opt = param->opt && !rest;
+        c->typing.arg_name = param->name;
+        c->typing.arg_opt = param->opt && !rest;
         if (i == nparams - 1 && rest) {
             out[n++] = type_rest_args(c, args, next, param->t, p);
             next = nargs;
@@ -2714,9 +2651,9 @@ TExpr **call_args(Compiler *c, ExprVec *args, Type *ft, int *nout, Pos p, const 
             rethrow_diag(c, &first_skip);
         fail_too_many_args(c, args->v[next]);
     }
-    c->arg_name = outer_name;
-    c->arg_shown = outer_shown;
-    c->arg_opt = outer_opt;
+    c->typing.arg_name = outer_name;
+    c->typing.arg_shown = outer_shown;
+    c->typing.arg_opt = outer_opt;
     *nout = n;
     return out;
 }
@@ -3535,7 +3472,7 @@ TExpr *call_value(Compiler *c, TExpr *fe, ExprVec *args, WithType w, Pos p) {
             v[i] = type_expr(c, args->v[i], WVAL);
         return tx_call(c, fe, v, args->n, c->t_dyn, p);
     }
-    if (c->untyped)
+    if (c->typing.untyped)
         return tx_call(c, fe, NULL, 0, ty_mono(c), p);
     for (int i = 0; i < args->n; i++) /* their mistakes come first */
         type_expr(c, args->v[i], WVAL);
@@ -3551,7 +3488,7 @@ void check_final(Compiler *c, const TExpr *e) {
     if (e->k == X_FIELD && e->fld && (e->fld->flags & FF_LOCAL_STATIC) &&
         (e->fld->flags & FF_FINAL))
         FAIL(c, ERR_ASSIGN_FINAL, e->pos, MSG_ASSIGN_TO_FINAL);
-    if (e->k != X_LOCAL || e->v == c->this_var)
+    if (e->k != X_LOCAL || e->v == c->typing.this_var)
         return;
     if (e->v->is_final)
         FAIL(c, ERR_ASSIGN_FINAL, e->pos, MSG_ASSIGN_TO_FINAL);
@@ -3563,7 +3500,7 @@ void check_final(Compiler *c, const TExpr *e) {
 static void check_storage(Compiler *c, TExpr *e) {
     switch (e->k) {
     case X_LOCAL:
-        if (e->v == c->this_var)
+        if (e->v == c->typing.this_var)
             return;
         if (e->v->is_fun)
             FAIL(c, ERR_READ_ONLY, e->pos, "Cannot access function %s for writing", e->v->name->s);
@@ -3578,7 +3515,7 @@ static void check_storage(Compiler *c, TExpr *e) {
         break;
     case X_THIS:
     case X_TYPE:
-        if (c->untyped)
+        if (c->typing.untyped)
             return;
         break;
     default:
@@ -3626,10 +3563,10 @@ static TExpr *write_resolved(Compiler *c, Acc *a, TExpr *value, Pos p) {
     bool impl = a->f->flags & FF_IMPL;
     /* the signature of a static function starts with the object */
     const TArg *param = &ft->fn.a[impl ? 1 : 2];
-    Atom *outer = c->arg_name;
-    c->arg_name = param->name;
+    Atom *outer = c->typing.arg_name;
+    c->typing.arg_name = param->name;
     args[1] = coerce_raise(c, value, param->t, value->pos);
-    c->arg_name = outer;
+    c->typing.arg_name = outer;
     if (impl)
         return call_impl_method(c, a->f, a->e, args, 2, ft->fn.ret, p);
     int total = 3;
@@ -3662,7 +3599,7 @@ TExpr *acc_set(Compiler *c, Acc *a, TExpr *v, Pos p) {
 static bool is_same_place(Compiler *c, TExpr *a, TExpr *b) {
     if (a->k == X_LOCAL && b->k == X_LOCAL) {
         /* "this" of an abstract under another type is a conversion */
-        bool converted = c->this_var && a->v == c->this_var && a->t != b->t;
+        bool converted = c->typing.this_var && a->v == c->typing.this_var && a->t != b->t;
         return a->v == b->v && !converted;
     }
     return a->k == X_FIELD && b->k == X_FIELD && a->fld && a->fld == b->fld && a->a && b->a &&
@@ -3672,14 +3609,14 @@ static bool is_same_place(Compiler *c, TExpr *a, TExpr *b) {
 /* The value given to a setter whose parameter has a type of its own. It is an argument: only that
  * parameter has a say, and messages name it. */
 static TExpr *coerce_setter_arg(Compiler *c, TExpr *value, Type *want, Atom *param) {
-    Atom *outer_name = c->arg_name;
-    bool outer_opt = c->arg_opt;
-    c->arg_name = param;
-    c->arg_opt = false;
+    Atom *outer_name = c->typing.arg_name;
+    bool outer_opt = c->typing.arg_opt;
+    c->typing.arg_name = param;
+    c->typing.arg_opt = false;
     value = coerce(c, value, want, value->pos);
     check_value(c, value);
-    c->arg_name = outer_name;
-    c->arg_opt = outer_opt;
+    c->typing.arg_name = outer_name;
+    c->typing.arg_opt = outer_opt;
     return value;
 }
 
@@ -3755,8 +3692,8 @@ static Acc access_array(Compiler *c, Expr *e) {
 /* @:privateAccess target. Rights are looked at when an Acc is used, which is after the metadata has
  * ended, so the field is read or checked here while private access is still granted. */
 static Acc access_privately(Compiler *c, Expr *target, int mode, WithType w) {
-    bool outer = c->priv_access;
-    c->priv_access = true;
+    bool outer = c->typing.priv_access;
+    c->typing.priv_access = true;
     Acc a = type_access(c, target, mode, w);
     if (a.k == A_FIELD && mode == MODE_GET) {
         a = make_value_access(acc_get(c, &a, w), a.p);
@@ -3764,7 +3701,7 @@ static Acc access_privately(Compiler *c, Expr *target, int mode, WithType w) {
         check_writable(c, &a);
         a.granted = true;
     }
-    c->priv_access = outer;
+    c->typing.priv_access = outer;
     return a;
 }
 
@@ -3785,7 +3722,7 @@ static bool try_call_target(Compiler *c, Expr *e, WithType w, Acc *out) {
             return true;
         }
     }
-    if (!c->untyped && !c->is_macro) {
+    if (!c->typing.untyped && !c->is_macro) {
         type_expr(c, callee, WVAL);
         FAIL(c, ERR_ASSIGN_TARGET, e->pos, MSG_INVALID_ASSIGN);
     }
@@ -3820,7 +3757,7 @@ Acc type_access(Compiler *c, Expr *e, int mode, WithType w) {
         return access_array(c, e);
     case E_META:
         if (!strcmp(e->meta->name->s, ":bypassAccessor")) {
-            int before = c->bypass++;
+            int before = c->typing.bypass++;
             Acc a = type_access(c, e->a, mode, w);
             check_bypass_used(c, e, before);
             return a;
@@ -3920,7 +3857,7 @@ TExpr *array_access(Compiler *c, TExpr *h, TExpr *i, Pos p) {
         e->t = indexed;
         return e;
     }
-    if (c->untyped) {
+    if (c->typing.untyped) {
         e->b = i;
         e->t = ty_mono(c);
         return e;

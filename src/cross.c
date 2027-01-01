@@ -501,9 +501,9 @@ static TExpr *shorten(Compiler *c, TExpr *e) {
     const bool waits = c->may_split && waits_for_split(c, e);
     TExpr *replaced = e->k == X_CALL && !waits ? inlined_call(c, e) : NULL;
     if (replaced) {
-        c->inline_depth++;
+        c->typing.inline_depth++;
         replaced = shorten(c, replaced);
-        c->inline_depth--;
+        c->typing.inline_depth--;
         return replaced;
     }
     if (e->k == X_BLOCK)
