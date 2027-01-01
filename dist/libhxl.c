@@ -25635,7 +25635,8 @@ static bool literal_const(Compiler *c, Field *f) {
 /* ======== match.c ======== */
 /* Pattern matching: `switch`, `e.match(p)` and everything about their patterns.
  *
- * type_switch() at the end of the file runs these phases, each with a section of its own:
+ * All types come first. type_switch() at the end of the file runs these phases, and the sections
+ * between are in the same order:
  *
  *   1. subjects     The switched values are typed and kept in temporaries. `switch [a, b]` has two
  *                   subjects; their types travel together as a TY_FUN without a result (is_tuple).
@@ -25658,6 +25659,28 @@ static bool literal_const(Compiler *c, Field *f) {
  *
  * Everything lives in the arena of the compilation. Wrong patterns leave by FAIL. */
 
+/* ---- types: subjects ---- */
+
+/* The switched values. */
+typedef struct Values {
+    TExpr **v;
+    int n;
+    Type *t; /* is_tuple() for `switch [a, b]`, even with a single element */
+} Values;
+
+/* The value a pattern is held against: a switched value or a part of one. */
+typedef struct Subject {
+    TExpr *e;
+    struct Subject *up; /* the value this is a part of, NULL for a switched value */
+    Field *ctor;        /* part of an enum value: its constructor */
+    Atom *field;        /* part of a structure: the name of the field */
+    int index;          /* of the argument, array element or switched value */
+    bool tuple;         /* one of several switched values */
+} Subject;
+
+/* ---- types: patterns ---- */
+
+/* What a pattern is. */
 typedef enum PKind {
     P_ANY_match,    /* _ */
     P_VAR,    /* x: takes everything and binds it to v */
@@ -25697,8 +25720,9 @@ struct Pat {
 typedef VEC(Pat *) PatVec;
 typedef VEC(Var *) VarVec;
 
-/* ---- typing patterns ---- */
+/* ---- types: typing patterns ---- */
 
+/* A name that a pattern binds. */
 typedef struct PatternLocal {
     Atom *name;
     Var *v;
@@ -25715,6 +25739,7 @@ typedef struct OpenedParams {
 
 enum { MAX_OPENED_SCOPES = 32 };
 
+/* What typing the pattern of one case needs to know. */
 typedef struct PCtx {
     Compiler *c;
     PatternLocals *bound;       /* variables of this alternative so far */
@@ -25728,6 +25753,462 @@ typedef struct PCtx {
     int nscopes;
     VEC(OpenedParams) ctors; /* parameters of the generic constructors met */
 } PCtx;
+
+/* An expression typed under attempt(), which undoes everything when it fails. */
+typedef struct TypeTry {
+    Expr *e;
+    Type *t;
+    Atom *name;
+    TExpr *typed;
+} TypeTry;
+
+/* A field that a structure pattern may name. */
+typedef struct KnownField {
+    Field *f;
+    Type *t;
+    Atom *name;
+} KnownField;
+
+typedef VEC(KnownField) KnownFields;
+
+/* ---- types: cases ---- */
+
+/* A case after typing. */
+typedef struct TypedCase {
+    Pat *pat;
+    TExpr *guard; /* NULL without one */
+    TExpr *body;
+    VarVec vars; /* what the pattern binds, and the `_` of its extractors */
+    Pos pos;
+} TypedCase;
+
+/* One case for a subject of type t. */
+typedef struct CaseWork {
+    PCtx *x;
+    Type *t;
+    Expr *pattern, *guard, *body;
+    WithType w;
+    TypedCase *out;
+} CaseWork;
+
+/* What the bodies of the cases are typed with. */
+typedef struct CaseType {
+    WithType w;
+    Type *result;  /* still unknown: gets the common type of the bodies */
+    bool min_void; /* one body without a value makes the whole switch Void */
+} CaseType;
+
+/* A switch on its way through the phases. */
+typedef struct Switch {
+    Compiler *c;
+    Expr *e;
+    bool is_statement; /* nobody wants a value */
+    Values values;
+    Subject **subjects;
+    TExpr **pre; /* declarations of the temporaries */
+    int npre;
+    TypedCase *cases; /* the default is the last one, as `case _` */
+    int ncases;
+    TExpr *out; /* the X_SWITCH */
+} Switch;
+
+/* ---- types: use ---- */
+
+/* One row of patterns, see section 3. */
+typedef struct PatList {
+    Pat **v;
+    int n;
+} PatList;
+
+typedef VEC(PatList) Matrix; /* its rows */
+
+/* Whether a pattern can be reached. */
+typedef struct Use {
+    enum {
+        USED,
+        UNUSED_match,
+        UNUSED_AT /* only the part at this position is */
+    } k;
+    Pos at;
+} Use;
+
+typedef struct UseCheck {
+    Compiler *c;
+    Pat *any; /* one _ for all */
+    int budget;
+} UseCheck;
+
+/* ---- types: decision tree ---- */
+
+/* A variable that gets the value of a subject once a case has matched. */
+typedef struct Binding {
+    Var *v;
+    Subject *s;
+    struct Binding *next;
+} Binding;
+
+/* One way to match a case, with a pattern for each of the subjects still to be looked at. */
+typedef struct Row {
+    Pat **p;
+    bool guarded;
+    Pos at;
+    int case_index;
+    Binding *bound;
+} Row;
+
+typedef VEC(Row) Rows;
+
+/* What a node of the tree does. */
+typedef enum NodeKind {
+    N_FAIL,  /* no row is left */
+    N_LEAF,  /* the case row was found */
+    N_GUARD, /* asks the guard of the case row: next or other */
+    N_NULL,  /* is s null? next or other */
+    N_BIND,  /* assigns bound, then next */
+    N_FETCH, /* the extractors fetch work on s, then next */
+    N_SWITCH /* the constructor of s chooses one of the branches, or other */
+} NodeKind;
+
+/* An extractor. arg is its `_` and out what it gives, which is a column of its own. */
+typedef struct Fetch {
+    Var *arg, *out;
+    TExpr *e;
+    struct Fetch *next;
+} Fetch;
+
+typedef struct Node_match Node_match;
+
+/* Where a switch goes on for one constructor. */
+typedef struct Branch_match {
+    Pat *con;
+    bool unguarded; /* some row without a guard asks for this constructor */
+    Node_match *node;
+} Branch_match;
+
+struct Node_match {
+    NodeKind k;
+    int row;      /* number of the case */
+    int serial;   /* creation order, part of the order of equal types */
+    bool counted; /* a branch without parts has taken its number, see build_branch() */
+    Subject *s;
+    Binding *bound;
+    Fetch *fetch;
+    Node_match *next, *other;
+    Branch_match *branches;
+    int n;
+    Rows rows; /* what a switch was made from */
+    Node_match *chain;
+    int seen;  /* the last walk of check_node() that found this covered */
+    int asked; /* the last walk of has_unasked_switch() */
+};
+
+enum { NODE_SLOTS = 512, EMIT_BUDGET = 40000, USE_BUDGET = 20000 };
+
+/* The decision tree of a switch while it is made and turned into code. */
+typedef struct Tree {
+    Compiler *c;
+    const TypedCase *cases;
+    Pos pos;
+    bool is_statement;
+    Node_match *slot[NODE_SLOTS]; /* all nodes by their contents */
+    int serial;
+    VarVec reads; /* hold what the fields of structures gave */
+
+    /* Is this tree the code? Set as soon as testing the cases in the order of the source could take
+     * another case or run other code. */
+    bool ordered;
+    bool null_rest; /* null may take a row that only some of its other parts decide */
+
+    /* for emit_node() */
+    Var *pick;  /* gets the number of the chosen case */
+    int budget; /* nodes that may still be written, shared ones count each time */
+    int runs;   /* the last number given to a walk */
+} Tree;
+
+/* Branches that share a subtree form one group. Its last constructor supplies the name. */
+typedef struct BranchGroup {
+    const Decl *last;
+    unsigned bucket;
+} BranchGroup;
+
+/* The parts of a value that become columns. */
+typedef struct Parts {
+    const Pat *con;
+    Subject **s; /* with room for the columns that follow */
+    int n;
+    Atom **names;   /* of the fields of a structure */
+    Binding *reads; /* variables that hold the fields */
+} Parts;
+
+/* One field of a structure, for collect_fields(). */
+typedef struct FieldPart {
+    Atom *name;
+    Subject *s;
+    int rank; /* as in Pat.rank */
+} FieldPart;
+
+/* ---- types: coverage ---- */
+
+/* A type parameter that the constructors seen so far have settled. */
+typedef struct KnownParam {
+    Decl *d;
+    Type *t;
+} KnownParam;
+
+/* State of one walk over a decision tree, see check_node(). */
+typedef struct Cover {
+    Compiler *c;
+    bool is_statement;   /* open ended subjects may fall through */
+    bool partial_null;   /* top-level null test without a non-null branch */
+    const char *missing; /* the values without a case, NULL if they have no better name than _ */
+    Pos pos;
+    int run; /* number of this walk, see Node.seen */
+    VEC(KnownParam) known;
+} Cover;
+
+/* Can the values of a type be listed? */
+typedef enum Listing {
+    LIST_OPEN,    /* no: numbers, strings, classes */
+    LIST_CLOSED,  /* yes, there are no others: Bool and enums */
+    LIST_DECLARED /* the declared ones, but a cast can make others: enum abstracts */
+} Listing;
+
+/* What becomes of the values that get to a node. */
+typedef enum Coverage {
+    GAP_NOTED = -1, /* some have no case, note_missing() has been called: the walk is over */
+    FALLS_THROUGH,  /* some have no case and nothing is known about them yet */
+    COVERED         /* all find a case */
+} Coverage;
+
+/* Where a node is, seen from the root. */
+typedef enum Depth {
+    AT_TOP,   /* nothing but null tests, guards and bindings above */
+    AT_AFTER, /* directly below the first switch */
+    AT_DEEP
+} Depth;
+
+/* ---- types: the tree as code ---- */
+
+/* Extractors that are due: they run when a test first looks at their result. */
+typedef struct PendingFetch {
+    Fetch *f;
+    Subject *s;
+    const struct PendingFetch *next;
+} PendingFetch;
+
+/* ---- questions about patterns ---- */
+
+static Pat *strip_names(Pat *p) {
+    while (p->k == P_BIND)
+        p = p->sub[0];
+    return p;
+}
+
+/* Takes every value of its subject. */
+static bool is_wild(Pat *p) {
+    p = strip_names(p);
+    return p->k == P_ANY_match || p->k == P_VAR;
+}
+
+static bool is_null_pattern(Pat *p) {
+    return p->k == P_CON && p->ck == C_CONST && p->e->k == X_NULL;
+}
+
+/* As is_wild(), and for a whole case: `Blue, _` takes everything too, so does [a, _]. */
+static bool takes_everything(Pat *p) {
+    p = strip_names(p);
+    if (p->k == P_OR)
+        return takes_everything(p->sub[0]) || takes_everything(p->sub[1]);
+    if (p->k != P_TUPLE)
+        return is_wild(p);
+    for (int i = 0; i < p->n; i++) {
+        if (!takes_everything(p->sub[i]))
+            return false;
+    }
+    return true;
+}
+
+static bool has_null_pattern(Pat *p) {
+    if (is_null_pattern(p))
+        return true;
+    for (int i = 0; i < p->n; i++) {
+        if (has_null_pattern(p->sub[i]))
+            return true;
+    }
+    return false;
+}
+
+static bool has_extractor(Pat *p) {
+    if (p->k == P_EXTRACT)
+        return true;
+    for (int i = 0; i < p->n; i++) {
+        if (has_extractor(p->sub[i]))
+            return true;
+    }
+    return false;
+}
+
+/* Do the two patterns ask the same question? Then one test of the value answers both. */
+static bool is_same_constructor(Pat *a, Pat *b) {
+    if (a->ck != b->ck)
+        return false;
+    switch (a->ck) {
+    case C_CONST:
+        return a->e->k == X_THIS ? b->e->k == X_THIS : same_const(a->e, b->e);
+    case C_ENUM:
+    case C_STATIC:
+        return a->f == b->f;
+    case C_TYPE:
+        /* A type expression is a fresh pattern, even when the declaration is the same. It has its
+         * own guard and its own fallback, see order_type_branches(). */
+        return a->e == b->e;
+    case C_FIELDS:
+        return true;
+    case C_ARRAY:
+        return a->n == b->n;
+    }
+    return false;
+}
+
+/* ---- 1. subjects ---- */
+
+static bool is_comprehension(const Expr *e) {
+    return e->args.n == 1 && (e->args.v[0]->k == E_FOR || e->args.v[0]->k == E_WHILE);
+}
+
+static TExpr *type_value(Compiler *c, Expr *e, bool has_cases) {
+    TExpr *value = type_expr(c, e, WVAL);
+    if (has_cases)
+        check_value(c, value);
+    return value;
+}
+
+static Values type_values(Compiler *c, Expr *e, bool has_cases) {
+    while (e->k == E_PAREN)
+        e = e->a;
+    Values r = {.n = 1};
+    if (e->k != E_ARRAYDECL || is_comprehension(e)) {
+        r.v = arena_alloc(CA(c), sizeof(TExpr *));
+        r.v[0] = type_value(c, e, has_cases);
+        r.t = r.v[0]->t;
+        return r;
+    }
+    r.n = e->args.n;
+    r.v = arena_alloc(CA(c), sizeof(TExpr *) * (size_t)(r.n + 1));
+    r.t = ty_new(c, TY_FUN);
+    r.t->fn.n = r.n;
+    r.t->fn.a = arena_alloc(CA(c), sizeof *r.t->fn.a * (size_t)(r.n + 1));
+    for (int i = 0; i < r.n; i++) {
+        r.v[i] = type_value(c, e->args.v[i], has_cases);
+        r.t->fn.a[i].t = r.v[i]->t;
+        r.t->fn.a[i].name = ATOM(c, "");
+    }
+    return r;
+}
+
+/* The values as subjects. What is not a plain name goes to a temporary, declared in pre. */
+static Subject **make_subjects(Compiler *c, const Values *values, TExpr **pre, int *npre) {
+    Subject **s = arena_alloc(CA(c), sizeof(Subject *) * (size_t)(values->n + 1));
+    for (int i = 0; i < values->n; i++) {
+        TExpr *decl;
+        s[i] = ANEW(CA(c), Subject);
+        s[i]->tuple = values->n > 1;
+        s[i]->index = i;
+        s[i]->e = temp_var(c, values->v[i], &decl);
+        if (decl)
+            pre[(*npre)++] = decl;
+    }
+    return s;
+}
+
+/* ---- parts of subjects ---- */
+
+/* The argument with this index of a value that was made by ctor. */
+static TExpr *read_enum_argument(Compiler *c, Subject *s, Field *ctor, int index, Pos pos) {
+    Type *ft = ty_follow(c, inst_params(c, &ctor->params, field_type(c, ctor), NULL));
+    Decl *owner = ctor->owner;
+    Type *owner_type = ty_inst_monos(c, owner);
+    ft = ty_follow(c, ty_apply(c, &owner->params, owner_type->i.p, ft));
+    ty_unify_quiet(c, s->e->t, owner_type);
+    ty_unify_quiet(c, ft->fn.ret, s->e->t);
+
+    bool declared = ft->k == TY_FUN && index < ft->fn.n;
+    TExpr *e = tx(c, X_ENUM_PARAM, declared ? ft->fn.a[index].t : c->t_dyn, pos);
+    e->a = s->e;
+    e->fld = ctor;
+    e->i = index;
+    return e;
+}
+
+/* The subject for the i-th subpattern of p. */
+static Subject *part_subject(Compiler *c, Subject *s, Pat *p, int i) {
+    Subject *part = ANEW(CA(c), Subject);
+    Pos pos = s->e->pos;
+    if (p->sub[i])
+        pos = p->sub[i]->at.f ? p->sub[i]->at : p->sub[i]->pos;
+    part->up = s;
+    if (p->ck == C_ENUM) {
+        part->e = read_enum_argument(c, s, p->f, i, pos);
+        part->ctor = p->f;
+        part->index = i;
+    } else if (p->ck == C_FIELDS) {
+        part->e = type_field_access(c, s->e, p->names[i], s->e->pos);
+        part->field = p->names[i];
+    } else {
+        Type *t = ty_under(c, s->e->t);
+        Type *element = t->k == TY_INST && t->i.d == c->d_array ? t->i.p[0] : c->t_dyn;
+        part->e = array_access_raw(c, s->e, tx_int(c, i, pos), element, s->e->pos);
+        part->index = i;
+    }
+    return part;
+}
+
+/* Names the part of the switched value a subject stands for. collect_null_places() spells the same
+ * names from the side of the patterns. */
+static const char *describe_subject_path(Compiler *c, Subject *s) {
+    if (!s->up)
+        return hx_sprintf(c->k, "%d", s->index);
+    const char *up = describe_subject_path(c, s->up);
+    if (s->field)
+        return hx_sprintf(c->k, "%s.%s", up, s->field->s);
+    return hx_sprintf(c->k, "%s:%s:%d", up, s->ctor ? s->ctor->name->s : "", s->index);
+}
+
+/* TypingState.null_places: the parts that some pattern compares with null. There a test for
+ * anything else has to exclude null first. */
+static void collect_null_places(Compiler *c, Pat *p, const char *at) {
+    if (is_null_pattern(p)) {
+        VPUSH(CA(c), &c->typing.null_places, ATOM(c, at));
+        return;
+    }
+    if (p->k == P_EXTRACT)
+        return; /* its pattern looks at another value */
+    for (int i = 0; i < p->n; i++) {
+        if (!p->sub[i])
+            continue;
+        const char *part = at;
+        if (p->k == P_TUPLE)
+            part = hx_sprintf(c->k, "%d", i);
+        else if (p->k == P_CON && p->ck == C_FIELDS)
+            part = hx_sprintf(c->k, "%s.%s", at, p->names[i]->s);
+        else if (p->k == P_CON)
+            part = hx_sprintf(c->k, "%s:%s:%d", at, p->ck == C_ENUM ? p->f->name->s : "", i);
+        collect_null_places(c, p->sub[i], part);
+    }
+}
+
+static bool is_null_place(Compiler *c, Subject *s) {
+    if (!c->typing.null_places.n)
+        return false;
+    const Atom *place = ATOM(c, describe_subject_path(c, s));
+    for (int i = 0; i < c->typing.null_places.n; i++) {
+        if (c->typing.null_places.v[i] == place)
+            return true;
+    }
+    return false;
+}
+
+/* ---- 2. patterns ---- */
 
 static Pat *type_pattern(PCtx *x, Expr *e, Type *t);
 
@@ -25848,14 +26329,6 @@ static Pat *read_constant(Compiler *c, TExpr *e, bool *mutable) {
         return NULL;
     }
 }
-
-/* An expression typed under attempt(), which undoes everything when it fails. */
-typedef struct TypeTry {
-    Expr *e;
-    Type *t;
-    Atom *name;
-    TExpr *typed;
-} TypeTry;
 
 static void try_expression(Compiler *c, void *ud) {
     TypeTry *q = ud;
@@ -26027,15 +26500,6 @@ static Pat *type_ident_pattern(PCtx *x, Expr *e, Type *t) {
     p->v = bind_name(x, e->name, t, e->pos, false);
     return p;
 }
-
-/* A field that a structure pattern may name. */
-typedef struct KnownField {
-    Field *f;
-    Type *t;
-    Atom *name;
-} KnownField;
-
-typedef VEC(KnownField) KnownFields;
 
 /* only: the names that @:forward(...) lets through, NULL for all of them. */
 static void add_known_field(Compiler *c, KnownFields *known, Field *f, Type *t, Atom **only,
@@ -26481,657 +26945,131 @@ static Pat *type_pattern(PCtx *x, Expr *e, Type *t) {
     return r;
 }
 
-/* ---- questions about patterns ---- */
+/* ---- 2. patterns: typing a case ---- */
 
-static Pat *strip_names(Pat *p) {
-    while (p->k == P_BIND)
-        p = p->sub[0];
-    return p;
-}
+/* While a case is typed, the type parameters of the functions and classes around it are unknown
+ * types: matching a constructor of a generalized enum may settle them, for this case only. That is
+ * why the locals and the return type are looked at through the same replacement and put back
+ * afterwards. */
 
-/* Takes every value of its subject. */
-static bool is_wild(Pat *p) {
-    p = strip_names(p);
-    return p->k == P_ANY_match || p->k == P_VAR;
-}
-
-static bool is_null_pattern(Pat *p) {
-    return p->k == P_CON && p->ck == C_CONST && p->e->k == X_NULL;
-}
-
-/* As is_wild(), and for a whole case: `Blue, _` takes everything too, so does [a, _]. */
-static bool takes_everything(Pat *p) {
-    p = strip_names(p);
-    if (p->k == P_OR)
-        return takes_everything(p->sub[0]) || takes_everything(p->sub[1]);
-    if (p->k != P_TUPLE)
-        return is_wild(p);
-    for (int i = 0; i < p->n; i++) {
-        if (!takes_everything(p->sub[i]))
-            return false;
-    }
-    return true;
-}
-
-static bool has_null_pattern(Pat *p) {
-    if (is_null_pattern(p))
-        return true;
-    for (int i = 0; i < p->n; i++) {
-        if (has_null_pattern(p->sub[i]))
-            return true;
-    }
-    return false;
-}
-
-static bool has_extractor(Pat *p) {
-    if (p->k == P_EXTRACT)
-        return true;
-    for (int i = 0; i < p->n; i++) {
-        if (has_extractor(p->sub[i]))
-            return true;
-    }
-    return false;
-}
-
-/* Do the two patterns ask the same question? Then one test of the value answers both. */
-static bool is_same_constructor(Pat *a, Pat *b) {
-    if (a->ck != b->ck)
-        return false;
-    switch (a->ck) {
-    case C_CONST:
-        return a->e->k == X_THIS ? b->e->k == X_THIS : same_const(a->e, b->e);
-    case C_ENUM:
-    case C_STATIC:
-        return a->f == b->f;
-    case C_TYPE:
-        /* A type expression is a fresh pattern, even when the declaration is the same. It has its
-         * own guard and its own fallback, see order_type_branches(). */
-        return a->e == b->e;
-    case C_FIELDS:
-        return true;
-    case C_ARRAY:
-        return a->n == b->n;
-    }
-    return false;
-}
-
-/* ---- subjects ---- */
-
-/* The value a pattern is held against: a switched value or a part of one. */
-typedef struct Subject {
-    TExpr *e;
-    struct Subject *up; /* the value this is a part of, NULL for a switched value */
-    Field *ctor;        /* part of an enum value: its constructor */
-    Atom *field;        /* part of a structure: the name of the field */
-    int index;          /* of the argument, array element or switched value */
-    bool tuple;         /* one of several switched values */
-} Subject;
-
-/* The argument with this index of a value that was made by ctor. */
-static TExpr *read_enum_argument(Compiler *c, Subject *s, Field *ctor, int index, Pos pos) {
-    Type *ft = ty_follow(c, inst_params(c, &ctor->params, field_type(c, ctor), NULL));
-    Decl *owner = ctor->owner;
-    Type *owner_type = ty_inst_monos(c, owner);
-    ft = ty_follow(c, ty_apply(c, &owner->params, owner_type->i.p, ft));
-    ty_unify_quiet(c, s->e->t, owner_type);
-    ty_unify_quiet(c, ft->fn.ret, s->e->t);
-
-    bool declared = ft->k == TY_FUN && index < ft->fn.n;
-    TExpr *e = tx(c, X_ENUM_PARAM, declared ? ft->fn.a[index].t : c->t_dyn, pos);
-    e->a = s->e;
-    e->fld = ctor;
-    e->i = index;
-    return e;
-}
-
-/* The subject for the i-th subpattern of p. */
-static Subject *part_subject(Compiler *c, Subject *s, Pat *p, int i) {
-    Subject *part = ANEW(CA(c), Subject);
-    Pos pos = s->e->pos;
-    if (p->sub[i])
-        pos = p->sub[i]->at.f ? p->sub[i]->at : p->sub[i]->pos;
-    part->up = s;
-    if (p->ck == C_ENUM) {
-        part->e = read_enum_argument(c, s, p->f, i, pos);
-        part->ctor = p->f;
-        part->index = i;
-    } else if (p->ck == C_FIELDS) {
-        part->e = type_field_access(c, s->e, p->names[i], s->e->pos);
-        part->field = p->names[i];
-    } else {
-        Type *t = ty_under(c, s->e->t);
-        Type *element = t->k == TY_INST && t->i.d == c->d_array ? t->i.p[0] : c->t_dyn;
-        part->e = array_access_raw(c, s->e, tx_int(c, i, pos), element, s->e->pos);
-        part->index = i;
-    }
-    return part;
-}
-
-/* Names the part of the switched value a subject stands for. collect_null_places() spells the same
- * names from the side of the patterns. */
-static const char *describe_subject_path(Compiler *c, Subject *s) {
-    if (!s->up)
-        return hx_sprintf(c->k, "%d", s->index);
-    const char *up = describe_subject_path(c, s->up);
-    if (s->field)
-        return hx_sprintf(c->k, "%s.%s", up, s->field->s);
-    return hx_sprintf(c->k, "%s:%s:%d", up, s->ctor ? s->ctor->name->s : "", s->index);
-}
-
-/* TypingState.null_places: the parts that some pattern compares with null. There a test for
- * anything else has to exclude null first. */
-static void collect_null_places(Compiler *c, Pat *p, const char *at) {
-    if (is_null_pattern(p)) {
-        VPUSH(CA(c), &c->typing.null_places, ATOM(c, at));
-        return;
-    }
-    if (p->k == P_EXTRACT)
-        return; /* its pattern looks at another value */
-    for (int i = 0; i < p->n; i++) {
-        if (!p->sub[i])
+static int open_scopes(Compiler *c, OpenedParams *scopes) {
+    int n = 0;
+    for (TPChain *scope = c->sc->tps; scope && n < MAX_OPENED_SCOPES; scope = scope->up) {
+        TParams *params = scope->p;
+        if (!params->n)
             continue;
-        const char *part = at;
-        if (p->k == P_TUPLE)
-            part = hx_sprintf(c->k, "%d", i);
-        else if (p->k == P_CON && p->ck == C_FIELDS)
-            part = hx_sprintf(c->k, "%s.%s", at, p->names[i]->s);
-        else if (p->k == P_CON)
-            part = hx_sprintf(c->k, "%s:%s:%d", at, p->ck == C_ENUM ? p->f->name->s : "", i);
-        collect_null_places(c, p->sub[i], part);
+        Type **monos = arena_alloc(CA(c), sizeof(Type *) * (size_t)params->n);
+        for (int i = 0; i < params->n; i++)
+            monos[i] = ty_mono(c);
+        scopes[n++] = (OpenedParams){params, monos};
     }
+    return n;
 }
 
-static bool is_null_place(Compiler *c, Subject *s) {
-    if (!c->typing.null_places.n)
-        return false;
-    const Atom *place = ATOM(c, describe_subject_path(c, s));
-    for (int i = 0; i < c->typing.null_places.n; i++) {
-        if (c->typing.null_places.v[i] == place)
-            return true;
+static Type *open_type(const PCtx *x, Type *t) {
+    if (!t)
+        return t;
+    for (int i = 0; i < x->nscopes; i++)
+        t = ty_apply(x->c, x->scopes[i].params, x->scopes[i].monos, t);
+    return t;
+}
+
+static Type *open_subject_type(const PCtx *x, Type *t) {
+    Compiler *c = x->c;
+    if (!is_tuple(t))
+        return open_type(x, t);
+    Type *r = ty_new(c, TY_FUN);
+    *r = *t;
+    r->fn.a = arena_alloc(CA(c), sizeof *r->fn.a * (size_t)(t->fn.n + 1));
+    for (int i = 0; i < t->fn.n; i++) {
+        r->fn.a[i] = t->fn.a[i];
+        r->fn.a[i].t = open_type(x, t->fn.a[i].t);
     }
-    return false;
-}
-
-/* ---- patterns as conditions ---- */
-
-/* In this section a condition is an expression of type Bool, and NULL one that is always true. */
-
-static TExpr *make_assign(Compiler *c, Var *v, TExpr *value) {
-    TExpr *target = tx(c, X_LOCAL, v->type, value->pos);
-    target->v = v;
-    return tx_binop(c, OP_ASSIGN, target, value, v->type, value->pos);
-}
-
-static TExpr *make_var(Compiler *c, Var *v, TExpr *init, Pos p) {
-    TExpr *decl = tx(c, X_VAR, c->t_void, p);
-    decl->v = v;
-    decl->a = init;
-    return decl;
-}
-
-static TExpr *and_then(Compiler *c, TExpr *a, TExpr *b) {
-    if (!a)
-        return b;
-    if (!b)
-        return a;
-    return tx_binop(c, OP_BOOL_AND, a, b, c->t_bool, a->pos);
-}
-
-/* { first; second; } with the value of the second. */
-static TExpr *do_then(Compiler *c, TExpr *first, TExpr *second, Pos p) {
-    TExpr **list = arena_alloc(CA(c), sizeof *list * 2);
-    list[0] = first;
-    list[1] = second;
-    return tx_block(c, list, 2, c->t_bool, p);
-}
-
-static TExpr *do_then_true(Compiler *c, TExpr *e) {
-    return do_then(c, e, tx_bool(c, true, e->pos), e->pos);
-}
-
-/* value.length == p->n */
-static TExpr *make_length_test(Compiler *c, Pat *p, Subject *s) {
-    Pos pos = s->e->pos;
-    TExpr *length = tx(c, X_FIELD, c->t_int, pos);
-    Type *t = ty_under(c, s->e->t);
-    if (t->k == TY_INST && t->i.d == c->d_array)
-        length = type_field_access(c, cast_expr(c, s->e, t, pos), ATOM(c, "length"), pos);
-    else {
-        length->a = s->e;
-        length->s = ATOM(c, "length");
-        length->flag = FA_DYN;
-    }
-    return tx_binop(c, OP_EQ, length, tx_int(c, p->n, p->pos), c->t_bool, p->pos);
-}
-
-/* The constant of a pattern. It does not matter whether an inline variable stood there. */
-static TExpr *plain_constant(Compiler *c, TExpr *e) {
-    if (!is_literal(e) || !e->fld)
-        return e;
-    TExpr *r = ANEW(CA(c), TExpr);
-    *r = *e;
-    if (e->k == X_FLOAT && e->fld->constant)
-        r->s2 = e->fld->constant->s2;
-    r->fld = NULL;
     return r;
 }
 
-/* Is the value made by this constructor? The arguments are looked at separately, a record has
- * nothing to test. */
-static TExpr *make_constructor_test(Compiler *c, Pat *p, Subject *s) {
-    switch (p->ck) {
-    case C_CONST:
-        if (p->e->k == X_THIS)
-            FAIL(c, ERR_PATTERN, p->pos, "Unsupported constant");
-        if (!c->typing.has_catch_all && p->e->k == X_BOOL && !p->e->i && ty_is_null(c, s->e->t)) {
-            /* The other half of a complete Bool switch takes null as well: !(value == true) */
-            TExpr *negation = tx(c, X_UNOP, c->t_bool, p->pos);
-            negation->op = OP_NOT;
-            negation->a = tx_binop(c, OP_EQ, s->e, tx_bool(c, true, p->pos), c->t_bool, p->pos);
-            return negation;
+/* case a, b, c is a | b | c. */
+static Expr *join_alternatives(Compiler *c, const ExprVec *pats) {
+    Expr *all = pats->v[pats->n - 1];
+    for (int i = pats->n - 2; i >= 0; i--) {
+        Expr *either = mk_expr(c->k, E_BINOP, pos_union(pats->v[i]->pos, all->pos));
+        either->op = OP_OR;
+        either->a = pats->v[i];
+        either->b = all;
+        all = either;
+    }
+    return all;
+}
+
+static void type_case_parts(Compiler *c, void *ud) {
+    const CaseWork *k = ud;
+    TypedCase *out = k->out;
+    out->pat = type_pattern(k->x, k->pattern, k->t);
+    if (has_null_pattern(out->pat))
+        c->typing.null_pattern_count++;
+    close_params(c, k->x->scopes, k->x->nscopes);
+    close_params(c, k->x->ctors.v, k->x->ctors.n);
+    if (k->guard)
+        out->guard = coerce(c, type_expr(c, k->guard, WVAL), c->t_bool, k->guard->pos);
+
+    if (!k->body) {
+        if (k->w.k == W_TYPE)
+            unify_or_fail(c, c->t_void, k->w.t, k->pattern->pos);
+        out->body = tx_block(c, NULL, 0, c->t_void, out->pos);
+    } else if (k->w.k == W_TYPE) {
+        Type *want = open_type(k->x, k->w.t);
+        out->body = coerce(c, type_apart(c, k->body, WTYPE(want)), want, k->body->pos);
+    } else {
+        out->body = type_apart(c, k->body, k->w);
+    }
+}
+
+/* Types pattern, guard and body of one case for a subject of type t. The guard and the body see the
+ * variables of the pattern. False after an error, when the other cases can still be looked at. */
+static bool type_case(Compiler *c, Type *t, ExprVec *pats, Expr *guard, Expr *body, WithType w,
+                      bool postfix, Pos p, TypedCase *out) {
+    PatternLocals bound = {0};
+    OpenedParams scopes[MAX_OPENED_SCOPES];
+    PCtx x = {.c = c,
+              .bound = &bound,
+              .outer = c->locals,
+              .vars = &out->vars,
+              .postfix = postfix,
+              .subject = p,
+              .scopes = scopes};
+    x.nscopes = open_scopes(c, scopes);
+
+    Local *locals = c->locals;
+    VEC(Type *) local_types = {0};
+    Type *ret = c->fn ? c->fn->ret : NULL;
+    if (x.nscopes) {
+        for (Local *l = locals; l; l = l->up) {
+            VPUSH(CA(c), &local_types, l->v->type);
+            l->v->type = open_type(&x, l->v->type);
         }
-        return tx_binop(c, OP_EQ, s->e, plain_constant(c, p->e), c->t_bool, p->pos);
-    case C_STATIC:
-    case C_TYPE:
-        return tx_binop(c, OP_EQ, s->e, plain_constant(c, p->e), c->t_bool, p->pos);
-    case C_ENUM: {
-        const Decl *owner = p->f->owner;
-        bool only_one = owner->statics.n == 1 && !p->n && !(owner->flags & DF_EXTERN);
-        if (only_one && !c->typing.null_pattern_count && !ty_is_null(c, s->e->t))
-            return do_then(c, s->e, tx_bool(c, true, p->pos),
-                           p->pos); /* it could be nothing else */
-        TExpr *test = tx(c, X_ENUM_IS, c->t_bool, s->e->pos);
-        test->a = s->e;
-        test->fld = p->f;
-        test->flag = c->typing.null_pattern_count > 0 && (!s->up || ty_is_null(c, s->e->t));
-        return test;
-    }
-    case C_ARRAY:
-        return make_length_test(c, p, s);
-    case C_FIELDS:
-        break;
-    }
-    return NULL;
-}
-
-/* `Blue | _` needs no test. Both sides of an alternative bind the same names, so there are none
- * here. */
-static bool always_matches(Pat *p) {
-    return p->k == P_ANY_match ||
-           (p->k == P_OR && (always_matches(p->sub[0]) || always_matches(p->sub[1])));
-}
-
-/* Reads a field for its effects only. */
-static TExpr *make_field_read(Compiler *c, TExpr *e) {
-    Var *v = new_var(c, ATOM(c, "`f"), e->t, e->pos);
-    v->declared = true;
-    return do_then(c, make_var(c, v, e, e->pos), tx_bool(c, true, e->pos), e->pos);
-}
-
-static TExpr *lower_pattern(Compiler *c, Pat *p, Subject *s);
-
-/* The value goes to `_`, the expression runs, and its result is matched if there is anything to
- * ask. */
-static TExpr *lower_extractor(Compiler *c, Pat *p, Subject *s) {
-    TExpr *assigned = do_then_true(c, make_assign(c, p->v, s->e));
-    Pat *result = p->sub[0];
-    if (result->k == P_ANY_match)
-        return and_then(c, assigned, do_then_true(c, p->e));
-
-    Var *v = new_var(c, ATOM(c, "`ex"), p->t, p->pos);
-    v->declared = true;
-    Subject *extracted = ANEW(CA(c), Subject);
-    extracted->e = tx_local(c, v, p->pos);
-    TExpr *decl = make_var(c, v, p->e, p->pos);
-    TExpr *matched = lower_pattern(c, result, extracted);
-    if (!matched)
-        matched = tx_bool(c, true, p->pos);
-    return and_then(c, assigned, do_then(c, decl, matched, p->pos));
-}
-
-/* The condition that s fits p. It assigns the variables of the pattern on its way, as soon as their
- * value is reached, so they may be set even if the rest does not match. */
-static TExpr *lower_pattern(Compiler *c, Pat *p, Subject *s) {
-    if (always_matches(p))
-        return NULL;
-    switch (p->k) {
-    case P_ANY_match:
-    case P_TUPLE: /* see lower_case_pattern() */
-        return NULL;
-    case P_VAR:
-        return do_then_true(c, make_assign(c, p->v, s->e));
-    case P_BIND: {
-        TExpr *assigned = do_then_true(c, make_assign(c, p->v, s->e));
-        return and_then(c, assigned, lower_pattern(c, p->sub[0], s));
-    }
-    case P_OR: {
-        TExpr *left = lower_pattern(c, p->sub[0], s);
-        if (!left)
-            return NULL;
-        TExpr *right = lower_pattern(c, p->sub[1], s);
-        if (!right)
-            right = tx_bool(c, true, p->pos);
-        return tx_binop(c, OP_BOOL_OR, left, right, c->t_bool, p->pos);
-    }
-    case P_EXTRACT:
-        return lower_extractor(c, p, s);
-    case P_CON:
-        break;
+        if (c->fn)
+            c->fn->ret = open_type(&x, ret);
+        t = open_subject_type(&x, t);
     }
 
-    TExpr *test = make_constructor_test(c, p, s);
-    if (p->ck == C_CONST || p->ck == C_STATIC || p->ck == C_TYPE)
-        return test;
-    for (int i = 0; i < p->n; i++) {
-        if (p->sub[i]->k != P_ANY_match) {
-            Subject *part = part_subject(c, s, p, i);
-            test = and_then(c, test, lower_pattern(c, p->sub[i], part));
-        } else if (p->ck == C_FIELDS && p->names[i]) {
-            /* a field that is named is read, whatever it holds */
-            test = and_then(c, test, make_field_read(c, part_subject(c, s, p, i)->e));
-        }
-    }
-    /* The parts of null must not be looked at. */
-    if (test && ((c->typing.has_catch_all && ty_is_null(c, s->e->t)) || is_null_place(c, s))) {
-        TExpr *not_null = tx_binop(c, OP_NEQ, s->e, tx_null(c, p->pos), c->t_bool, p->pos);
-        test = and_then(c, not_null, test);
-    }
-    return test;
-}
+    out->pos = p;
+    CaseWork work = {&x, t, join_alternatives(c, pats), guard, body, w, out};
+    bool ok = true;
+    if (postfix)
+        type_case_parts(c, &work);
+    else
+        ok = recover(c, type_case_parts, &work);
 
-/* The condition for the pattern of a whole case, which may look at several subjects. */
-static TExpr *lower_case_pattern(Compiler *c, Pat *p, Subject **subjects, int n) {
-    if (always_matches(p))
-        return NULL;
-    if (p->k == P_OR) {
-        TExpr *left = lower_case_pattern(c, p->sub[0], subjects, n);
-        if (!left)
-            return NULL;
-        TExpr *right = lower_case_pattern(c, p->sub[1], subjects, n);
-        if (!right)
-            right = tx_bool(c, true, p->pos);
-        return tx_binop(c, OP_BOOL_OR, left, right, c->t_bool, p->pos);
-    }
-    if (p->k != P_TUPLE)
-        return lower_pattern(c, p, subjects[0]);
-    TExpr *test = NULL;
-    for (int i = 0; i < n; i++)
-        test = and_then(c, test, lower_pattern(c, p->sub[i], subjects[i]));
-    return test;
-}
-
-/* A guard must be retried for each alternative that matches: it may depend on what that alternative
- * has bound, and `A | B if (g)` still has B to try after g has failed for A. */
-static TExpr *lower_guarded(Compiler *c, Pat *p, Subject **subjects, int n, TExpr *guard) {
-    if (p->k == P_OR) {
-        TExpr *left = lower_guarded(c, p->sub[0], subjects, n, guard);
-        TExpr *right = lower_guarded(c, p->sub[1], subjects, n, guard);
-        return tx_binop(c, OP_BOOL_OR, left, right, c->t_bool, p->pos);
-    }
-    return and_then(c, lower_case_pattern(c, p, subjects, n), guard);
-}
-
-/* ---- all constructors of a type ---- */
-
-/* A variable that gets the value of a subject once a case has matched. */
-typedef struct Binding {
-    Var *v;
-    Subject *s;
-    struct Binding *next;
-} Binding;
-
-/* One way to match a case, with a pattern for each of the subjects still to be looked at. */
-typedef struct Row {
-    Pat **p;
-    bool guarded;
-    Pos at;
-    int case_index;
-    Binding *bound;
-} Row;
-
-typedef VEC(Row) Rows;
-
-/* A type parameter that the constructors seen so far have settled. */
-typedef struct KnownParam {
-    Decl *d;
-    Type *t;
-} KnownParam;
-
-/* State of one walk over a decision tree, see check_node(). */
-typedef struct Cover {
-    Compiler *c;
-    bool is_statement;   /* open ended subjects may fall through */
-    bool partial_null;   /* top-level null test without a non-null branch */
-    const char *missing; /* the values without a case, NULL if they have no better name than _ */
-    Pos pos;
-    int run; /* number of this walk, see Node.seen */
-    VEC(KnownParam) known;
-} Cover;
-
-/* Can the values of a type be listed? */
-typedef enum Listing {
-    LIST_OPEN,    /* no: numbers, strings, classes */
-    LIST_CLOSED,  /* yes, there are no others: Bool and enums */
-    LIST_DECLARED /* the declared ones, but a cast can make others: enum abstracts */
-} Listing;
-
-static void list_bools(Compiler *c, Pos p, PatVec *out) {
-    VPUSH(CA(c), out, new_const_pattern(c, tx_bool(c, true, p), p));
-    VPUSH(CA(c), out, new_const_pattern(c, tx_bool(c, false, p), p));
-}
-
-/* Can ctor make a value of the type of s? With `enum E<T> { I:E<Int>; S:E<String>; }` a value of
- * E<Int> is never S. */
-static bool can_be_made_by(Cover *v, Subject *s, Field *ctor) {
-    Compiler *c = v->c;
-    Decl *d = ctor->owner;
-    Type *made = ty_follow(c, inst_params(c, &ctor->params, field_type(c, ctor), NULL));
-    if (made->k == TY_FUN)
-        made = made->fn.ret;
-    Type *open = ty_inst_monos(c, d);
-    made = ty_apply(c, &d->params, open->i.p, made);
-
-    Type *want = ty_inst_monos(c, d);
-    Type *subject = ty_follow(c, s->e->t);
-    if (subject->k == TY_INST && subject->i.d == d) {
-        for (int i = 0; i < d->params.n; i++) {
-            Type *arg = ty_follow(c, subject->i.p[i]);
-            for (int k = 0; k < v->known.n && arg->k == TY_INST; k++) {
-                if (v->known.v[k].d == arg->i.d)
-                    arg = ty_follow(c, v->known.v[k].t);
-            }
-            bool is_param = arg->k == TY_INST && arg->i.d->k == D_PARAM;
-            if (arg->k != TY_MONO && !is_param)
-                want->i.p[i] = arg;
-        }
-    }
-    int mark = trail_mark(c);
-    bool ok = ty_unify_quiet(c, made, want);
-    trail_undo(c, mark);
+    if (c->fn)
+        c->fn->ret = ret;
+    int i = 0;
+    for (Local *l = locals; l && x.nscopes; l = l->up)
+        l->v->type = local_types.v[i++];
+    c->locals = locals;
     return ok;
 }
 
-static void list_enum_constructors(Cover *v, Subject *s, Decl *d, PatVec *out) {
-    Compiler *c = v->c;
-    ensure(c, d, PH_FIELDS);
-    for (int i = 0; i < d->statics.n; i++) {
-        Field *f = d->statics.v[i];
-        if (f->kind != F_CTOR || !can_be_made_by(v, s, f))
-            continue;
-        Pat *p = new_pattern(c, P_CON, s->e->pos);
-        p->ck = C_ENUM;
-        p->f = f;
-        VPUSH(CA(c), out, p);
-    }
-}
-
-/* Names for an equal value count once, and null is not one of the values. */
-static void list_enum_abstract_values(Compiler *c, Decl *d, Pos pos, PatVec *out) {
-    for (int i = 0; i < d->statics.n; i++) {
-        Field *f = d->statics.v[i];
-        if (!(f->flags & FF_ENUM_VALUE))
-            continue;
-        TExpr *value = const_of(c, f, pos);
-        if (value && value->k == X_NULL)
-            continue;
-        Pat *p = new_pattern(c, P_CON, pos);
-        p->ck = value ? C_CONST : C_STATIC;
-        p->e = value;
-        p->f = f;
-        bool listed = false;
-        for (int k = 0; k < out->n; k++)
-            listed |= is_same_constructor(out->v[k], p);
-        if (!listed)
-            VPUSH(CA(c), out, p);
-    }
-}
-
-/* Lists every constructor of the type of s if it has finitely many. When that type is unknown the
- * sample, a constructor that some pattern asks for, tells it. */
-static Listing list_constructors(Cover *v, Subject *s, const Pat *sample, PatVec *out) {
-    Compiler *c = v->c;
-    Type *t = ty_follow(c, s->e->t);
-    if (t->k == TY_DYN || t->k == TY_MONO) {
-        if (!sample)
-            return LIST_OPEN;
-        if (sample->ck == C_ENUM)
-            t = sample->f->owner->self;
-        else if (sample->ck == C_CONST && sample->e->k == X_BOOL)
-            t = c->t_bool;
-        else if (sample->ck == C_STATIC && sample->f->owner->k == D_ABSTRACT)
-            t = sample->f->owner->self;
-        else
-            return LIST_OPEN;
-    }
-    /* an ordinary abstract has the values of the type below it */
-    for (int depth = 0; depth < 20 && t->k == TY_INST; depth++) {
-        Decl *d = t->i.d;
-        if (d == c->d_bool) {
-            list_bools(c, s->e->pos, out);
-            return LIST_CLOSED;
-        }
-        if (d->k == D_ENUM) {
-            list_enum_constructors(v, s, d, out);
-            return LIST_CLOSED;
-        }
-        if (d->k != D_ABSTRACT)
-            return LIST_OPEN;
-        ensure(c, d, PH_FIELDS);
-        if (d->flags & DF_ENUM_ABSTRACT) {
-            list_enum_abstract_values(c, d, s->e->pos, out);
-            return LIST_DECLARED;
-        }
-        if (d->flags & DF_CORE || !d->under)
-            return LIST_OPEN;
-        t = ty_follow(c, ty_apply(c, &d->params, t->i.p, d->under));
-    }
-    return LIST_OPEN;
-}
-
-/* ---- naming what is missing ---- */
-
-static const char *describe_constructor(Compiler *c, const Pat *p) {
-    if (p->ck == C_ENUM)
-        return p->f->name->s;
-    if (p->ck == C_STATIC)
-        return hx_sprintf(c->k, "%s.%s", decl_str(p->f->owner), p->f->name->s);
-    if (p->ck != C_CONST)
-        return "_";
-    const TExpr *e = p->e;
-    switch (e->k) {
-    case X_INT:
-        return hx_sprintf(c->k, "%d", (int)e->i);
-    case X_BOOL:
-        return e->i ? "true" : "false";
-    case X_STRING:
-        return hx_sprintf(c->k, "\"%s\"", e->s->s);
-    case X_NULL:
-        return "null";
-    default:
-        return "_";
-    }
-}
-
-/* The name the enum abstract d gives to a value, NULL if it has none. */
-static const char *find_value_name(Compiler *c, const Decl *d, const Pat *p) {
-    for (int i = 0; i < d->statics.n; i++) {
-        const Field *f = d->statics.v[i];
-        if (!(f->flags & FF_ENUM_VALUE))
-            continue;
-        bool same = f == p->f || (p->ck == C_CONST && f->constant && same_const(f->constant, p->e));
-        if (!same)
-            continue;
-        /* a value only the outside knows is named with its type */
-        bool outside = d->flags & DF_EXTERN && f->ast && !f->ast->init;
-        return outside ? hx_sprintf(c->k, "%s.%s", d->name->s, f->name->s) : f->name->s;
-    }
-    return NULL;
-}
-
-/* Ctor(_, inner, _) */
-static const char *describe_argument(Compiler *c, Field *ctor, int index, const char *inner) {
-    Type *ft = ty_follow(c, field_type(c, ctor));
-    Buf b;
-    buf_init(&b, c->k->mem);
-    buf_puts(&b, ctor->name->s);
-    buf_putc(&b, '(');
-    for (int i = 0; i < ft->fn.n; i++) {
-        if (i)
-            buf_puts(&b, ", ");
-        buf_puts(&b, i == index ? inner : "_");
-    }
-    buf_putc(&b, ')');
-    const char *r = arena_strndup(CA(c), b.s, b.n);
-    buf_free(&b);
-    return r;
-}
-
-/* Writes the whole switched value around a missing part. The innermost field of a structure is left
- * out, and array elements show nothing of their array. */
-static const char *describe_missing(Compiler *c, const Subject *s, const char *inner) {
-    bool innermost = true;
-    for (; s->up; s = s->up) {
-        if (s->ctor) {
-            inner = describe_argument(c, s->ctor, s->index, inner);
-            innermost = false;
-        } else if (s->field) {
-            if (!innermost)
-                inner = hx_sprintf(c->k, "{ %s: %s }", s->field->s, inner);
-            innermost = false;
-        }
-    }
-    return inner;
-}
-
-/* Notes for the error message that s may hold any of these constructors and no case takes them.
- * With n == 0 it is just some value. */
-static void note_missing(Cover *v, const Subject *s, Pat *const *cons, int n) {
-    Compiler *c = v->c;
-    const char *inner = "_";
-    if (n) {
-        const char **names = arena_alloc(CA(c), sizeof *names * (size_t)n);
-        Decl *values = NULL;
-        is_enum_abstract(c, s->e->t, &values);
-        for (int i = 0; i < n; i++) {
-            const char *name = values ? find_value_name(c, values, cons[i]) : NULL;
-            names[i] = name ? name : describe_constructor(c, cons[i]);
-        }
-        for (int i = 1; i < n; i++) {
-            for (int k = i; k > 0 && strcmp(names[k], names[k - 1]) < 0; k--) {
-                const char *name = names[k];
-                names[k] = names[k - 1];
-                names[k - 1] = name;
-            }
-        }
-        inner = names[0];
-        for (int i = 1; i < n; i++)
-            inner = hx_sprintf(c->k, "%s | %s", inner, names[i]);
-    }
-    v->missing = describe_missing(c, s, inner);
-    v->pos = s->e->pos;
-}
-
-/* ---- patterns without use ---- */
+/* ---- 3. use ---- */
 
 /* A pattern is of use when some value gets past the rows above it and is taken by it. The method
  * is that of Maranget's "Warnings for pattern matching". is_useful() answers it for a whole row.
@@ -27145,27 +27083,6 @@ static void note_missing(Cover *v, const Subject *s, Pat *const *cons, int n) {
  * The rows above are split in the same way, into three matrices of equal height. Both functions
  * may take exponential time. They share a budget of calls and count everything as useful beyond
  * it. */
-typedef struct PatList {
-    Pat **v;
-    int n;
-} PatList;
-
-typedef VEC(PatList) Matrix; /* its rows */
-
-typedef struct Use {
-    enum {
-        USED,
-        UNUSED_match,
-        UNUSED_AT /* only the part at this position is */
-    } k;
-    Pos at;
-} Use;
-
-typedef struct UseCheck {
-    Compiler *c;
-    Pat *any; /* one _ for all */
-    int budget;
-} UseCheck;
 
 static Matrix new_matrix(UseCheck *u, int room) {
     Matrix m = {0};
@@ -27392,16 +27309,225 @@ static Use find_use(UseCheck *u, Matrix pm, Matrix qm, Matrix rm, PatList p, Pat
     return all;
 }
 
-/* ---- decision tree ---- */
+/* ---- 4. coverage: all constructors of a type ---- */
 
-/* A case after typing. */
-typedef struct TypedCase {
-    Pat *pat;
-    TExpr *guard; /* NULL without one */
-    TExpr *body;
-    VarVec vars; /* what the pattern binds, and the `_` of its extractors */
-    Pos pos;
-} TypedCase;
+static void list_bools(Compiler *c, Pos p, PatVec *out) {
+    VPUSH(CA(c), out, new_const_pattern(c, tx_bool(c, true, p), p));
+    VPUSH(CA(c), out, new_const_pattern(c, tx_bool(c, false, p), p));
+}
+
+/* Can ctor make a value of the type of s? With `enum E<T> { I:E<Int>; S:E<String>; }` a value of
+ * E<Int> is never S. */
+static bool can_be_made_by(Cover *v, Subject *s, Field *ctor) {
+    Compiler *c = v->c;
+    Decl *d = ctor->owner;
+    Type *made = ty_follow(c, inst_params(c, &ctor->params, field_type(c, ctor), NULL));
+    if (made->k == TY_FUN)
+        made = made->fn.ret;
+    Type *open = ty_inst_monos(c, d);
+    made = ty_apply(c, &d->params, open->i.p, made);
+
+    Type *want = ty_inst_monos(c, d);
+    Type *subject = ty_follow(c, s->e->t);
+    if (subject->k == TY_INST && subject->i.d == d) {
+        for (int i = 0; i < d->params.n; i++) {
+            Type *arg = ty_follow(c, subject->i.p[i]);
+            for (int k = 0; k < v->known.n && arg->k == TY_INST; k++) {
+                if (v->known.v[k].d == arg->i.d)
+                    arg = ty_follow(c, v->known.v[k].t);
+            }
+            bool is_param = arg->k == TY_INST && arg->i.d->k == D_PARAM;
+            if (arg->k != TY_MONO && !is_param)
+                want->i.p[i] = arg;
+        }
+    }
+    int mark = trail_mark(c);
+    bool ok = ty_unify_quiet(c, made, want);
+    trail_undo(c, mark);
+    return ok;
+}
+
+static void list_enum_constructors(Cover *v, Subject *s, Decl *d, PatVec *out) {
+    Compiler *c = v->c;
+    ensure(c, d, PH_FIELDS);
+    for (int i = 0; i < d->statics.n; i++) {
+        Field *f = d->statics.v[i];
+        if (f->kind != F_CTOR || !can_be_made_by(v, s, f))
+            continue;
+        Pat *p = new_pattern(c, P_CON, s->e->pos);
+        p->ck = C_ENUM;
+        p->f = f;
+        VPUSH(CA(c), out, p);
+    }
+}
+
+/* Names for an equal value count once, and null is not one of the values. */
+static void list_enum_abstract_values(Compiler *c, Decl *d, Pos pos, PatVec *out) {
+    for (int i = 0; i < d->statics.n; i++) {
+        Field *f = d->statics.v[i];
+        if (!(f->flags & FF_ENUM_VALUE))
+            continue;
+        TExpr *value = const_of(c, f, pos);
+        if (value && value->k == X_NULL)
+            continue;
+        Pat *p = new_pattern(c, P_CON, pos);
+        p->ck = value ? C_CONST : C_STATIC;
+        p->e = value;
+        p->f = f;
+        bool listed = false;
+        for (int k = 0; k < out->n; k++)
+            listed |= is_same_constructor(out->v[k], p);
+        if (!listed)
+            VPUSH(CA(c), out, p);
+    }
+}
+
+/* Lists every constructor of the type of s if it has finitely many. When that type is unknown the
+ * sample, a constructor that some pattern asks for, tells it. */
+static Listing list_constructors(Cover *v, Subject *s, const Pat *sample, PatVec *out) {
+    Compiler *c = v->c;
+    Type *t = ty_follow(c, s->e->t);
+    if (t->k == TY_DYN || t->k == TY_MONO) {
+        if (!sample)
+            return LIST_OPEN;
+        if (sample->ck == C_ENUM)
+            t = sample->f->owner->self;
+        else if (sample->ck == C_CONST && sample->e->k == X_BOOL)
+            t = c->t_bool;
+        else if (sample->ck == C_STATIC && sample->f->owner->k == D_ABSTRACT)
+            t = sample->f->owner->self;
+        else
+            return LIST_OPEN;
+    }
+    /* an ordinary abstract has the values of the type below it */
+    for (int depth = 0; depth < 20 && t->k == TY_INST; depth++) {
+        Decl *d = t->i.d;
+        if (d == c->d_bool) {
+            list_bools(c, s->e->pos, out);
+            return LIST_CLOSED;
+        }
+        if (d->k == D_ENUM) {
+            list_enum_constructors(v, s, d, out);
+            return LIST_CLOSED;
+        }
+        if (d->k != D_ABSTRACT)
+            return LIST_OPEN;
+        ensure(c, d, PH_FIELDS);
+        if (d->flags & DF_ENUM_ABSTRACT) {
+            list_enum_abstract_values(c, d, s->e->pos, out);
+            return LIST_DECLARED;
+        }
+        if (d->flags & DF_CORE || !d->under)
+            return LIST_OPEN;
+        t = ty_follow(c, ty_apply(c, &d->params, t->i.p, d->under));
+    }
+    return LIST_OPEN;
+}
+
+/* ---- 4. coverage: naming what is missing ---- */
+
+static const char *describe_constructor(Compiler *c, const Pat *p) {
+    if (p->ck == C_ENUM)
+        return p->f->name->s;
+    if (p->ck == C_STATIC)
+        return hx_sprintf(c->k, "%s.%s", decl_str(p->f->owner), p->f->name->s);
+    if (p->ck != C_CONST)
+        return "_";
+    const TExpr *e = p->e;
+    switch (e->k) {
+    case X_INT:
+        return hx_sprintf(c->k, "%d", (int)e->i);
+    case X_BOOL:
+        return e->i ? "true" : "false";
+    case X_STRING:
+        return hx_sprintf(c->k, "\"%s\"", e->s->s);
+    case X_NULL:
+        return "null";
+    default:
+        return "_";
+    }
+}
+
+/* The name the enum abstract d gives to a value, NULL if it has none. */
+static const char *find_value_name(Compiler *c, const Decl *d, const Pat *p) {
+    for (int i = 0; i < d->statics.n; i++) {
+        const Field *f = d->statics.v[i];
+        if (!(f->flags & FF_ENUM_VALUE))
+            continue;
+        bool same = f == p->f || (p->ck == C_CONST && f->constant && same_const(f->constant, p->e));
+        if (!same)
+            continue;
+        /* a value only the outside knows is named with its type */
+        bool outside = d->flags & DF_EXTERN && f->ast && !f->ast->init;
+        return outside ? hx_sprintf(c->k, "%s.%s", d->name->s, f->name->s) : f->name->s;
+    }
+    return NULL;
+}
+
+/* Ctor(_, inner, _) */
+static const char *describe_argument(Compiler *c, Field *ctor, int index, const char *inner) {
+    Type *ft = ty_follow(c, field_type(c, ctor));
+    Buf b;
+    buf_init(&b, c->k->mem);
+    buf_puts(&b, ctor->name->s);
+    buf_putc(&b, '(');
+    for (int i = 0; i < ft->fn.n; i++) {
+        if (i)
+            buf_puts(&b, ", ");
+        buf_puts(&b, i == index ? inner : "_");
+    }
+    buf_putc(&b, ')');
+    const char *r = arena_strndup(CA(c), b.s, b.n);
+    buf_free(&b);
+    return r;
+}
+
+/* Writes the whole switched value around a missing part. The innermost field of a structure is left
+ * out, and array elements show nothing of their array. */
+static const char *describe_missing(Compiler *c, const Subject *s, const char *inner) {
+    bool innermost = true;
+    for (; s->up; s = s->up) {
+        if (s->ctor) {
+            inner = describe_argument(c, s->ctor, s->index, inner);
+            innermost = false;
+        } else if (s->field) {
+            if (!innermost)
+                inner = hx_sprintf(c->k, "{ %s: %s }", s->field->s, inner);
+            innermost = false;
+        }
+    }
+    return inner;
+}
+
+/* Notes for the error message that s may hold any of these constructors and no case takes them.
+ * With n == 0 it is just some value. */
+static void note_missing(Cover *v, const Subject *s, Pat *const *cons, int n) {
+    Compiler *c = v->c;
+    const char *inner = "_";
+    if (n) {
+        const char **names = arena_alloc(CA(c), sizeof *names * (size_t)n);
+        Decl *values = NULL;
+        is_enum_abstract(c, s->e->t, &values);
+        for (int i = 0; i < n; i++) {
+            const char *name = values ? find_value_name(c, values, cons[i]) : NULL;
+            names[i] = name ? name : describe_constructor(c, cons[i]);
+        }
+        for (int i = 1; i < n; i++) {
+            for (int k = i; k > 0 && strcmp(names[k], names[k - 1]) < 0; k--) {
+                const char *name = names[k];
+                names[k] = names[k - 1];
+                names[k - 1] = name;
+            }
+        }
+        inner = names[0];
+        for (int i = 1; i < n; i++)
+            inner = hx_sprintf(c->k, "%s | %s", inner, names[i]);
+    }
+    v->missing = describe_missing(c, s, inner);
+    v->pos = s->e->pos;
+}
+
+/* ---- 4. coverage: nodes of the decision tree ---- */
 
 /* The cases are rows and the subjects columns of a table. build_node() turns it into a tree that
  * looks at one subject at a time, the first row deciding which: the branch for a constructor goes
@@ -27411,69 +27537,6 @@ typedef struct TypedCase {
  * Guards: a row whose patterns are all settled is a leaf. If it has a guard, the leaf is behind a
  * N_GUARD, and the rows below it continue where the guard fails. The variables of the row are
  * bound in front of both, so the guard can read them. */
-typedef enum NodeKind {
-    N_FAIL,  /* no row is left */
-    N_LEAF,  /* the case row was found */
-    N_GUARD, /* asks the guard of the case row: next or other */
-    N_NULL,  /* is s null? next or other */
-    N_BIND,  /* assigns bound, then next */
-    N_FETCH, /* the extractors fetch work on s, then next */
-    N_SWITCH /* the constructor of s chooses one of the branches, or other */
-} NodeKind;
-
-/* An extractor. arg is its `_` and out what it gives, which is a column of its own. */
-typedef struct Fetch {
-    Var *arg, *out;
-    TExpr *e;
-    struct Fetch *next;
-} Fetch;
-
-typedef struct Node_match Node_match;
-
-typedef struct Branch_match {
-    Pat *con;
-    bool unguarded; /* some row without a guard asks for this constructor */
-    Node_match *node;
-} Branch_match;
-
-struct Node_match {
-    NodeKind k;
-    int row;      /* number of the case */
-    int serial;   /* creation order, part of the order of equal types */
-    bool counted; /* a branch without parts has taken its number, see build_branch() */
-    Subject *s;
-    Binding *bound;
-    Fetch *fetch;
-    Node_match *next, *other;
-    Branch_match *branches;
-    int n;
-    Rows rows; /* what a switch was made from */
-    Node_match *chain;
-    int seen;  /* the last walk of check_node() that found this covered */
-    int asked; /* the last walk of has_unasked_switch() */
-};
-
-enum { NODE_SLOTS = 512, EMIT_BUDGET = 40000, USE_BUDGET = 20000 };
-
-typedef struct Tree {
-    Compiler *c;
-    const TypedCase *cases;
-    Pos pos;
-    bool is_statement;
-    Node_match *slot[NODE_SLOTS]; /* all nodes by their contents */
-    int serial;
-    VarVec reads; /* hold what the fields of structures gave */
-
-    /* Is this tree the code? Set as soon as testing the cases in the order of the source could take
-     * another case or run other code. */
-    bool ordered;
-    bool null_rest; /* null may take a row that only some of its other parts decide */
-
-    /* for emit_node() */
-    Var *pick;  /* gets the number of the chosen case */
-    int budget; /* nodes that may still be written, shared ones count each time */
-    int runs;   /* the last number given to a walk */
-} Tree;
 
 static bool same_bindings(const Binding *a, const Binding *b) {
     while (a && b && a->v == b->v && a->s == b->s) {
@@ -27504,7 +27567,7 @@ static Node_match *make_node(Tree *t, Node_match want) {
     return t->slot[h] = r;
 }
 
-/* ---- decision tree: order of equal types ---- */
+/* ---- 4. coverage: order of equal types ---- */
 
 /* `case String if (b): 1; case Array: 2; case String: 3; case _: 4`: at run time both String
  * patterns test equal, but each is a constructor of its own (is_same_constructor), with its own
@@ -27630,12 +27693,6 @@ static unsigned find_branch_bucket(const Tree *t, const Node_match *x, unsigned 
     return (unsigned)order_finish(h) & mask;
 }
 
-/* Branches that share a subtree form one group. Its last constructor supplies the name. */
-typedef struct BranchGroup {
-    const Decl *last;
-    unsigned bucket;
-} BranchGroup;
-
 static int compare_groups(BranchGroup a, BranchGroup b) {
     int order = strcmp(a.last->pack->s, b.last->pack->s);
     if (!order)
@@ -27708,7 +27765,7 @@ static void order_type_branches(Tree *t, Branch_match *branches, int n) {
     }
 }
 
-/* ---- decision tree: building it ---- */
+/* ---- 4. coverage: building the tree ---- */
 
 /* Returns a new row of columns: sub, then those of p without the one at skip (-1 keeps all). */
 static Pat **replace_column(Compiler *c, Pat **sub, int nsub, Pat **p, int skip, int n) {
@@ -27862,21 +27919,6 @@ static Node_match *build_fetch(Tree *t, const Rows *rows, Subject **s, int n) {
     Node_match *next = build_node(t, &out, columns, n + added, false);
     return make_node(t, (Node_match){.k = N_FETCH, .s = s[0], .fetch = first, .next = next});
 }
-
-/* The parts of a value that become columns. */
-typedef struct Parts {
-    const Pat *con;
-    Subject **s; /* with room for the columns that follow */
-    int n;
-    Atom **names;   /* of the fields of a structure */
-    Binding *reads; /* variables that hold the fields */
-} Parts;
-
-typedef struct FieldPart {
-    Atom *name;
-    Subject *s;
-    int rank; /* as in Pat.rank */
-} FieldPart;
 
 /* One column for every field that some row mentions, in the order in which the type declares them.
  * They are read into variables once, when the structure is looked at. */
@@ -28144,21 +28186,27 @@ static Node_match *build_node(Tree *t, const Rows *rows, Subject **s, int n, boo
     return r;
 }
 
-/* ---- coverage ---- */
+/* Adds the rows of one case. With several subjects (tuple) every alternative is a row of its own
+ * right away, because each has its own columns. row holds everything but the patterns. */
+static void add_rows(Compiler *c, Pat *p, int n, bool tuple, Row row, Rows *out) {
+    if (tuple) {
+        p = strip_names(p);
+        if (p->k == P_OR) {
+            add_rows(c, p->sub[0], n, tuple, row, out);
+            add_rows(c, p->sub[1], n, tuple, row, out);
+            return;
+        }
+    }
+    if (p->k == P_TUPLE)
+        row.p = replace_column(c, NULL, 0, p->sub, -1, n);
+    else {
+        row.p = arena_alloc(CA(c), sizeof(Pat *) * (size_t)(n + 1));
+        row.p[0] = p;
+    }
+    VPUSH(CA(c), out, row);
+}
 
-/* What becomes of the values that get to a node. */
-typedef enum Coverage {
-    GAP_NOTED = -1, /* some have no case, note_missing() has been called: the walk is over */
-    FALLS_THROUGH,  /* some have no case and nothing is known about them yet */
-    COVERED         /* all find a case */
-} Coverage;
-
-/* Where a node is, seen from the root. */
-typedef enum Depth {
-    AT_TOP,   /* nothing but null tests, guards and bindings above */
-    AT_AFTER, /* directly below the first switch */
-    AT_DEEP
-} Depth;
+/* ---- 4. coverage: walking the tree ---- */
 
 static Coverage check_node(Cover *v, Node_match *x, Depth at);
 
@@ -28407,7 +28455,235 @@ static Coverage check_node(Cover *v, Node_match *x, Depth at) {
     return r;
 }
 
-/* ---- the tree as code ---- */
+/* ---- 5. lowering: patterns as conditions ---- */
+
+/* In this section a condition is an expression of type Bool, and NULL one that is always true. */
+
+static TExpr *make_assign(Compiler *c, Var *v, TExpr *value) {
+    TExpr *target = tx(c, X_LOCAL, v->type, value->pos);
+    target->v = v;
+    return tx_binop(c, OP_ASSIGN, target, value, v->type, value->pos);
+}
+
+static TExpr *make_var(Compiler *c, Var *v, TExpr *init, Pos p) {
+    TExpr *decl = tx(c, X_VAR, c->t_void, p);
+    decl->v = v;
+    decl->a = init;
+    return decl;
+}
+
+static TExpr *and_then(Compiler *c, TExpr *a, TExpr *b) {
+    if (!a)
+        return b;
+    if (!b)
+        return a;
+    return tx_binop(c, OP_BOOL_AND, a, b, c->t_bool, a->pos);
+}
+
+/* { first; second; } with the value of the second. */
+static TExpr *do_then(Compiler *c, TExpr *first, TExpr *second, Pos p) {
+    TExpr **list = arena_alloc(CA(c), sizeof *list * 2);
+    list[0] = first;
+    list[1] = second;
+    return tx_block(c, list, 2, c->t_bool, p);
+}
+
+static TExpr *do_then_true(Compiler *c, TExpr *e) {
+    return do_then(c, e, tx_bool(c, true, e->pos), e->pos);
+}
+
+/* value.length == p->n */
+static TExpr *make_length_test(Compiler *c, Pat *p, Subject *s) {
+    Pos pos = s->e->pos;
+    TExpr *length = tx(c, X_FIELD, c->t_int, pos);
+    Type *t = ty_under(c, s->e->t);
+    if (t->k == TY_INST && t->i.d == c->d_array)
+        length = type_field_access(c, cast_expr(c, s->e, t, pos), ATOM(c, "length"), pos);
+    else {
+        length->a = s->e;
+        length->s = ATOM(c, "length");
+        length->flag = FA_DYN;
+    }
+    return tx_binop(c, OP_EQ, length, tx_int(c, p->n, p->pos), c->t_bool, p->pos);
+}
+
+/* The constant of a pattern. It does not matter whether an inline variable stood there. */
+static TExpr *plain_constant(Compiler *c, TExpr *e) {
+    if (!is_literal(e) || !e->fld)
+        return e;
+    TExpr *r = ANEW(CA(c), TExpr);
+    *r = *e;
+    if (e->k == X_FLOAT && e->fld->constant)
+        r->s2 = e->fld->constant->s2;
+    r->fld = NULL;
+    return r;
+}
+
+/* Is the value made by this constructor? The arguments are looked at separately, a record has
+ * nothing to test. */
+static TExpr *make_constructor_test(Compiler *c, Pat *p, Subject *s) {
+    switch (p->ck) {
+    case C_CONST:
+        if (p->e->k == X_THIS)
+            FAIL(c, ERR_PATTERN, p->pos, "Unsupported constant");
+        if (!c->typing.has_catch_all && p->e->k == X_BOOL && !p->e->i && ty_is_null(c, s->e->t)) {
+            /* The other half of a complete Bool switch takes null as well: !(value == true) */
+            TExpr *negation = tx(c, X_UNOP, c->t_bool, p->pos);
+            negation->op = OP_NOT;
+            negation->a = tx_binop(c, OP_EQ, s->e, tx_bool(c, true, p->pos), c->t_bool, p->pos);
+            return negation;
+        }
+        return tx_binop(c, OP_EQ, s->e, plain_constant(c, p->e), c->t_bool, p->pos);
+    case C_STATIC:
+    case C_TYPE:
+        return tx_binop(c, OP_EQ, s->e, plain_constant(c, p->e), c->t_bool, p->pos);
+    case C_ENUM: {
+        const Decl *owner = p->f->owner;
+        bool only_one = owner->statics.n == 1 && !p->n && !(owner->flags & DF_EXTERN);
+        if (only_one && !c->typing.null_pattern_count && !ty_is_null(c, s->e->t))
+            return do_then(c, s->e, tx_bool(c, true, p->pos),
+                           p->pos); /* it could be nothing else */
+        TExpr *test = tx(c, X_ENUM_IS, c->t_bool, s->e->pos);
+        test->a = s->e;
+        test->fld = p->f;
+        test->flag = c->typing.null_pattern_count > 0 && (!s->up || ty_is_null(c, s->e->t));
+        return test;
+    }
+    case C_ARRAY:
+        return make_length_test(c, p, s);
+    case C_FIELDS:
+        break;
+    }
+    return NULL;
+}
+
+/* `Blue | _` needs no test. Both sides of an alternative bind the same names, so there are none
+ * here. */
+static bool always_matches(Pat *p) {
+    return p->k == P_ANY_match ||
+           (p->k == P_OR && (always_matches(p->sub[0]) || always_matches(p->sub[1])));
+}
+
+/* Reads a field for its effects only. */
+static TExpr *make_field_read(Compiler *c, TExpr *e) {
+    Var *v = new_var(c, ATOM(c, "`f"), e->t, e->pos);
+    v->declared = true;
+    return do_then(c, make_var(c, v, e, e->pos), tx_bool(c, true, e->pos), e->pos);
+}
+
+static TExpr *lower_pattern(Compiler *c, Pat *p, Subject *s);
+
+/* The value goes to `_`, the expression runs, and its result is matched if there is anything to
+ * ask. */
+static TExpr *lower_extractor(Compiler *c, Pat *p, Subject *s) {
+    TExpr *assigned = do_then_true(c, make_assign(c, p->v, s->e));
+    Pat *result = p->sub[0];
+    if (result->k == P_ANY_match)
+        return and_then(c, assigned, do_then_true(c, p->e));
+
+    Var *v = new_var(c, ATOM(c, "`ex"), p->t, p->pos);
+    v->declared = true;
+    Subject *extracted = ANEW(CA(c), Subject);
+    extracted->e = tx_local(c, v, p->pos);
+    TExpr *decl = make_var(c, v, p->e, p->pos);
+    TExpr *matched = lower_pattern(c, result, extracted);
+    if (!matched)
+        matched = tx_bool(c, true, p->pos);
+    return and_then(c, assigned, do_then(c, decl, matched, p->pos));
+}
+
+/* The condition that s fits p. It assigns the variables of the pattern on its way, as soon as their
+ * value is reached, so they may be set even if the rest does not match. */
+static TExpr *lower_pattern(Compiler *c, Pat *p, Subject *s) {
+    if (always_matches(p))
+        return NULL;
+    switch (p->k) {
+    case P_ANY_match:
+    case P_TUPLE: /* see lower_case_pattern() */
+        return NULL;
+    case P_VAR:
+        return do_then_true(c, make_assign(c, p->v, s->e));
+    case P_BIND: {
+        TExpr *assigned = do_then_true(c, make_assign(c, p->v, s->e));
+        return and_then(c, assigned, lower_pattern(c, p->sub[0], s));
+    }
+    case P_OR: {
+        TExpr *left = lower_pattern(c, p->sub[0], s);
+        if (!left)
+            return NULL;
+        TExpr *right = lower_pattern(c, p->sub[1], s);
+        if (!right)
+            right = tx_bool(c, true, p->pos);
+        return tx_binop(c, OP_BOOL_OR, left, right, c->t_bool, p->pos);
+    }
+    case P_EXTRACT:
+        return lower_extractor(c, p, s);
+    case P_CON:
+        break;
+    }
+
+    TExpr *test = make_constructor_test(c, p, s);
+    if (p->ck == C_CONST || p->ck == C_STATIC || p->ck == C_TYPE)
+        return test;
+    for (int i = 0; i < p->n; i++) {
+        if (p->sub[i]->k != P_ANY_match) {
+            Subject *part = part_subject(c, s, p, i);
+            test = and_then(c, test, lower_pattern(c, p->sub[i], part));
+        } else if (p->ck == C_FIELDS && p->names[i]) {
+            /* a field that is named is read, whatever it holds */
+            test = and_then(c, test, make_field_read(c, part_subject(c, s, p, i)->e));
+        }
+    }
+    /* The parts of null must not be looked at. */
+    if (test && ((c->typing.has_catch_all && ty_is_null(c, s->e->t)) || is_null_place(c, s))) {
+        TExpr *not_null = tx_binop(c, OP_NEQ, s->e, tx_null(c, p->pos), c->t_bool, p->pos);
+        test = and_then(c, not_null, test);
+    }
+    return test;
+}
+
+/* The condition for the pattern of a whole case, which may look at several subjects. */
+static TExpr *lower_case_pattern(Compiler *c, Pat *p, Subject **subjects, int n) {
+    if (always_matches(p))
+        return NULL;
+    if (p->k == P_OR) {
+        TExpr *left = lower_case_pattern(c, p->sub[0], subjects, n);
+        if (!left)
+            return NULL;
+        TExpr *right = lower_case_pattern(c, p->sub[1], subjects, n);
+        if (!right)
+            right = tx_bool(c, true, p->pos);
+        return tx_binop(c, OP_BOOL_OR, left, right, c->t_bool, p->pos);
+    }
+    if (p->k != P_TUPLE)
+        return lower_pattern(c, p, subjects[0]);
+    TExpr *test = NULL;
+    for (int i = 0; i < n; i++)
+        test = and_then(c, test, lower_pattern(c, p->sub[i], subjects[i]));
+    return test;
+}
+
+/* A guard must be retried for each alternative that matches: it may depend on what that alternative
+ * has bound, and `A | B if (g)` still has B to try after g has failed for A. */
+static TExpr *lower_guarded(Compiler *c, Pat *p, Subject **subjects, int n, TExpr *guard) {
+    if (p->k == P_OR) {
+        TExpr *left = lower_guarded(c, p->sub[0], subjects, n, guard);
+        TExpr *right = lower_guarded(c, p->sub[1], subjects, n, guard);
+        return tx_binop(c, OP_BOOL_OR, left, right, c->t_bool, p->pos);
+    }
+    return and_then(c, lower_case_pattern(c, p, subjects, n), guard);
+}
+
+/* TCase.vals: the condition, then the declarations of the variables. */
+static void set_case_values(Compiler *c, TCase *out, TExpr *cond, const TypedCase *k) {
+    out->n = k->vars.n + 1;
+    out->vals = arena_alloc(CA(c), sizeof(TExpr *) * (size_t)out->n);
+    out->vals[0] = cond;
+    for (int i = 0; i < k->vars.n; i++)
+        out->vals[i + 1] = make_var(c, k->vars.v[i], NULL, k->pos);
+}
+
+/* ---- 5. lowering: the tree as code ---- */
 
 /* In this section NULL is a statement that does nothing. */
 
@@ -28439,13 +28715,6 @@ static bool has_both_bools(const Node_match *x) {
     return x->n == 2 && x->branches[0].unguarded && x->branches[1].unguarded &&
            first->ck == C_CONST && first->e->k == X_BOOL;
 }
-
-/* Extractors that are due: they run when a test first looks at their result. */
-typedef struct PendingFetch {
-    Fetch *f;
-    Subject *s;
-    const struct PendingFetch *next;
-} PendingFetch;
 
 /* Other branches still need the old list, so it is copied up to f. */
 static const PendingFetch *without_fetch(Compiler *c, const PendingFetch *list, const Fetch *f) {
@@ -28616,247 +28885,7 @@ static TExpr *emit_node(Tree *t, Node_match *x, const PendingFetch *pending) {
     return r;
 }
 
-/* ---- typing a case ---- */
-
-/* While a case is typed, the type parameters of the functions and classes around it are unknown
- * types: matching a constructor of a generalized enum may settle them, for this case only. That is
- * why the locals and the return type are looked at through the same replacement and put back
- * afterwards. */
-
-static int open_scopes(Compiler *c, OpenedParams *scopes) {
-    int n = 0;
-    for (TPChain *scope = c->sc->tps; scope && n < MAX_OPENED_SCOPES; scope = scope->up) {
-        TParams *params = scope->p;
-        if (!params->n)
-            continue;
-        Type **monos = arena_alloc(CA(c), sizeof(Type *) * (size_t)params->n);
-        for (int i = 0; i < params->n; i++)
-            monos[i] = ty_mono(c);
-        scopes[n++] = (OpenedParams){params, monos};
-    }
-    return n;
-}
-
-static Type *open_type(const PCtx *x, Type *t) {
-    if (!t)
-        return t;
-    for (int i = 0; i < x->nscopes; i++)
-        t = ty_apply(x->c, x->scopes[i].params, x->scopes[i].monos, t);
-    return t;
-}
-
-static Type *open_subject_type(const PCtx *x, Type *t) {
-    Compiler *c = x->c;
-    if (!is_tuple(t))
-        return open_type(x, t);
-    Type *r = ty_new(c, TY_FUN);
-    *r = *t;
-    r->fn.a = arena_alloc(CA(c), sizeof *r->fn.a * (size_t)(t->fn.n + 1));
-    for (int i = 0; i < t->fn.n; i++) {
-        r->fn.a[i] = t->fn.a[i];
-        r->fn.a[i].t = open_type(x, t->fn.a[i].t);
-    }
-    return r;
-}
-
-/* case a, b, c is a | b | c. */
-static Expr *join_alternatives(Compiler *c, const ExprVec *pats) {
-    Expr *all = pats->v[pats->n - 1];
-    for (int i = pats->n - 2; i >= 0; i--) {
-        Expr *either = mk_expr(c->k, E_BINOP, pos_union(pats->v[i]->pos, all->pos));
-        either->op = OP_OR;
-        either->a = pats->v[i];
-        either->b = all;
-        all = either;
-    }
-    return all;
-}
-
-/* One case for a subject of type t. */
-typedef struct CaseWork {
-    PCtx *x;
-    Type *t;
-    Expr *pattern, *guard, *body;
-    WithType w;
-    TypedCase *out;
-} CaseWork;
-
-static void type_case_parts(Compiler *c, void *ud) {
-    const CaseWork *k = ud;
-    TypedCase *out = k->out;
-    out->pat = type_pattern(k->x, k->pattern, k->t);
-    if (has_null_pattern(out->pat))
-        c->typing.null_pattern_count++;
-    close_params(c, k->x->scopes, k->x->nscopes);
-    close_params(c, k->x->ctors.v, k->x->ctors.n);
-    if (k->guard)
-        out->guard = coerce(c, type_expr(c, k->guard, WVAL), c->t_bool, k->guard->pos);
-
-    if (!k->body) {
-        if (k->w.k == W_TYPE)
-            unify_or_fail(c, c->t_void, k->w.t, k->pattern->pos);
-        out->body = tx_block(c, NULL, 0, c->t_void, out->pos);
-    } else if (k->w.k == W_TYPE) {
-        Type *want = open_type(k->x, k->w.t);
-        out->body = coerce(c, type_apart(c, k->body, WTYPE(want)), want, k->body->pos);
-    } else {
-        out->body = type_apart(c, k->body, k->w);
-    }
-}
-
-/* Types pattern, guard and body of one case for a subject of type t. The guard and the body see the
- * variables of the pattern. False after an error, when the other cases can still be looked at. */
-static bool type_case(Compiler *c, Type *t, ExprVec *pats, Expr *guard, Expr *body, WithType w,
-                      bool postfix, Pos p, TypedCase *out) {
-    PatternLocals bound = {0};
-    OpenedParams scopes[MAX_OPENED_SCOPES];
-    PCtx x = {.c = c,
-              .bound = &bound,
-              .outer = c->locals,
-              .vars = &out->vars,
-              .postfix = postfix,
-              .subject = p,
-              .scopes = scopes};
-    x.nscopes = open_scopes(c, scopes);
-
-    Local *locals = c->locals;
-    VEC(Type *) local_types = {0};
-    Type *ret = c->fn ? c->fn->ret : NULL;
-    if (x.nscopes) {
-        for (Local *l = locals; l; l = l->up) {
-            VPUSH(CA(c), &local_types, l->v->type);
-            l->v->type = open_type(&x, l->v->type);
-        }
-        if (c->fn)
-            c->fn->ret = open_type(&x, ret);
-        t = open_subject_type(&x, t);
-    }
-
-    out->pos = p;
-    CaseWork work = {&x, t, join_alternatives(c, pats), guard, body, w, out};
-    bool ok = true;
-    if (postfix)
-        type_case_parts(c, &work);
-    else
-        ok = recover(c, type_case_parts, &work);
-
-    if (c->fn)
-        c->fn->ret = ret;
-    int i = 0;
-    for (Local *l = locals; l && x.nscopes; l = l->up)
-        l->v->type = local_types.v[i++];
-    c->locals = locals;
-    return ok;
-}
-
-/* ---- subjects and rows ---- */
-
-/* The switched values. */
-typedef struct Values {
-    TExpr **v;
-    int n;
-    Type *t; /* is_tuple() for `switch [a, b]`, even with a single element */
-} Values;
-
-static bool is_comprehension(const Expr *e) {
-    return e->args.n == 1 && (e->args.v[0]->k == E_FOR || e->args.v[0]->k == E_WHILE);
-}
-
-static TExpr *type_value(Compiler *c, Expr *e, bool has_cases) {
-    TExpr *value = type_expr(c, e, WVAL);
-    if (has_cases)
-        check_value(c, value);
-    return value;
-}
-
-static Values type_values(Compiler *c, Expr *e, bool has_cases) {
-    while (e->k == E_PAREN)
-        e = e->a;
-    Values r = {.n = 1};
-    if (e->k != E_ARRAYDECL || is_comprehension(e)) {
-        r.v = arena_alloc(CA(c), sizeof(TExpr *));
-        r.v[0] = type_value(c, e, has_cases);
-        r.t = r.v[0]->t;
-        return r;
-    }
-    r.n = e->args.n;
-    r.v = arena_alloc(CA(c), sizeof(TExpr *) * (size_t)(r.n + 1));
-    r.t = ty_new(c, TY_FUN);
-    r.t->fn.n = r.n;
-    r.t->fn.a = arena_alloc(CA(c), sizeof *r.t->fn.a * (size_t)(r.n + 1));
-    for (int i = 0; i < r.n; i++) {
-        r.v[i] = type_value(c, e->args.v[i], has_cases);
-        r.t->fn.a[i].t = r.v[i]->t;
-        r.t->fn.a[i].name = ATOM(c, "");
-    }
-    return r;
-}
-
-/* The values as subjects. What is not a plain name goes to a temporary, declared in pre. */
-static Subject **make_subjects(Compiler *c, const Values *values, TExpr **pre, int *npre) {
-    Subject **s = arena_alloc(CA(c), sizeof(Subject *) * (size_t)(values->n + 1));
-    for (int i = 0; i < values->n; i++) {
-        TExpr *decl;
-        s[i] = ANEW(CA(c), Subject);
-        s[i]->tuple = values->n > 1;
-        s[i]->index = i;
-        s[i]->e = temp_var(c, values->v[i], &decl);
-        if (decl)
-            pre[(*npre)++] = decl;
-    }
-    return s;
-}
-
-/* Adds the rows of one case. With several subjects (tuple) every alternative is a row of its own
- * right away, because each has its own columns. row holds everything but the patterns. */
-static void add_rows(Compiler *c, Pat *p, int n, bool tuple, Row row, Rows *out) {
-    if (tuple) {
-        p = strip_names(p);
-        if (p->k == P_OR) {
-            add_rows(c, p->sub[0], n, tuple, row, out);
-            add_rows(c, p->sub[1], n, tuple, row, out);
-            return;
-        }
-    }
-    if (p->k == P_TUPLE)
-        row.p = replace_column(c, NULL, 0, p->sub, -1, n);
-    else {
-        row.p = arena_alloc(CA(c), sizeof(Pat *) * (size_t)(n + 1));
-        row.p[0] = p;
-    }
-    VPUSH(CA(c), out, row);
-}
-
-/* TCase.vals: the condition, then the declarations of the variables. */
-static void set_case_values(Compiler *c, TCase *out, TExpr *cond, const TypedCase *k) {
-    out->n = k->vars.n + 1;
-    out->vals = arena_alloc(CA(c), sizeof(TExpr *) * (size_t)out->n);
-    out->vals[0] = cond;
-    for (int i = 0; i < k->vars.n; i++)
-        out->vals[i + 1] = make_var(c, k->vars.v[i], NULL, k->pos);
-}
-
 /* ---- switch ---- */
-
-typedef struct Switch {
-    Compiler *c;
-    Expr *e;
-    bool is_statement; /* nobody wants a value */
-    Values values;
-    Subject **subjects;
-    TExpr **pre; /* declarations of the temporaries */
-    int npre;
-    TypedCase *cases; /* the default is the last one, as `case _` */
-    int ncases;
-    TExpr *out; /* the X_SWITCH */
-} Switch;
-
-/* What the bodies of the cases are typed with. */
-typedef struct CaseType {
-    WithType w;
-    Type *result;  /* still unknown: gets the common type of the bodies */
-    bool min_void; /* one body without a value makes the whole switch Void */
-} CaseType;
 
 static CaseType choose_case_type(Compiler *c, WithType w) {
     CaseType r = {.w = w};
