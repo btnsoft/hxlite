@@ -219,7 +219,7 @@ bool thread_wait(VM *vm, double until, bool deaf) {
     if (me != vm->threads && me->base == vm->depth)
         return vm->leaving = true;
     if (vm->depth > 170)
-        return vm_throw(vm, "Stack overflow");
+        return vm_throw(vm, MSG_STACK_OVERFLOW);
 
     Thread *last = me;
     for (;;) {
@@ -254,7 +254,7 @@ bool thread_wait(VM *vm, double until, bool deaf) {
 FN(t_start) {
     UNUSED;
     if (!is_obj(a[1], O_FUNC))
-        return vm_throw(vm, "Null Access");
+        return vm_throw(vm, MSG_NULL_ACCESS);
     if (!vm->threads) {
         Thread *first = mem_alloc(&vm->mem, sizeof *first);
         *first = (Thread){

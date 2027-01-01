@@ -162,8 +162,8 @@ Var *add_local(Compiler *c, Atom *name, Type *t, Pos p) {
     bool may_shadow = name->s[0] == '`' || !strcmp(name->s, "_");
     const Var *old = may_shadow ? NULL : lookup_local(c, name);
     if (old) {
-        warn(c, c->sc, "WVarShadow", p, "This variable shadows a previously declared variable");
-        warn(c, c->sc, "WVarShadow", old->pos, "... Previous variable was here");
+        warn(c, c->sc, WARN_VAR_SHADOW, p, "This variable shadows a previously declared variable");
+        warn(c, c->sc, WARN_VAR_SHADOW, old->pos, "... Previous variable was here");
     }
     return add_arg(c, name, t, p);
 }
@@ -206,7 +206,7 @@ TExpr *fixed_var(Compiler *c, TExpr *init, TExpr **decl) {
 TExpr *call_static(Compiler *c, Decl *d, const char *name, TExpr **args, int n, Pos p) {
     Field *f = decl_static(c, d, ATOM(c, name));
     if (!f)
-        FAIL(c, "FIELD_NOT_FOUND", p, "Class<%s> has no field %s", decl_str(d), name);
+        FAIL(c, ERR_FIELD_NOT_FOUND, p, "Class<%s> has no field %s", decl_str(d), name);
     Type *ft = ty_follow(c, inst_method(c, f, NULL));
     for (int i = 0; i < n && i < ft->fn.n; i++)
         args[i] = coerce_raise(c, args[i], ft->fn.a[i].t, args[i]->pos);
@@ -225,7 +225,7 @@ void check_value(Compiler *c, TExpr *e) {
         return; /* looked at after the macro */
     bool leaves = e->k == X_THROW || e->k == X_RETURN || e->k == X_BREAK || e->k == X_CONTINUE;
     if (is_void(c, e->t) && !leaves)
-        FAIL(c, "INVALID_VALUE", e->pos, "Cannot use Void as value");
+        FAIL(c, ERR_INVALID_VALUE, e->pos, MSG_VOID_AS_VALUE);
 }
 
 /* ---- type parameters ---- */
@@ -462,7 +462,7 @@ bool can_access(Compiler *c, Decl *d, Field *f, Type *host) {
 static void check_access(Compiler *c, Decl *d, Field *f, Type *host, Pos p) {
     if (can_access(c, d, f, host))
         return;
-    FAIL(c, "PRIVATE_ACCESS", p, "Cannot access private field %s", f->name->s);
+    FAIL(c, ERR_PRIVATE_ACCESS, p, "Cannot access private field %s", f->name->s);
 }
 
 const char *cur_method(Compiler *c) {
@@ -512,17 +512,16 @@ static void check_method_use(Compiler *c, const Acc *a, int mode) {
     Field *f = a->f;
     if (mode != MODE_CALL && (meta_has(f->meta, ":noClosure") ||
                               (f->owner && meta_has(f->owner->meta, ":noClosure"))))
-        FAIL(c, "INVALID_VALUE", a->npos, "Method %s cannot be used as a value", f->name->s);
+        FAIL(c, ERR_INVALID_VALUE, a->npos, "Method %s cannot be used as a value", f->name->s);
     if (mode == MODE_SET && f->meth != M_DYNAMIC && !c->untyped)
-        FAIL(c, "READ_ONLY", a->npos,
+        FAIL(c, ERR_READ_ONLY, a->npos,
              "Cannot rebind this method : please use 'dynamic' before method declaration");
     if ((f->meth == M_MACRO || is_nested_macro(c, f)) && mode == MODE_GET)
-        FAIL(c, "MACRO_CONTEXT", a->npos, "Macro functions must be called immediately");
+        FAIL(c, ERR_MACRO_CONTEXT, a->npos, "Macro functions must be called immediately");
     if (a->super && f->meth == M_DYNAMIC)
-        FAIL(c, "INVALID_ACCESS", a->p, "Cannot call super.%s since it's a dynamic method",
-             f->name->s);
+        FAIL(c, ERR_INVALID_ACCESS, a->p, MSG_SUPER_DYNAMIC_METHOD, f->name->s);
     if (a->super && mode != MODE_CALL)
-        FAIL(c, "INVALID_ACCESS", a->npos, "Cannot create closure on super method");
+        FAIL(c, ERR_INVALID_ACCESS, a->npos, "Cannot create closure on super method");
 
     /* no function is left behind that a closure could hold */
     bool only_inlined = f->meth == M_INLINE && f->flags & FF_EXTERN && f->owner &&
@@ -530,11 +529,11 @@ static void check_method_use(Compiler *c, const Acc *a, int mode) {
                         !(f->flags & FF_STATIC && f->owner->flags & DF_EXTERN) &&
                         !meta_has(f->meta, ":runtime");
     if (mode == MODE_GET && only_inlined)
-        FAIL(c, "INLINE", a->p,
+        FAIL(c, ERR_INLINE, a->p,
              f->flags & FF_STATIC ? "Cannot create closure on @:extern inline method"
                                   : "Can't create closure on an extern inline member method");
     if (f->flags & FF_GENERIC && mode == MODE_GET)
-        FAIL(c, "GENERIC", a->npos, "Cannot create closure on generic function");
+        FAIL(c, ERR_GENERIC, a->npos, "Cannot create closure on generic function");
 }
 
 /* Validate the use of a member and record how it must be reached. visible_in is the class whose
@@ -555,7 +554,7 @@ static void finish_field_access(Compiler *c, Acc *a, int mode, Decl *visible_in)
     }
     bool calls_accessor = (set ? f->write : f->read) == ACC_CALL;
     if (a->super && !calls_accessor)
-        FAIL(c, "INVALID_ACCESS", a->npos,
+        FAIL(c, ERR_INVALID_ACCESS, a->npos,
              "Normal variables cannot be accessed with 'super', use 'this' instead");
 }
 
@@ -577,14 +576,14 @@ static bool has_private_rights(Compiler *c, Decl *d, Field *f) {
 void check_bypass_used(Compiler *c, Expr *e, int before) {
     if (c->bypass > before) {
         c->bypass = before;
-        FAIL(c, "METADATA", e->meta->pos,
+        FAIL(c, ERR_METADATA, e->meta->pos,
              "Field access expression expected after @:bypassAccessor metadata");
     }
 }
 
 static void check_physical(Compiler *c, const Acc *a) {
     if (!field_is_physical(a->f))
-        FAIL(c, "INVALID_ACCESS", a->npos,
+        FAIL(c, ERR_INVALID_ACCESS, a->npos,
              "This field cannot be accessed because it is not a real variable");
 }
 
@@ -643,11 +642,11 @@ static void check_writable(Compiler *c, Acc *a) {
     if (f->write == ACC_NEVER || f->write == ACC_INLINE) {
         if (is_init_in_ctor(c, a))
             return;
-        FAIL(c, "READ_ONLY", a->npos, "This expression cannot be accessed for writing");
+        FAIL(c, ERR_READ_ONLY, a->npos, MSG_NOT_WRITABLE);
     }
     if (f->write == ACC_NO && !c->priv_access &&
         !has_private_rights(c, accessing_class(c, a), f))
-        FAIL(c, "READ_ONLY", a->npos, "This expression cannot be accessed for writing");
+        FAIL(c, ERR_READ_ONLY, a->npos, MSG_NOT_WRITABLE);
 }
 
 void check_readable(Compiler *c, Acc *a) {
@@ -656,7 +655,7 @@ void check_readable(Compiler *c, Acc *a) {
         return;
     if (f->read == ACC_NEVER || (f->read == ACC_NO && !c->priv_access &&
                                  !has_private_rights(c, accessing_class(c, a), f)))
-        FAIL(c, "INVALID_ACCESS", a->npos, "This expression cannot be accessed for reading");
+        FAIL(c, ERR_INVALID_ACCESS, a->npos, MSG_NOT_READABLE);
 }
 
 /* The end of a "has no field" message: a similar name that exists, or nothing. */
@@ -811,7 +810,7 @@ static Acc make_enum_ctor_access(Compiler *c, const FieldQuery *q, Decl *d, Fiel
     TExpr *e = tx_static(c, f, q->p);
     e->t = ft;
     if (q->mode == MODE_SET)
-        FAIL(c, "READ_ONLY", q->p, "This expression cannot be accessed for writing");
+        FAIL(c, ERR_READ_ONLY, q->p, MSG_NOT_WRITABLE);
     return make_access(A_EXPR, e, NULL, ft, q->p, q->np);
 }
 
@@ -831,10 +830,10 @@ const char *impl_class_path(Compiler *c, Decl *d) {
 /* "Type.new" is a function that builds the object. */
 static Acc make_ctor_access(Compiler *c, const FieldQuery *q, Decl *d) {
     if (q->mode == MODE_SET)
-        FAIL(c, "INVALID_ACCESS", q->p, "Cannot set constructor");
+        FAIL(c, ERR_INVALID_ACCESS, q->p, "Cannot set constructor");
     if (q->mode == MODE_CALL) {
         const char *path = d->k == D_ABSTRACT ? impl_class_path(c, d) : d->path->s;
-        FAIL(c, "CONSTRUCTOR", q->p, "Cannot call constructor like this, use 'new %s()' instead",
+        FAIL(c, ERR_CONSTRUCTOR, q->p, "Cannot call constructor like this, use 'new %s()' instead",
              path);
     }
     TExpr *e = ctor_closure(c, d, q->p);
@@ -848,7 +847,7 @@ static bool try_static_member(Compiler *c, const FieldQuery *q, Anon *statics, A
     Decl *d = statics->of;
     Field *f = decl_static(c, d, q->name);
     if (f && f == find_cast_member(c, d, q->name))
-        FAIL(c, "INVALID_ACCESS", q->np, "Cannot access non-static abstract field statically");
+        FAIL(c, ERR_INVALID_ACCESS, q->np, MSG_ABSTRACT_FIELD_NOT_STATIC);
     if (f && f->kind == F_CTOR) {
         *out = make_enum_ctor_access(c, q, d, f);
         return true;
@@ -867,7 +866,7 @@ static bool try_static_member(Compiler *c, const FieldQuery *q, Anon *statics, A
     if (statics->status != AS_ABSTRACT)
         return false;
     if (decl_member(c, d, q->name))
-        FAIL(c, "INVALID_ACCESS", q->np, "Cannot access non-static abstract field statically");
+        FAIL(c, ERR_INVALID_ACCESS, q->np, MSG_ABSTRACT_FIELD_NOT_STATIC);
     if (!is_forwarded(d, ":forwardStatics", q->name))
         return false;
     Type *under = ty_follow(c, d->under);
@@ -1121,7 +1120,7 @@ static bool try_fallback_field(Compiler *c, const FieldQuery *q, TExpr *host, Ty
     if (d->k == D_ABSTRACT)
         return try_abstract_fallback(c, q, host, t, out, depth);
     if ((d->k == D_CLASS || d->k == D_INTERFACE) && decl_static(c, d, q->name))
-        FAIL(c, "INVALID_ACCESS", q->np, "Cannot access static field %s from a class instance",
+        FAIL(c, ERR_INVALID_ACCESS, q->np, "Cannot access static field %s from a class instance",
              q->name->s);
     return false;
 }
@@ -1157,7 +1156,7 @@ static bool try_abstract_fallback(Compiler *c, const FieldQuery *q, TExpr *host,
         return true;
     }
     if (!(f->flags & FF_ENUM_VALUE))
-        FAIL(c, "INVALID_ACCESS", q->np,
+        FAIL(c, ERR_INVALID_ACCESS, q->np,
              "Invalid call to static function %s through abstract instance", q->name->s);
     if (q->mode == MODE_SET)
         return false;
@@ -1203,7 +1202,7 @@ Acc field_access(Compiler *c, TExpr *host, Atom *name, Pos p, Pos np, int mode) 
     if (!strcmp(name->s, "new")) {
         bool of_enum = host->t->k == TY_ANON && host->t->an->status == AS_ENUM;
         if (host->k != X_TYPE || of_enum)
-            FAIL(c, "CONSTRUCTOR", p, "Binding new is only allowed on class types");
+            FAIL(c, ERR_CONSTRUCTOR, p, "Binding new is only allowed on class types");
     }
     Acc a;
     if (try_field(c, host, name, p, np, mode, &a))
@@ -1213,12 +1212,13 @@ Acc field_access(Compiler *c, TExpr *host, Atom *name, Pos p, Pos np, int mode) 
 
     Type *t = ty_follow(c, host->t);
     if (t->k == TY_ANON && t->an->status == AS_CLASS && decl_member(c, t->an->of, name))
-        FAIL(c, "INVALID_ACCESS", np, "Static access to instance field %s is not allowed", name->s);
+        FAIL(c, ERR_INVALID_ACCESS, np, "Static access to instance field %s is not allowed",
+             name->s);
     if (t->k == TY_INST && t->i.d->k == D_ABSTRACT && is_forwarded(t->i.d, ":forward", name))
         ty_under(c, t); /* an abstract defined through itself is the mistake to report */
     if (t->k == TY_INST && is_void(c, t))
-        FAIL(c, "FIELD_NOT_FOUND", np, "Void has no field %s", name->s);
-    FAIL_LATER(c, "FIELD_NOT_FOUND", np, "%s%s has no field %s%s", ty_str(c, host->t),
+        FAIL(c, ERR_FIELD_NOT_FOUND, np, "Void has no field %s", name->s);
+    FAIL_LATER(c, ERR_FIELD_NOT_FOUND, np, "%s%s has no field %s%s", ty_str(c, host->t),
                enum_params_text(c, t), name->s, suggest_field(c, host->t, name->s)->s);
     return dynamic_field(host, name, ty_mono(c), p, np);
 }
@@ -1229,9 +1229,9 @@ Acc field_access(Compiler *c, TExpr *host, Atom *name, Pos p, Pos np, int mode) 
  * type is known to fit; until then the first place is kept in FnCtx.this_at. */
 static TExpr *this_expr(Compiler *c, Pos p) {
     if (c->in_default && c->sc->cls && c->sc->cls->k == D_ABSTRACT)
-        FAIL(c, "ABSTRACT_TYPE", p, "Cannot reference this abstract here");
+        FAIL(c, ERR_ABSTRACT_TYPE, p, "Cannot reference this abstract here");
     if (c->fn && c->fn->is_static)
-        FAIL(c, "INVALID_ACCESS", p, "Cannot access this from a static function");
+        FAIL(c, ERR_INVALID_ACCESS, p, "Cannot access this from a static function");
     for (FnCtx *f = c->fn; f; f = f->up) {
         if (f->in_init && !f->this_at.f)
             f->this_at = p;
@@ -1335,13 +1335,13 @@ static Acc access_this(Compiler *c, Pos p, int mode) {
     TExpr *e = this_expr(c, p);
     if (!c->this_var) {
         if (mode == MODE_SET)
-            FAIL(c, "READ_ONLY", p, "This expression cannot be accessed for writing");
+            FAIL(c, ERR_READ_ONLY, p, MSG_NOT_WRITABLE);
         return make_value_access(e, p);
     }
     if (mode == MODE_SET) {
         Field *f = c->sc->field;
         if (f->meth != M_INLINE && strcmp(f->name->s, "new"))
-            FAIL(c, "ABSTRACT_TYPE", p,
+            FAIL(c, ERR_ABSTRACT_TYPE, p,
                  "Abstract 'this' value can only be modified inside an inline function");
         f->flags |= FF_MOD_THIS;
         c->this_var->mutated = true;
@@ -1354,10 +1354,10 @@ static Acc access_this(Compiler *c, Pos p, int mode) {
 /* "abstract" is "this" under the type of the abstract itself. */
 static Acc access_abstract(Compiler *c, Pos p, int mode) {
     if (!c->sc->cls || c->sc->cls->k != D_ABSTRACT)
-        FAIL(c, "INVALID_MODIFIER", p,
+        FAIL(c, ERR_INVALID_MODIFIER, p,
              "Property 'abstract' is reserved and only available in abstracts");
     if (mode == MODE_SET)
-        FAIL(c, "READ_ONLY", p, "Property 'abstract' is read-only");
+        FAIL(c, ERR_READ_ONLY, p, "Property 'abstract' is read-only");
     TExpr *e = this_expr(c, p);
     e->t = c->sc->cls->self;
     return make_value_access(e, p);
@@ -1366,11 +1366,11 @@ static Acc access_abstract(Compiler *c, Pos p, int mode) {
 static Acc access_super(Compiler *c, Pos p) {
     Decl *d = c->sc->cls;
     if (!d || !d->super)
-        FAIL(c, "INVALID_ACCESS", p, "Current class does not have a superclass");
+        FAIL(c, ERR_INVALID_ACCESS, p, "Current class does not have a superclass");
     if (c->fn->is_static)
-        FAIL(c, "INVALID_ACCESS", p, "Cannot access super inside a static function");
+        FAIL(c, ERR_INVALID_ACCESS, p, "Cannot access super inside a static function");
     if (c->fn->up)
-        FAIL(c, "INVALID_ACCESS", p, "Cannot access super inside a local function");
+        FAIL(c, ERR_INVALID_ACCESS, p, "Cannot access super inside a local function");
     return make_value_access(tx(c, X_SUPER, d->super, p), p);
 }
 
@@ -1389,7 +1389,7 @@ static Acc access_null(Compiler *c, Pos p, int mode, WithType w) {
         e->t = ty_null(c, of);
     }
     if (mode == MODE_SET)
-        FAIL(c, "READ_ONLY", p, "This expression cannot be accessed for writing");
+        FAIL(c, ERR_READ_ONLY, p, MSG_NOT_WRITABLE);
     return make_value_access(e, p);
 }
 
@@ -1403,7 +1403,7 @@ static bool try_keyword(Compiler *c, const char *name, Pos p, int mode, WithType
         *out = access_super(c, p);
     } else if (!strcmp(name, "true") || !strcmp(name, "false")) {
         if (mode == MODE_SET)
-            FAIL(c, "READ_ONLY", p, "This expression cannot be accessed for writing");
+            FAIL(c, ERR_READ_ONLY, p, MSG_NOT_WRITABLE);
         *out = make_value_access(tx_bool(c, name[0] == 't', p), p);
     } else if (!strcmp(name, "null")) {
         *out = access_null(c, p, mode, w);
@@ -1420,7 +1420,7 @@ static Acc access_local(Compiler *c, Var *v, Pos p, int mode) {
         return a;
     }
     if (v->is_inline && mode != MODE_CALL)
-        FAIL(c, "INLINE", p,
+        FAIL(c, ERR_INLINE, p,
              mode == MODE_SET ? "Cannot set inline closure"
                               : "Cannot create closure on inline closure");
     TExpr *e = tx_local(c, v, p);
@@ -1438,7 +1438,7 @@ static bool try_own_member(Compiler *c, Decl *cls, Atom *name, Pos p, int mode, 
         if (!decl_member(c, cls, name) && !find_cast_member(c, cls, name))
             return false;
         if (is_static)
-            FAIL(c, "INVALID_ACCESS", p, "Cannot access non-static field %s from static method",
+            FAIL(c, ERR_INVALID_ACCESS, p, "Cannot access non-static field %s from static method",
                  name->s);
         self = this_expr(c, p);
     } else {
@@ -1561,24 +1561,24 @@ bool expected_ctor(Compiler *c, Expr *f, WithType w, Acc *out) {
 static _Noreturn void fail_unknown_ident(Compiler *c, Atom *name, Pos p, WithType w, bool more) {
     Decl *cls = c->sc->cls;
     if (cls && c->fn && c->fn->is_static && cls->k == D_CLASS && decl_member(c, cls, name))
-        FAIL(c, "INVALID_ACCESS", p, "Cannot access %s in static function", name->s);
+        FAIL(c, ERR_INVALID_ACCESS, p, "Cannot access %s in static function", name->s);
 
     Decl *want = w.k == W_TYPE ? expected_enum(c, w.t) : NULL;
     if (want) {
         VEC(Atom *) names = {0};
         for (int i = 0; i < want->statics.n; i++)
             VPUSH(CA(c), &names, want->statics.v[i]->name);
-        FAIL(c, "NAME_UNKNOWN", p, "Identifier '%s' is not part of %s%s%s", name->s, decl_str(want),
-             suggest_name(c, name->s, names.v, names.n), arg_note(c));
+        FAIL(c, ERR_NAME_UNKNOWN, p, "Identifier '%s' is not part of %s%s%s", name->s,
+             decl_str(want), suggest_name(c, name->s, names.v, names.n), arg_note(c));
     }
     if (!lower_ident(name->s)) {
         Module *m = load_module(c, name, p, false);
         if (m && !find_module_type(m, name))
-            FAIL(c, "TYPE_NOT_FOUND", p, "Module %s does not define type %s", m->path->s, name->s);
+            FAIL(c, ERR_TYPE_NOT_FOUND, p, MSG_MODULE_LACKS_TYPE, m->path->s, name->s);
     }
     if (more && name->s[0] >= 'A' && name->s[0] <= 'Z')
-        fail_unknown(c, "TYPE_NOT_FOUND", p, "Type not found :", name->s);
-    fail_unknown(c, "NAME_UNKNOWN", p, "Unknown identifier :", name->s);
+        fail_unknown(c, ERR_TYPE_NOT_FOUND, p, MSG_TYPE_NOT_FOUND_PREFIX, name->s);
+    fail_unknown(c, ERR_NAME_UNKNOWN, p, "Unknown identifier :", name->s);
 }
 
 /* ---- dotted paths ---- */
@@ -1737,7 +1737,7 @@ static Decl *resolve_packaged_type(Compiler *c, Expr **parts, int n, int *used) 
         if (d)
             return d;
         bool names_type = at + 1 < n && !lower_ident(parts[at + 1]->name->s);
-        FAIL(c, "TYPE_NOT_FOUND", p, "Module %s does not define type %s", m->path->s,
+        FAIL(c, ERR_TYPE_NOT_FOUND, p, MSG_MODULE_LACKS_TYPE, m->path->s,
              names_type ? parts[at + 1]->name->s : parts[at]->name->s);
     }
     Decl *d = visible_type(c->sc, path);
@@ -1756,22 +1756,20 @@ static Decl *resolve_packaged_type(Compiler *c, Expr **parts, int n, int *used) 
 static Acc make_type_access(Compiler *c, Decl *d, Pos p, int mode, bool whole) {
     if (d->k == D_PARAM) {
         if (!meta_has(d->meta, ":const") && !(d->flags & DF_CONST_PARAM))
-            FAIL(c, "TYPE_NOT_FOUND", p,
-                 "Only @:const type parameters on @:generic classes can be used as value");
+            FAIL(c, ERR_TYPE_NOT_FOUND, p, MSG_GENERIC_CONST_VALUE);
         TExpr *e = tx(c, X_TYPE, d->self, p);
         e->d = d;
         return make_value_access(e, p);
     }
     if (d->flags & DF_PRIVATE && !(d->flags & DF_MODULE_FIELDS) && d->mod != c->sc->mod &&
         !c->priv_access && !(c->sc->cls && meta_has(c->sc->cls->meta, ":access")))
-        FAIL(c, "PRIVATE_ACCESS", p, "Cannot access private type %s in module %s", d->name->s,
-             d->mod->path->s);
+        FAIL(c, ERR_PRIVATE_ACCESS, p, MSG_PRIVATE_TYPE, d->name->s, d->mod->path->s);
 
     if (d->generic_build) {
         Type *t = macro_generic(c, d, ty_inst_monos(c, d), NULL, -1, c->sc, p);
         t = ty_follow(c, t);
         if (t->k != TY_INST && t->k != TY_DYN)
-            FAIL(c, "INVALID_VALUE", p, "%s is not a value", decl_str(d));
+            FAIL(c, ERR_INVALID_VALUE, p, MSG_NOT_A_VALUE, decl_str(d));
         d = t->k == TY_DYN ? c->d_dynamic : t->i.d;
     }
     if (d->k == D_TYPEDEF) {
@@ -1781,15 +1779,15 @@ static Acc make_type_access(Compiler *c, Decl *d, Pos p, int mode, bool whole) {
         else if (t->k == TY_DYN && d->flags & DF_STD)
             d = c->d_dynamic;
         else
-            FAIL(c, "INVALID_VALUE", p, "%s is not a value", decl_str(d));
+            FAIL(c, ERR_INVALID_VALUE, p, MSG_NOT_A_VALUE, decl_str(d));
     }
     if (d == c->d_void)
-        FAIL(c, "INVALID_VALUE", p, "Void is not a value");
+        FAIL(c, ERR_INVALID_VALUE, p, "Void is not a value");
     if (d->k == D_ABSTRACT && d->flags & DF_CORE && !meta_has(d->meta, ":runtimeValue"))
-        FAIL(c, "INVALID_VALUE", p, "%s is not a value", decl_str(d));
+        FAIL(c, ERR_INVALID_VALUE, p, MSG_NOT_A_VALUE, decl_str(d));
     TExpr *e = type_type(c, d, p);
     if (whole && mode == MODE_SET && !c->op_target)
-        FAIL(c, "ASSIGN_TARGET", p, "Invalid assign");
+        FAIL(c, ERR_ASSIGN_TARGET, p, MSG_INVALID_ASSIGN);
     return make_value_access(e, p);
 }
 
@@ -1873,7 +1871,7 @@ static TExpr **prepend_arg(Compiler *c, TExpr *first, TExpr **args, int n) {
 static void check_keeps_this(Compiler *c, Field *f, Pos p, const char *message) {
     type_field_body(c, f);
     if (f->flags & FF_MOD_THIS)
-        FAIL(c, "READ_ONLY", p, "%s", message);
+        FAIL(c, ERR_READ_ONLY, p, "%s", message);
 }
 
 /* A method that reassigns "this" writes back through its receiver. Which ones do is only known once
@@ -1886,7 +1884,7 @@ void note_receiver(Compiler *c, Field *f, TExpr *self, Pos p) {
     if ((final_local || final_field) && f->meth == M_INLINE)
         check_keeps_this(c, f, p,
                          final_local ? "Cannot modify abstract value of final local"
-                                     : "Cannot modify abstract value of final field");
+                                     : MSG_FINAL_ABSTRACT_VALUE);
 
     /* the result of a call or an operator is no place to write back to */
     TExpr *at = self;
@@ -2022,7 +2020,7 @@ static TExpr *call_accessor(Compiler *c, Acc *a, bool set, TExpr *value, Pos p) 
             callee->flag2 = CALL_SUPER;
     } else {
         if (a->impl || !a->e)
-            fail_unknown(c, "INVALID_ACCESS", p, "Could not resolve accessor", name->s);
+            fail_unknown(c, ERR_INVALID_ACCESS, p, "Could not resolve accessor", name->s);
         callee = tx(c, X_FIELD, c->t_dyn, p);
         callee->s = name;
         callee->a = a->e;
@@ -2277,7 +2275,7 @@ static _Noreturn void fail_not_enough_args(Compiler *c, Type *ft, int from, Pos 
     /* FAIL does not return: the text moves to the arena before the buffer is freed */
     char *s = arena_strndup(CA(c), buf_cstr(&b), strlen(buf_cstr(&b)));
     buf_free(&b);
-    FAIL(c, "CALL_ARITY", p, "%s", s);
+    FAIL(c, ERR_CALL_ARITY, p, "%s", s);
 }
 
 const char *short_type(Compiler *c, Type *t) {
@@ -2288,7 +2286,7 @@ const char *short_type(Compiler *c, Type *t) {
 _Noreturn static void fail_too_many_args(Compiler *c, const Expr *e) {
     if (e->k == E_MACRO && e->a)
         e = e->a;
-    FAIL(c, "CALL_ARITY", e->pos, "Too many arguments");
+    FAIL(c, ERR_CALL_ARITY, e->pos, MSG_TOO_MANY_ARGUMENTS);
 }
 
 static TExpr *type_arg_as(Compiler *c, Expr *e, Type *t) {
@@ -2530,7 +2528,7 @@ bool recover(Compiler *c, void (*fn)(Compiler *, void *), void *ud) {
         return true;
     }
     TRY_END(c, fr);
-    if (c->k->unfinished > unfinished || !strcmp(c->k->diag.code, "LIMIT"))
+    if (c->k->unfinished > unfinished || !strcmp(c->k->diag.code, ERR_LIMIT))
         hx_rethrow(c->k);
     const bool saw_return = c->fn && c->fn == s.fn && c->fn->saw_return;
     restore_typer_state(c, &s);
@@ -2573,8 +2571,8 @@ static void try_arg(Compiler *c, void *ud) {
 
 /* Failures inside a nested call are final and never trigger argument skipping. */
 static bool is_final_failure(const char *code) {
-    return !strcmp(code, "CALL_ARITY") || !strcmp(code, "TYPE_NOT_FOUND") ||
-           !strcmp(code, "LIMIT") || !strncmp(code, "PARSE", 5);
+    return !strcmp(code, ERR_CALL_ARITY) || !strcmp(code, ERR_TYPE_NOT_FOUND) ||
+           !strcmp(code, ERR_LIMIT) || !strncmp(code, "PARSE", 5);
 }
 
 static bool is_rest_type(Compiler *c, Type *t) {
@@ -2603,7 +2601,7 @@ static TExpr *type_rest_args(Compiler *c, ExprVec *args, int from, Type *rest, P
     }
     for (int i = from; i < nargs; i++) { /* before any of them is typed */
         if (args->v[i]->k == E_UNOP && args->v[i]->op == OP_SPREAD)
-            FAIL(c, "TYPE_MISMATCH", args->v[i]->pos,
+            FAIL(c, ERR_TYPE_MISMATCH, args->v[i]->pos,
                  "Cannot spread arguments with additional rest arguments");
     }
     for (int i = from; i < nargs; i++) {
@@ -2639,7 +2637,7 @@ static bool needs_trailing_args(Compiler *c, Type *ft, int i, Pos p) {
         if (!param->opt && !is_rest_type(c, param->t))
             fail_not_enough_args(c, ft, i, p);
         if (param->opt && is_void(c, param->t))
-            FAIL(c, "INVALID_VALUE", p, "Cannot use Void as value");
+            FAIL(c, ERR_INVALID_VALUE, p, MSG_VOID_AS_VALUE);
         need |= !param->opt || pos_infos_type(c, param->t) || is_rest_type(c, param->t);
     }
     return need;
@@ -2942,7 +2940,7 @@ static TExpr *call_field(Compiler *c, Acc *a, Field *f, Type *ft, ExprVec *args,
         return tx_call(c, acc_get(c, a, WVAL), v, args->n, ty_mono(c), p);
     }
     if (ft->k != TY_FUN)
-        FAIL(c, "NOT_CALLABLE", p, "%s cannot be called", ty_str(c, ft));
+        FAIL(c, ERR_NOT_CALLABLE, p, "%s cannot be called", ty_str(c, ft));
 
     int n;
     if (a->k == A_EXT) {
@@ -2979,11 +2977,10 @@ static TExpr *call_field(Compiler *c, Acc *a, Field *f, Type *ft, ExprVec *args,
     if (a->super) {
         callee->flag2 = CALL_SUPER;
         if (f->flags & FF_ABSTRACT)
-            FAIL(c, "INVALID_ACCESS", p, "abstract method %s cannot be accessed directly",
+            FAIL(c, ERR_INVALID_ACCESS, p, "abstract method %s cannot be accessed directly",
                  f->name->s);
         if (f->meth == M_DYNAMIC)
-            FAIL(c, "INVALID_ACCESS", p, "Cannot call super.%s since it's a dynamic method",
-                 f->name->s);
+            FAIL(c, ERR_INVALID_ACCESS, p, MSG_SUPER_DYNAMIC_METHOD, f->name->s);
     }
     return widen_inline_result(c, tx_call(c, callee, v, n, ft->fn.ret, p), f);
 }
@@ -3277,7 +3274,7 @@ static void probe_args(Compiler *c, ExprVec *args) {
 /* Takes down why attempt() failed for one candidate. Leaves when no other candidate can help. */
 void note_refusal(Compiler *c, Refusals *r) {
     const Diag *d = &c->k->diag;
-    if (!strcmp(d->code, "NAME_UNKNOWN"))
+    if (!strcmp(d->code, ERR_NAME_UNKNOWN))
         hx_rethrow(c->k); /* no other candidate would know the name */
     if (!r->n++) {
         r->first = *d;
@@ -3295,7 +3292,7 @@ _Noreturn void fail_no_overload(Compiler *c, Refusals *r, ExprVec *args, Pos p) 
     probe_args(c, args);
     if (r->n && !r->differ)
         rethrow_diag(c, &r->first);
-    FAIL(c, "OVERLOAD", p, "Could not find a suitable overload, reasons follow");
+    FAIL(c, ERR_OVERLOAD, p, "Could not find a suitable overload, reasons follow");
 }
 
 typedef VEC(Field *) FieldList;
@@ -3360,7 +3357,7 @@ static TExpr *call_overloaded(Compiler *c, Acc *a, ExprVec *args, Pos p) {
         if (fits.n > 1)
             best = find_best_overload(c, fits.v, fits.n, &tie);
         if (tie)
-            FAIL(c, "OVERLOAD", p, "Ambiguous overload, candidates follow");
+            FAIL(c, ERR_OVERLOAD, p, "Ambiguous overload, candidates follow");
         if (best < 0)
             fail_no_overload(c, &no, args, p);
         Cand *winner = &fits.v[best];
@@ -3407,7 +3404,7 @@ static _Noreturn void fail_missing_macro_args(Compiler *c, const Field *f, Type 
         all = hx_sprintf(c->k, "%s%s%s:%s", all, *all ? ", " : "", params[i].name->s,
                          any ? "Dynamic" : ty_str(c, t));
     }
-    FAIL(c, "CALL_ARITY", p, "Not enough arguments, expected %s", all);
+    FAIL(c, ERR_CALL_ARITY, p, "Not enough arguments, expected %s", all);
 }
 
 /* A macro called within a macro never runs. Only the number of its arguments is checked. */
@@ -3439,7 +3436,7 @@ static TExpr *call_nested_macro(Compiler *c, Acc *a, ExprVec *args, Pos p) {
 static void check_generic_call(Compiler *c, const Field *f, Type *ft, TExpr *call, WithType w,
                                Pos p) {
     if (f->body == BODY_TYPING)
-        FAIL(c, "GENERIC", p, "Recursive @:generic function");
+        FAIL(c, ERR_GENERIC, p, "Recursive @:generic function");
     if (w.k == W_TYPE)
         ty_unify_quiet(c, call->t, w.t);
     for (int i = 0; i < ft->fn.ngp && i < f->params.n; i++) {
@@ -3450,7 +3447,7 @@ static void check_generic_call(Compiler *c, const Field *f, Type *ft, TExpr *cal
         else
             unknown = has_unknown_param(ft->fn.gp[i]);
         if (unknown)
-            FAIL(c, "GENERIC", p, "Could not determine type for parameter %s", param->name->s);
+            FAIL(c, ERR_GENERIC, p, MSG_TYPE_PARAM_UNKNOWN, param->name->s);
     }
 }
 
@@ -3542,7 +3539,7 @@ TExpr *call_value(Compiler *c, TExpr *fe, ExprVec *args, WithType w, Pos p) {
         return tx_call(c, fe, NULL, 0, ty_mono(c), p);
     for (int i = 0; i < args->n; i++) /* their mistakes come first */
         type_expr(c, args->v[i], WVAL);
-    FAIL(c, "NOT_CALLABLE", fe->pos, "%s%s cannot be called", ty_str(c, fe->t),
+    FAIL(c, ERR_NOT_CALLABLE, fe->pos, "%s%s cannot be called", ty_str(c, fe->t),
          enum_params_text(c, ty_follow(c, fe->t)));
 }
 
@@ -3553,13 +3550,13 @@ void check_final(Compiler *c, const TExpr *e) {
     /* Local statics use field storage but obey the local variable rules. */
     if (e->k == X_FIELD && e->fld && (e->fld->flags & FF_LOCAL_STATIC) &&
         (e->fld->flags & FF_FINAL))
-        FAIL(c, "ASSIGN_FINAL", e->pos, "Cannot assign to final");
+        FAIL(c, ERR_ASSIGN_FINAL, e->pos, MSG_ASSIGN_TO_FINAL);
     if (e->k != X_LOCAL || e->v == c->this_var)
         return;
     if (e->v->is_final)
-        FAIL(c, "ASSIGN_FINAL", e->pos, "Cannot assign to final");
+        FAIL(c, ERR_ASSIGN_FINAL, e->pos, MSG_ASSIGN_TO_FINAL);
     if (e->v->no_write)
-        FAIL(c, "READ_ONLY", e->pos, "Loop variable cannot be modified");
+        FAIL(c, ERR_READ_ONLY, e->pos, "Loop variable cannot be modified");
 }
 
 /* Is e something that has a place to store to? A local variable is marked as mutated. */
@@ -3569,7 +3566,7 @@ static void check_storage(Compiler *c, TExpr *e) {
         if (e->v == c->this_var)
             return;
         if (e->v->is_fun)
-            FAIL(c, "READ_ONLY", e->pos, "Cannot access function %s for writing", e->v->name->s);
+            FAIL(c, ERR_READ_ONLY, e->pos, "Cannot access function %s for writing", e->v->name->s);
         e->v->mutated = true;
         return;
     case X_ARRAY:
@@ -3587,7 +3584,7 @@ static void check_storage(Compiler *c, TExpr *e) {
     default:
         break;
     }
-    FAIL(c, "ASSIGN_TARGET", e->pos, "Invalid assign");
+    FAIL(c, ERR_ASSIGN_TARGET, e->pos, MSG_INVALID_ASSIGN);
 }
 
 void check_assignable(Compiler *c, TExpr *e) {
@@ -3609,7 +3606,7 @@ TExpr *acc_place(Compiler *c, Acc *a) {
         check_writable(c, a);
         return uses_accessor(c, a, true) ? NULL : make_field_expr(c, a);
     case A_EXT:
-        FAIL(c, "ASSIGN_TARGET", a->p, "Invalid operation");
+        FAIL(c, ERR_ASSIGN_TARGET, a->p, MSG_INVALID_OPERATION);
     case A_ABSARR:
     case A_RESOLVE:
         break;
@@ -3657,7 +3654,7 @@ TExpr *acc_set(Compiler *c, Acc *a, TExpr *v, Pos p) {
     case A_RESOLVE:
         return write_resolved(c, a, v, p);
     default:
-        FAIL(c, "ASSIGN_TARGET", p, "Invalid assign");
+        FAIL(c, ERR_ASSIGN_TARGET, p, MSG_INVALID_ASSIGN);
     }
 }
 
@@ -3718,9 +3715,9 @@ TExpr *acc_set_expr(Compiler *c, Acc *a, Expr *v, Pos p) {
     value = coerce(c, value, place->t, p);
     check_final(c, place);
     if (place->k == X_LOCAL && is_void(c, place->t))
-        FAIL(c, "INVALID_VALUE", place->v->pos, "Variables of type Void are not allowed");
+        FAIL(c, ERR_INVALID_VALUE, place->v->pos, MSG_VOID_VARIABLE);
     if (is_same_place(c, place, value))
-        FAIL(c, "INVALID_VALUE", p, "Assigning a value to itself");
+        FAIL(c, ERR_INVALID_VALUE, p, "Assigning a value to itself");
     return tx_binop(c, OP_ASSIGN, place, value, place->t, p);
 }
 
@@ -3778,7 +3775,7 @@ static bool try_call_target(Compiler *c, Expr *e, WithType w, Acc *out) {
     if (callee->k == E_IDENT && !strcmp(callee->name->s, "trace") &&
         !lookup_local(c, callee->name)) {
         type_expr(c, e, WVAL);
-        FAIL(c, "ASSIGN_TARGET", callee->pos, "Invalid assign");
+        FAIL(c, ERR_ASSIGN_TARGET, callee->pos, MSG_INVALID_ASSIGN);
     }
     if (callee->k == E_IDENT || callee->k == E_FIELD) {
         Acc a = type_access(c, callee, MODE_CALL, WVAL);
@@ -3790,7 +3787,7 @@ static bool try_call_target(Compiler *c, Expr *e, WithType w, Acc *out) {
     }
     if (!c->untyped && !c->is_macro) {
         type_expr(c, callee, WVAL);
-        FAIL(c, "ASSIGN_TARGET", e->pos, "Invalid assign");
+        FAIL(c, ERR_ASSIGN_TARGET, e->pos, MSG_INVALID_ASSIGN);
     }
     return false;
 }
@@ -3937,7 +3934,7 @@ TExpr *array_access(Compiler *c, TExpr *h, TExpr *i, Pos p) {
         return e;
     }
     trail_undo(c, mark);
-    FAIL(c, "NOT_INDEXABLE", h->pos, "Array access is not allowed on %s", ty_str(c, h->t));
+    FAIL(c, ERR_NOT_INDEXABLE, h->pos, "Array access is not allowed on %s", ty_str(c, h->t));
 }
 
 typedef struct ArrTry {
@@ -3967,7 +3964,7 @@ static TExpr *call_array_method(Compiler *c, Type *t, Field *f, Type *ft, TExpr 
     if (!(d->flags & DF_STD)) {
         type_field_body(c, f);
         if (f->body == BODY_TYPING || (!external && d->flags & DF_EXTERN && !f->expr))
-            FAIL(c, "ABSTRACT_ACCESS", p, "Recursive array %s method", value ? "set" : "get");
+            FAIL(c, ERR_ABSTRACT_ACCESS, p, "Recursive array %s method", value ? "set" : "get");
     }
     TExpr *args[2] = {key, value};
     int nargs = value ? 2 : 1;
@@ -4000,10 +3997,10 @@ TExpr *type_array_abs(Compiler *c, Type *ht, TExpr *host, TExpr *idx, TExpr *val
             return call_array_method(c, t, f, ft, host, a.idx, a.val, p);
     }
     if (val)
-        FAIL(c, "NOT_INDEXABLE", p,
+        FAIL(c, ERR_NOT_INDEXABLE, p,
              "No @:arrayAccess function for %s accepts arguments of %s and %s", ty_str(c, host->t),
              ty_str(c, idx->t), ty_str(c, val->t));
-    FAIL(c, "NOT_INDEXABLE", p, "No @:arrayAccess function for %s accepts argument of %s",
+    FAIL(c, ERR_NOT_INDEXABLE, p, "No @:arrayAccess function for %s accepts argument of %s",
          ty_str(c, host->t), ty_str(c, idx->t));
 }
 

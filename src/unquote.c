@@ -26,10 +26,10 @@ static _Noreturn void reject(Mac *m, Pos p, const char *what) {
     const char *want = m->want;
     m->want = NULL;
     if (!want)
-        FAIL(m->cur->c, "THROW", p, "Invalid expression");
+        FAIL(m->cur->c, ERR_THROW, p, MSG_INVALID_EXPRESSION);
 
     Str *text;
-    FAIL(m->cur->c, "MACRO_CONTEXT", m->cur->pos, "Expected %s but got %s", want,
+    FAIL(m->cur->c, ERR_MACRO_CONTEXT, m->cur->pos, "Expected %s but got %s", want,
          to_str(m->vm, m->whole, &text) ? text->s : "?");
 }
 
@@ -135,7 +135,7 @@ static Atom *need_name(Mac *m, Value v, Pos p, const char *kind) {
     if (!strcmp(a->s, "new") && strcmp(kind, "field"))
         ok = false;
     if (!ok)
-        FAIL(m->cur->c, "PARSE_IDENTIFIER", p, "\"%s\" is not a valid %s name.", a->s, kind);
+        FAIL(m->cur->c, ERR_PARSE_IDENTIFIER, p, MSG_INVALID_NAME, a->s, kind);
     return a;
 }
 
@@ -535,7 +535,7 @@ static Expr *un_const(Mac *m, Value v, Pos p) {
         e->k = E_REGEX;
         e->suffix = need_str(m, A(1), p, "options");
     } else if (!e->name->len) {
-        FAIL(m->cur->c, "PARSE_IDENTIFIER", p, "Identifier name must not be empty");
+        FAIL(m->cur->c, ERR_PARSE_IDENTIFIER, p, "Identifier name must not be empty");
     }
     return e;
 }

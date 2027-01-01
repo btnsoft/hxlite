@@ -107,14 +107,14 @@ static _Noreturn void fail_unexpected(Parser *p) {
     Token *t = peek(p);
     const Pos pos = token_pos(p, t);
     if (pos.f && (t->kind == T_INT || t->kind == T_FLOAT))      /* with separators and suffix */
-        hx_fail(p->c, "PARSE_UNEXPECTED", pos, "Unexpected %.*s", (int)(pos.hi - pos.lo),
+        hx_fail(p->c, ERR_PARSE_UNEXPECTED, pos, "Unexpected %.*s", (int)(pos.hi - pos.lo),
                 pos.f->text + pos.lo);
-    hx_fail(p->c, "PARSE_UNEXPECTED", pos, "Unexpected %s", tok_shown(p->c, t));
+    hx_fail(p->c, ERR_PARSE_UNEXPECTED, pos, MSG_UNEXPECTED, tok_shown(p->c, t));
 }
 
 /* Something else had to stand where the token ahead is. */
 static _Noreturn void fail_expected(Parser *p, const char *what) {
-    hx_fail(p->c, strstr(what, "expr") ? "PARSE_EXPR" : "PARSE_UNEXPECTED", next_pos(p),
+    hx_fail(p->c, strstr(what, "expr") ? ERR_PARSE_EXPR : ERR_PARSE_UNEXPECTED, next_pos(p),
             "Expected %s", what);
 }
 
@@ -139,7 +139,7 @@ static Pos require(Parser *p, int kind) {
 static Pos semicolon(Parser *p) {
     if (accept(p, T_SEMI) || p->last_kind == T_RBRACE)
         return p->last;
-    hx_fail(p->c, "PARSE_SEMICOLON", next_pos(p), "Missing ;");
+    hx_fail(p->c, ERR_PARSE_SEMICOLON, next_pos(p), "Missing ;");
 }
 
 /* The last documentation comment so far, wherever it stood, goes to the next declaration that
@@ -267,8 +267,7 @@ static bool try_type_name(Parser *p, Atom **out, Pos *pos) {
     *pos = p->last;
     *out = token_name(p, &t);
     if (t.kind == T_IDENT && lower_ident(t.a->s))
-        hx_fail(p->c, "PARSE_IDENTIFIER", p->last,
-                "Type name should start with an uppercase letter");
+        hx_fail(p->c, ERR_PARSE_IDENTIFIER, p->last, MSG_TYPE_NAME_LOWERCASE);
     return true;
 }
 
@@ -357,8 +356,7 @@ static void read_type_path(Parser *p, TypePath *path) {
         if (accept(p, T_DOT))
             continue;
         if (at(p, T_SEMI))
-            hx_fail(p->c, "PARSE_IDENTIFIER", p->last,
-                    "Type name should start with an uppercase letter");
+            hx_fail(p->c, ERR_PARSE_IDENTIFIER, p->last, MSG_TYPE_NAME_LOWERCASE);
         fail_unexpected(p);
     }
     if (accept(p, T_DOT)) {
@@ -791,14 +789,14 @@ static Expr *arrow_body(Parser *p, Func *f, int lo) {
         const char *name = arg->name->s;
         if (!strcmp(name, "true") || !strcmp(name, "false") || !strcmp(name, "null") ||
             !strcmp(name, "super"))
-            hx_fail(p->c, "PARSE_IDENTIFIER", arg->pos,
+            hx_fail(p->c, ERR_PARSE_IDENTIFIER, arg->pos,
                     arg->pos.lo == lo ? "Invalid argument name"
                                       : "\"%s\" is not a valid function argument name.",
                     name);
     }
     for (int i = 0; i < f->args.n; i++) {
         if (f->args.v[i].meta)
-            hx_fail(p->c, "PARSE_UNEXPECTED", f->args.v[i].meta->pos,
+            hx_fail(p->c, ERR_PARSE_UNEXPECTED, f->args.v[i].meta->pos,
                     "Metadata on arrow function arguments is not allowed");
     }
 
@@ -910,7 +908,7 @@ static Expr *literal(Parser *p) {
 /* The word "var" behind "final", which started at start. */
 static void refuse_final_var(Parser *p, Pos start) {
     if (at(p, K_VAR))
-        hx_fail(p->c, "INVALID_MODIFIER", pos_union(start, next_pos(p)),
+        hx_fail(p->c, ERR_INVALID_MODIFIER, pos_union(start, next_pos(p)),
                 "`final var` is not supported, use `final` instead");
 }
 
@@ -919,7 +917,7 @@ static VarDecl variable(Parser *p, bool is_final) {
     VarDecl v = {.is_final = is_final};
     v.meta = metas(p);
     if (!at_name(p) && at_keyword(p))
-        hx_fail(p->c, "PARSE_IDENTIFIER", next_pos(p),
+        hx_fail(p->c, ERR_PARSE_IDENTIFIER, next_pos(p),
                 "Keyword %s cannot be used as variable name", peek(p)->a->s);
     v.name = require_name(p);
     v.pos = p->last;
@@ -938,7 +936,7 @@ static Expr *variables(Parser *p, bool multi) {
         refuse_final_var(p, p->last);
     Expr *e = mk_expr(p->c, E_VARS, make_pos(p, word.lo, word.hi));
     if (multi && !at(p, T_AT) && !at_name(p) && !at_keyword(p))
-        hx_fail(p->c, "PARSE_IDENTIFIER", p->last, "Missing variable identifier");
+        hx_fail(p->c, ERR_PARSE_IDENTIFIER, p->last, "Missing variable identifier");
     do {
         VarDecl v = variable(p, is_final);
         VPUSH(ARENA, &e->vars, v);
@@ -1238,7 +1236,7 @@ static Expr *switch_expr(Parser *p) {
             Pos colon = require(p, T_COLON);
             Expr *body = block_items(p, word);
             if (e->has_default)
-                hx_fail(p->c, "PARSE_UNEXPECTED", last_default, "Duplicate default");
+                hx_fail(p->c, ERR_PARSE_UNEXPECTED, last_default, "Duplicate default");
             last_default = word;
             e->has_default = true;
             if (body->args.n)
@@ -1550,7 +1548,7 @@ static Catch catch_branch(Parser *p) {
     if (!at(p, T_RPAREN)) {
         if (c.type)
             fail_unexpected(p);
-        hx_fail(p->c, "PARSE_UNEXPECTED", next_pos(p), "Missing type declaration");
+        hx_fail(p->c, ERR_PARSE_UNEXPECTED, next_pos(p), "Missing type declaration");
     }
     next(p);
     c.body = secure_expr(p);
@@ -1844,9 +1842,9 @@ static int access_flag(int kind) {
 static void take_access(Parser *p, FieldDecl *f, int flag, bool strict) {
     next(p);
     if (strict && f->flags & flag && flag == AC_FINAL)
-        hx_fail(p->c, "PARSE_UNEXPECTED", p->last, "Unexpected keyword \"final\"");
+        hx_fail(p->c, ERR_PARSE_UNEXPECTED, p->last, "Unexpected keyword \"final\"");
     if (strict && f->access.n && f->access.v[f->access.n - 1].k == flag)
-        hx_fail(p->c, "INVALID_MODIFIER", p->last, "Duplicate access modifier %s",
+        hx_fail(p->c, ERR_INVALID_MODIFIER, p->last, "Duplicate access modifier %s",
                 tok_str(p->c, peek(p)));        /* names the token behind it */
     f->flags |= flag;
     Access a = {flag, p->last};
@@ -1918,9 +1916,10 @@ static bool optional_name(Parser *p, FieldDecl *f, bool structure) {
     if (!optional)
         return true;
     if (f->npos.lo != mark.hi)
-        hx_fail(p->c, "PARSE_UNEXPECTED", mark, "Invalid usage of ?, use ?%s instead", f->name->s);
+        hx_fail(p->c, ERR_PARSE_UNEXPECTED, mark, "Invalid usage of ?, use ?%s instead",
+                f->name->s);
     if (!structure)
-        hx_fail(p->c, "PARSE_UNEXPECTED", f->npos, "?var syntax is only allowed in structures");
+        hx_fail(p->c, ERR_PARSE_UNEXPECTED, f->npos, "?var syntax is only allowed in structures");
     Meta *m = mk_meta(p, ":optional", f->npos);
     m->next = f->meta;
     f->meta = m;
@@ -1944,7 +1943,7 @@ static FieldDecl *class_field(Parser *p, bool structure) {
     if (accept(p, K_VAR)) {
         if (!optional_name(p, f, structure)) {
             if (at_keyword(p))
-                hx_fail(p->c, "PARSE_IDENTIFIER", next_pos(p), "Unexpected keyword \"%s\"",
+                hx_fail(p->c, ERR_PARSE_IDENTIFIER, next_pos(p), "Unexpected keyword \"%s\"",
                         peek(p)->a->s);
             fail_unexpected(p);
         }
@@ -2129,7 +2128,7 @@ static void check_access(Parser *p, const TypeDecl *d, int allowed, const char *
     for (int i = 0; i < d->access.n; i++) {
         const Access *a = &d->access.v[i];
         if (!(a->k & allowed))
-            hx_fail(p->c, "INVALID_MODIFIER", a->pos, "%s modifier is not supported for %s",
+            hx_fail(p->c, ERR_INVALID_MODIFIER, a->pos, "%s modifier is not supported for %s",
                     access_of(a->k)->name, what);
     }
 }
@@ -2207,7 +2206,7 @@ static TypeDecl *declaration(Parser *p, bool after_type) {
         import_path(p, d);
         d->pos = make_pos(p, lo, p->last.hi);
         if (after_type)
-            hx_fail(p->c, "PARSE_UNEXPECTED", d->pos,
+            hx_fail(p->c, ERR_PARSE_UNEXPECTED, d->pos,
                     "import and using may not appear after a declaration");
         return d;
     }
@@ -2289,7 +2288,7 @@ static void package_path(Parser *p, ModuleDecl *m) {
     while (at(p, T_IDENT) || is_path_keyword(peek(p)->kind)) {
         if (at(p, T_IDENT) && !lower_ident(peek(p)->a->s)) {
             if (m->pack.n == 0)
-                hx_fail(p->c, "PARSE_IDENTIFIER", next_pos(p),
+                hx_fail(p->c, ERR_PARSE_IDENTIFIER, next_pos(p),
                         "Package name must start with a lowercase character");
             break;              /* what is wrong then is the missing semicolon */
         }
@@ -2326,7 +2325,7 @@ Expr *parse_expr_string(Core *c, SrcFile *f, Define *defs, int lo, bool allow_se
     parser_init(p, c, f, defs);
     lex_at(&p->lx, lo);
     if (at(p, T_EOF))
-        hx_fail(c, "PARSE_EXPR", next_pos(p), "Expected expression");
+        hx_fail(c, ERR_PARSE_EXPR, next_pos(p), MSG_EXPECTED_EXPRESSION);
     Expr *e = expr(p);
     if (allow_seq && accept(p, T_SEMI)) {
         Expr *block = mk_expr(c, E_BLOCK, e->pos);

@@ -1083,19 +1083,19 @@ char *hx_join(Core *c, const char *a, const char *b, const char *d) {
 /* Whether "For function argument 'x'" is added to an error inside an argument. Haxe leaves it out
  * where the error is reported before the call can add anything, and where the text has it. */
 static bool names_argument(const Core *c, const char *code, const char *msg) {
-    if (!strcmp(code, "TYPE_NOT_FOUND") || !strncmp(msg, "error: ", 7) ||
+    if (!strcmp(code, ERR_TYPE_NOT_FOUND) || !strncmp(msg, "error: ", 7) ||
         strstr(msg, "unction argument '"))
         return false;
-    if (!strcmp(code, "CALL_ARITY"))
+    if (!strcmp(code, ERR_CALL_ARITY))
         return strstr(msg, "callback") != NULL;
     const bool pattern_variables = strstr(msg, "pattern variables must be") != NULL;
     if (c->caught) {
         /* an unknown name ends the call as it is */
-        return c->arg_shown || strcmp(code, "NAME_UNKNOWN") || pattern_variables;
+        return c->arg_shown || strcmp(code, ERR_NAME_UNKNOWN) || pattern_variables;
     }
-    return strcmp(code, "PRIVATE_ACCESS") && strcmp(code, "FIELD_NOT_FOUND") &&
-           strcmp(code, "LOOP_CONTROL") && !pattern_variables &&
-           strcmp(msg, "Cannot use Void as value");
+    return strcmp(code, ERR_PRIVATE_ACCESS) && strcmp(code, ERR_FIELD_NOT_FOUND) &&
+           strcmp(code, ERR_LOOP_CONTROL) && !pattern_variables &&
+           strcmp(msg, MSG_VOID_AS_VALUE);
 }
 
 static void describe(Core *c, const char *code, Pos p, const char *fmt, va_list ap) {
@@ -1136,7 +1136,7 @@ _Noreturn void hx_fail(Core *c, const char *code, Pos p, const char *fmt, ...) {
 
 void hx_enter(Core *c, Pos p) {
     if (++c->depth > 600)
-        hx_fail(c, "LIMIT", p, "Program is nested too deeply");
+        hx_fail(c, ERR_LIMIT, p, "Program is nested too deeply");
 }
 
 /* ---- suggestions for misspelled names ---- */

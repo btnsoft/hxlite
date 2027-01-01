@@ -25,7 +25,7 @@
 #define NEED_REGEX(i)                                                                              \
     do {                                                                                           \
         if (!is_obj(a[i], O_BYTES) || !REGEX_BYTES(i)->regex)                                      \
-            return vm_throw(vm, "Null Access");                                                    \
+            return vm_throw(vm, MSG_NULL_ACCESS);                                                  \
     } while (0)
 
 /* ---- program ---- */
@@ -548,14 +548,14 @@ static void class_range(Build *c) {
     uint32_t lo, hi;
     if (!class_char(c, &lo)) {
         if (at_range(c))
-            fail(c, c->i, "invalid range in character class");
+            fail(c, c->i, MSG_REGEX_CLASS_RANGE);
         return;
     }
     hi = lo;
     if (at_range(c)) {
         c->i++;
         if (!class_char(c, &hi)) {
-            fail(c, c->i, "invalid range in character class");
+            fail(c, c->i, MSG_REGEX_CLASS_RANGE);
             return;
         }
     }
@@ -739,7 +739,7 @@ static void quantify(Build *c, int from) {
     }
     skip_space(c);
     if (at(c) == '*' || at(c) == '+' || at(c) == '?')
-        fail(c, c->i, "quantifier does not follow a repeatable item");
+        fail(c, c->i, MSG_REGEX_QUANTIFIER);
 }
 
 /* ---- groups ---- */
@@ -768,7 +768,7 @@ static int group_name(Build *c, char close, bool define) {
         return known->group;
     }
     if (!define) {
-        fail(c, from, "reference to non-existent subpattern");
+        fail(c, from, MSG_REGEX_NO_SUBPATTERN);
         return 0;
     }
     if (c->nnames == 64) {
@@ -1003,7 +1003,7 @@ static void general_reference(Build *c, int start) {
         if (braced)
             accept(c, '}');
         if (group <= 0)
-            fail(c, start + 2, "reference to non-existent subpattern");
+            fail(c, start + 2, MSG_REGEX_NO_SUBPATTERN);
         back_reference(c, group, start + 1);
     } else if (braced) {
         back_reference(c, group_name(c, '}', false), start + 1);
@@ -1107,7 +1107,7 @@ static bool item(Build *c) {
     case '*':
     case '+':
     case '?':
-        fail(c, c->i, "quantifier does not follow a repeatable item");
+        fail(c, c->i, MSG_REGEX_QUANTIFIER);
         return false;
     case '(':
         return group(c);
@@ -1741,7 +1741,7 @@ static void free_program(VM *vm, Regex *re) {
 FN(re_new) {
     UNUSED;
     if (!is_obj(a[0], O_STR) || !is_obj(a[1], O_STR))
-        return vm_throw(vm, "Null Access");
+        return vm_throw(vm, MSG_NULL_ACCESS);
     Regex re = {0};
     for (const char *option = AS(Str, a[1])->s; *option; option++) {
         switch (*option) {
@@ -1769,7 +1769,7 @@ FN(re_new) {
     if (!c.err && c.i < c.n)
         fail(&c, c.i, "unmatched closing parenthesis");
     if (c.max_ref > re.groups)
-        fail(&c, c.ref_at, "reference to non-existent subpattern");
+        fail(&c, c.ref_at, MSG_REGEX_NO_SUBPATTERN);
     if (!c.err)
         emit(&c, R_MATCH, 0, 0);
     if (!c.err) {
@@ -1795,7 +1795,7 @@ FN(re_template) {
     UNUSED;
     NEED_REGEX(0);
     if (!is_obj(a[1], O_STR))
-        return vm_throw(vm, "Null Access");
+        return vm_throw(vm, MSG_NULL_ACCESS);
     const Regex re = load_header(REGEX_BYTES(0));
     const unsigned groups = (unsigned)re.groups;
     const Str *by = AS(Str, a[1]);
@@ -1873,7 +1873,7 @@ FN(re_exec) {
     UNUSED;
     NEED_REGEX(0);
     if (!is_obj(a[1], O_STR))
-        return vm_throw(vm, "Null Access");
+        return vm_throw(vm, MSG_NULL_ACCESS);
     const Str *text = AS(Str, a[1]);
     const int from = index_of(a[2]);
     const int length = index_of(a[3]);

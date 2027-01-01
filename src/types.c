@@ -114,7 +114,7 @@ Type *ty_expand_typedef(Compiler *c, Type *t) {
     Decl *d = t->i.d;
     ensure(c, d, PH_HEADER);
     if (!d->under)
-        FAIL(c, "RECURSIVE_TYPE", d->npos, "Recursive typedef is not allowed");
+        FAIL(c, ERR_RECURSIVE_TYPE, d->npos, MSG_RECURSIVE_TYPEDEF);
     return ty_apply(c, &d->params, t->i.p, d->under);
 }
 
@@ -157,7 +157,7 @@ _Noreturn void abstract_chain(Compiler *c, Decl *d) {
         if (last == d)
             break;
     }
-    FAIL(c, "RECURSIVE_TYPE", d->pos, "Abstract chain detected: %s", chain);
+    FAIL(c, ERR_RECURSIVE_TYPE, d->pos, "Abstract chain detected: %s", chain);
 }
 
 Type *ty_under(Compiler *c, Type *t) {
@@ -725,7 +725,7 @@ void close_open_monos(Compiler *c, int from) {
              * requirement that contains it. */
             const char *value = ty_str(c, field->type);
             const char *unknown = ty_str(c, mono);
-            FAIL(c, "RECURSIVE_TYPE", at, "Recursive type\n%s appears in { %s: %s }", unknown,
+            FAIL(c, ERR_RECURSIVE_TYPE, at, "Recursive type\n%s appears in { %s: %s }", unknown,
                  field->name->s, value);
         }
         if (mono->m.cons.n)
@@ -1145,7 +1145,7 @@ Type *ty_cast_target(Compiler *c, Decl *d, int i, bool to) {
 
     conversion->checked = true; /* a recursive reference sees the type being checked */
     if (++c->depth_typing > 180)
-        FAIL(c, "LIMIT", d->pos, "Too many nested declarations");
+        FAIL(c, ERR_LIMIT, d->pos, MSG_NESTED_TOO_DEEP);
     bool eq_under = c->eq_under;
     c->eq_under = false;
     bool ok;
@@ -1155,7 +1155,7 @@ Type *ty_cast_target(Compiler *c, Decl *d, int i, bool to) {
         ok = ty_is(c, d->under, c->d_any) || ty_unify_quiet(c, conversion->t, d->under);
     if (!ok) {
         Pos at = to ? d->ast->to.v[i]->pos : d->ast->from.v[i]->pos;
-        hx_fail(c->k, "ABSTRACT_TYPE", at, "You can only declare from/to with compatible types");
+        hx_fail(c->k, ERR_ABSTRACT_TYPE, at, "You can only declare from/to with compatible types");
     }
     c->eq_under = eq_under;
     c->depth_typing--;

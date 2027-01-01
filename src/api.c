@@ -313,19 +313,19 @@ static Decl *find_entry_point(VM *vm, Compiler *c, Module *m, Decl *type) {
     if (m->statics && decl_static(c, m->statics, name))
         main = m->statics;
     else if (main && main->flags & DF_PRIVATE)
-        FAIL(c, "PRIVATE_ACCESS", vm->invocation ? ((Pos){NULL, -1, -1}) : main->npos,
-             "Cannot access private type %s in module %s", main->name->s, m->path->s);
+        FAIL(c, ERR_PRIVATE_ACCESS, vm->invocation ? ((Pos){NULL, -1, -1}) : main->npos,
+             MSG_PRIVATE_TYPE, main->name->s, m->path->s);
 
     Field *f = main && main->k == D_CLASS ? decl_static(c, main, name) : NULL;
     if (!f || (f->kind == F_METHOD && f->meth == M_MACRO))
         return main;
     Type *t = ty_follow(c, field_type(c, f));
     if (t->k != TY_FUN || t->fn.n)
-        FAIL(c, "INVALID_DECLARATION", main->pos, "Invalid -main : %s has invalid main function",
+        FAIL(c, ERR_INVALID_DECLARATION, main->pos, "Invalid -main : %s has invalid main function",
              m->path->s);
     Type *ret = ty_follow(c, t->fn.ret);
     if (!(ret->k == TY_INST && ret->i.d == c->d_void) && ret->k != TY_MONO)
-        FAIL(c, "TYPE_MISMATCH", f->npos,
+        FAIL(c, ERR_TYPE_MISMATCH, f->npos,
              "Return type of main function should be Void (found %s)", ty_str(c, ret));
     return main;
 }
@@ -335,7 +335,7 @@ static void generate_program(VM *vm, Compiler *c, Decl *main) {
     generate(c, vm, main);
     const char *bad = verify_program(vm, &vm->pr);
     if (bad)
-        FAIL(c, "INTERNAL", (Pos){0}, "%s", bad);
+        FAIL(c, ERR_INTERNAL, (Pos){0}, "%s", bad);
     vm->pr.compiled = true;
 }
 
@@ -506,8 +506,8 @@ bool hxl_compile(HxlVM *vm, const char *filename, const char *source, size_t len
         return false;
     }
     if (vm->busy || vm->building) {
-        set_error(vm, vm->busy ? "The program cannot be replaced while it runs"
-                               : "Another program is being compiled");
+        set_error(vm, vm->busy ? MSG_PROGRAM_RUNNING
+                               : MSG_PROGRAM_COMPILING);
         return false;
     }
     vm->steps = 0;
@@ -626,7 +626,7 @@ void vm_report(VM *vm, Buf *b) {
 static bool run_main(VM *vm) {
     vm->diag = NULL;
     if (!vm->pr.compiled) {
-        set_error(vm, "No compiled program");
+        set_error(vm, MSG_NO_PROGRAM);
         return false;
     }
     if (!vm->pr.main) {

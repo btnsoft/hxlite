@@ -204,14 +204,14 @@ bool hxl_keep(HxlVM *vm, const HxlValue *value) {
         return false;
     vm->diag = NULL;
     if (!value)
-        return refuse(vm, "No value was given");
+        return refuse(vm, MSG_NO_VALUE);
     if (value->kind == HXL_STRING)
         return refuse(vm, "Copy the bytes of a string to keep them");
     if (value->kind < HXL_ARRAY)
         return true;
     RefSlot *s = find_ref(vm, &value->as.ref);
     if (!s)
-        return refuse(vm, "The reference has ended or belongs to another VM");
+        return refuse(vm, MSG_STALE_REFERENCE);
     s->kept = true;
     return true;
 }
@@ -221,11 +221,11 @@ bool hxl_release(HxlVM *vm, const HxlValue *value) {
         return false;
     vm->diag = NULL;
     if (!value)
-        return refuse(vm, "No value was given");
+        return refuse(vm, MSG_NO_VALUE);
     if (value->kind < HXL_ARRAY)
         return true;
     if (!find_ref(vm, &value->as.ref))
-        return refuse(vm, "The reference has ended or belongs to another VM");
+        return refuse(vm, MSG_STALE_REFERENCE);
     /* The slot may soon be lent again and then stands in the list a second time, so its old entry
      * must not end it. */
     uint32_t slot = value->as.ref.slot;
@@ -381,7 +381,7 @@ static bool take(VM *vm, const HxlValue *h, Value *out) {
     case HXL_OTHER: {
         RefSlot *s = find_ref(vm, &h->as.ref);
         if (!s)
-            return refuse(vm, "The reference has ended or belongs to another VM");
+            return refuse(vm, MSG_STALE_REFERENCE);
         if (kind_of(s->v) != h->kind)
             return refuse(vm, "The reference does not name a value of this kind");
         *out = s->v;
@@ -525,7 +525,7 @@ static bool take_arguments(VM *vm, Proto *p, bool exact, size_t argc, const HxlV
     if (total < 0)
         total = 0;
     if (argc && !argv)
-        return refuse(vm, "Arguments are missing");
+        return refuse(vm, MSG_NO_ARGUMENTS);
 
     /* This is the last time anything is collected before the call: from here on the values are only
      * in v, where the collector does not see them. */
@@ -543,14 +543,14 @@ static bool take_arguments(VM *vm, Proto *p, bool exact, size_t argc, const HxlV
     const size_t given = argc;
     if (gather) {
         if (argc + 1 < (size_t)total)
-            return refuse(vm, "Wrong number of arguments: %d expected, %zu given", total - 1, argc);
+            return refuse(vm, MSG_ARGUMENT_COUNT, total - 1, argc);
         argc = (size_t)total - 1;
     }
     if (argc > (size_t)total && !(p->varargs && argc < MAX_ARGS))
-        return refuse(vm, "Wrong number of arguments: %d expected, %zu given", total, argc);
+        return refuse(vm, MSG_ARGUMENT_COUNT, total, argc);
     for (int i = (int)argc; i < total && !gather; i++) {
         if (exact || !p->tags || !p->tags[i].opt)
-            return refuse(vm, "Wrong number of arguments: %d expected, %zu given", total, argc);
+            return refuse(vm, MSG_ARGUMENT_COUNT, total, argc);
     }
 
     for (size_t i = 0; i < argc; i++) {
@@ -790,7 +790,7 @@ bool vm_start(VM *vm) {
 }
 
 static bool require_program(VM *vm) {
-    return vm->pr.compiled || refuse(vm, "No compiled program");
+    return vm->pr.compiled || refuse(vm, MSG_NO_PROGRAM);
 }
 
 /* Finds "pack.Class.name" among the static functions, or among the static variables when method is
@@ -859,8 +859,7 @@ static bool call_checked(VM *vm, Proto *p, Value self, size_t argc, const HxlVal
         return vm->exiting ? refuse_ended(vm) : false;
     safe_point(vm);
     if (p->nargs > MAX_ARGS)
-        return refuse(vm, "Functions with more than %d parameters cannot be called from outside",
-                      MAX_ARGS);
+        return refuse(vm, MSG_TOO_MANY_PARAMETERS, MAX_ARGS);
     if (p->scalar_leaf && vm_try_leaf(vm, p, argc, argv, out))
         return true;
     v[0] = self;
@@ -886,12 +885,12 @@ bool hxl_call(HxlVM *vm, const char *name, size_t argc, const HxlValue *argv, Hx
     if (!require_program(vm))
         return false;
     if (!name)
-        return refuse(vm, "Functions are called by a name such as \"Main.tick\"");
+        return refuse(vm, MSG_FUNCTION_NAME);
     Entry *last = lookup_last_static(vm, name);
     if (last)
         return call_checked(vm, last->p, NULLV, argc, argv, out);
     if (!strchr(name, '.'))
-        return refuse(vm, "Functions are called by a name such as \"Main.tick\"");
+        return refuse(vm, MSG_FUNCTION_NAME);
 
     Class *owner = NULL;
     Entry *e = static_entry(vm, name, true, &owner);
@@ -909,7 +908,7 @@ bool hxl_call(HxlVM *vm, const char *name, size_t argc, const HxlValue *argv, Hx
             return refuse(vm, "%.200s does not hold a function", name);
         return hxl_apply(vm, &f, argc, argv, out);
     }
-    return refuse(vm, "Unknown function %.200s", name);
+    return refuse(vm, MSG_UNKNOWN_FUNCTION, name);
 }
 
 bool hxl_has(HxlVM *vm, const char *name, const char *signature) {
@@ -920,7 +919,7 @@ bool hxl_has(HxlVM *vm, const char *name, const char *signature) {
         return false;
     Entry *e = static_entry(vm, name, true, NULL);
     if (!e)
-        return refuse(vm, "Unknown function %.200s", name ? name : "");
+        return refuse(vm, MSG_UNKNOWN_FUNCTION, name ? name : "");
     if (signature && (!e->p->sig || !same_signature(signature, e->p->sig)))
         return refuse(vm, "%.200s is %.150s, expected %.150s", name,
                       e->p->sig ? e->p->sig : "of unknown type", signature);
@@ -979,8 +978,7 @@ bool hxl_apply(HxlVM *vm, const HxlValue *function, size_t argc, const HxlValue 
     safe_point(vm);
     Proto *p = AS(FuncO, f)->p;
     if (p->nargs > MAX_ARGS)
-        return refuse(vm, "Functions with more than %d parameters cannot be called from outside",
-                      MAX_ARGS);
+        return refuse(vm, MSG_TOO_MANY_PARAMETERS, MAX_ARGS);
     if (p->scalar_leaf && !AS(FuncO, f)->bound && vm_try_leaf(vm, p, argc, argv, out))
         return true;
     return from_outside(vm, NULL, f, v, 0,
@@ -1153,7 +1151,7 @@ static bool throw_host_failure(VM *vm, const char *name) {
 static bool throw_stopped(VM *vm) {
     if (vm->exiting)
         return false;
-    return vm_throw(vm, vm->steps > vm->max_steps ? "Step limit reached" : "Out of memory");
+    return vm_throw(vm, vm->steps > vm->max_steps ? MSG_STEP_LIMIT : "Out of memory");
 }
 
 /* Connects an extern function that was unresolved when the program was compiled to the host
@@ -1237,7 +1235,7 @@ static bool run_host(VM *vm, Proto *p, Value *a, int n, Value *ret) {
     if (h.late) { /* bound after compiling, which could not compare the two */
         const char *want = h.one ? "(Int) -> Int" : h.sig;
         if (want && p->sig && !same_signature(want, p->sig))
-            return vm_throw(vm, "%s is declared as %s, the host provides %s", h.name, p->sig, want);
+            return vm_throw(vm, MSG_HOST_SIGNATURE, h.name, p->sig, want);
     }
     const bool constructor = !strcmp(p->name->s, "new");
     if (constructor) { /* the receiver does not exist yet */
@@ -1333,7 +1331,7 @@ bool hxl_array(HxlVM *vm, HxlValue *out) {
         return false;
     ENTER(vm);
     if (!out)
-        LEAVE(vm, refuse(vm, "No place for the result"));
+        LEAVE(vm, refuse(vm, MSG_NO_RESULT_PLACE));
     safe_point(vm);
     *out = lend(vm, OBJV(arr_new(vm, 0)), NULL);
     LEAVE(vm, true);
@@ -1357,9 +1355,9 @@ bool hxl_at(HxlVM *vm, const HxlValue *array, size_t index, HxlValue *out) {
     ENTER_IF(vm, !has_ref_room(vm));
     Arr *a = array_of(vm, array);
     if (!a || !out)
-        LEAVE(vm, a ? refuse(vm, "No place for the result") : false);
+        LEAVE(vm, a ? refuse(vm, MSG_NO_RESULT_PLACE) : false);
     if (index >= (size_t)a->n)
-        LEAVE(vm, refuse(vm, "Index %zu is outside of the array of length %d", index, a->n));
+        LEAVE(vm, refuse(vm, MSG_INDEX_OUTSIDE, index, a->n));
     *out = lend(vm, arr_get(a, index), NULL);
     LEAVE(vm, true);
 }
@@ -1371,14 +1369,14 @@ bool hxl_put(HxlVM *vm, const HxlValue *array, size_t index, const HxlValue *val
     Arr *a = array_of(vm, array);
     Value v;
     if (!a || !value)
-        return a ? refuse(vm, "No value was given") : false;
+        return a ? refuse(vm, MSG_NO_VALUE) : false;
     /* storing in place needs no memory; copying a text, growing and widening the array do */
     const bool copies = value->kind == HXL_STRING, grows = index >= (size_t)a->cap;
     int tag = arr_tag(a);
     bool widen = tag && value->kind != (tag == V_INT ? HXL_INT : HXL_BOOL);
     ENTER_IF(vm, copies || grows || widen);
     if (index > (size_t)a->n)
-        LEAVE(vm, refuse(vm, "Index %zu is outside of the array of length %d", index, a->n));
+        LEAVE(vm, refuse(vm, MSG_INDEX_OUTSIDE, index, a->n));
     if (widen)
         arr_unpack(vm, a);
     if (copies || grows)
@@ -1398,7 +1396,7 @@ bool hxl_object(HxlVM *vm, HxlValue *out) {
         return false;
     ENTER(vm);
     if (!out)
-        LEAVE(vm, refuse(vm, "No place for the result"));
+        LEAVE(vm, refuse(vm, MSG_NO_RESULT_PLACE));
     safe_point(vm);
     *out = lend(vm, OBJV(anon_new(vm, 0)), NULL);
     LEAVE(vm, true);
@@ -1416,7 +1414,7 @@ bool hxl_create(HxlVM *vm, const char *class_name, size_t argc, const HxlValue *
     if (!c || c->kind != CK_CLASS || !c->ctor || c->ctor->nargs > MAX_ARGS)
         LEAVE(vm, refuse(vm, "%.200s cannot be constructed", class_name ? class_name : ""));
     if (!out)
-        LEAVE(vm, refuse(vm, "No place for the result"));
+        LEAVE(vm, refuse(vm, MSG_NO_RESULT_PLACE));
     Value v[MAX_ARGS + 1], r;
     int n = 1;
     if (!vm_start(vm))
@@ -1558,13 +1556,13 @@ const char *hxl_class(HxlVM *vm, const HxlValue *object) {
 static EnumV *enum_of(VM *vm, const HxlValue *h) {
     Value v;
     if (!h || h->kind != HXL_OTHER) {
-        refuse(vm, "The value is not an enum value");
+        refuse(vm, MSG_NOT_ENUM_VALUE);
         return NULL;
     }
     if (!take(vm, h, &v))
         return NULL;
     if (!is_obj(v, O_ENUM)) {
-        refuse(vm, "The value is not an enum value");
+        refuse(vm, MSG_NOT_ENUM_VALUE);
         return NULL;
     }
     return AS(EnumV, v);
@@ -1590,7 +1588,7 @@ bool hxl_enum_get(HxlVM *vm, const HxlValue *value, size_t index, HxlValue *out)
     ENTER_IF(vm, !has_ref_room(vm));
     EnumV *e = enum_of(vm, value);
     if (!e || !out)
-        LEAVE(vm, e ? refuse(vm, "No place for the result") : false);
+        LEAVE(vm, e ? refuse(vm, MSG_NO_RESULT_PLACE) : false);
     if (index >= (size_t)e->c->n)
         LEAVE(vm, refuse(vm, "%.200s has %d parameters, there is no number %zu", e->c->name->s,
                          e->c->n, index));
@@ -1620,7 +1618,7 @@ bool hxl_enum_create(HxlVM *vm, const char *name, size_t argc, const HxlValue *a
         LEAVE(vm, false);
     const char *dot = name ? strrchr(name, '.') : NULL;
     if (!dot || !out)
-        LEAVE(vm, dot ? refuse(vm, "No place for the result")
+        LEAVE(vm, dot ? refuse(vm, MSG_NO_RESULT_PLACE)
                       : refuse(vm, "Enum values are made by a name such as \"Shape.Circle\""));
     Class *c = class_named(vm, name, (size_t)(dot - name));
     Ctor *ctor = NULL;
@@ -1631,14 +1629,14 @@ bool hxl_enum_create(HxlVM *vm, const char *name, size_t argc, const HxlValue *a
     if (!ctor)
         LEAVE(vm, refuse(vm, "Unknown enum value %.200s", name));
     if (argc && !argv)
-        LEAVE(vm, refuse(vm, "Arguments are missing"));
+        LEAVE(vm, refuse(vm, MSG_NO_ARGUMENTS));
 
     /* only optional parameters may be left out */
     bool fits = argc <= (size_t)ctor->n;
     for (int i = (int)(fits ? argc : 0); fits && i < ctor->n; i++)
         fits = ctor->opt && ctor->opt[i];
     if (!fits)
-        LEAVE(vm, refuse(vm, "Wrong number of arguments: %d expected, %zu given", ctor->n, argc));
+        LEAVE(vm, refuse(vm, MSG_ARGUMENT_COUNT, ctor->n, argc));
     make_room(vm, text_bytes(argc, argv));
     if (!ctor->args) {
         *out = lend(vm, ctor_single(vm, ctor), NULL);
@@ -1695,9 +1693,9 @@ bool hxl_blob(HxlVM *vm, const void *data, size_t size, HxlValue *out) {
         LEAVE(vm, false);
     Class *c = class_named(vm, bytes_class, sizeof bytes_class - 1);
     if (!c || c->nfields != 2)
-        LEAVE(vm, refuse(vm, "The program does not use %s", bytes_class));
+        LEAVE(vm, refuse(vm, MSG_TYPE_NOT_USED, bytes_class));
     if (!out || size > INT32_MAX - 64)
-        LEAVE(vm, refuse(vm, out ? "Too many bytes" : "No place for the result"));
+        LEAVE(vm, refuse(vm, out ? "Too many bytes" : MSG_NO_RESULT_PLACE));
     make_room(vm, size);
     BytesO *bytes = bytes_new(vm, (int)size); /* zeroes */
     if (data && size)
@@ -1705,7 +1703,7 @@ bool hxl_blob(HxlVM *vm, const void *data, size_t size, HxlValue *out) {
     Inst *blob = inst_new(vm, c);
     Entry *length = find_member(vm, c, "length"), *b = find_member(vm, c, "b");
     if (!length || !b)
-        LEAVE(vm, refuse(vm, "The program does not use %s", bytes_class));
+        LEAVE(vm, refuse(vm, MSG_TYPE_NOT_USED, bytes_class));
     blob->f[length->idx] = INTV((int32_t)size);
     blob->f[b->idx] = OBJV(bytes);
     *out = lend(vm, OBJV(blob), NULL);
@@ -1718,7 +1716,7 @@ void *hxl_blob_data(HxlVM *vm, const HxlValue *bytes, size_t *size) {
         return NULL;
     vm->diag = NULL;
     if (!bytes || bytes->kind != HXL_OBJECT) {
-        refuse(vm, "The value is not %s", bytes_class);
+        refuse(vm, MSG_VALUE_IS_NOT, bytes_class);
         return NULL;
     }
     if (!take(vm, bytes, &v))
@@ -1727,7 +1725,7 @@ void *hxl_blob_data(HxlVM *vm, const HxlValue *bytes, size_t *size) {
                    ? find_member(vm, AS(Inst, v)->cls, "b")
                    : NULL;
     if (!d || !is_obj(AS(Inst, v)->f[d->idx], O_BYTES)) {
-        refuse(vm, "The value is not %s", bytes_class);
+        refuse(vm, MSG_VALUE_IS_NOT, bytes_class);
         return NULL;
     }
     BytesO *b = AS(BytesO, AS(Inst, v)->f[d->idx]);
@@ -1775,7 +1773,7 @@ bool hxl_get_static(HxlVM *vm, const char *name, HxlValue *out) {
     ENTER_IF(vm, !vm->pr.inited || !has_ref_room(vm));
     Entry *e = resolve_variable(vm, name);
     if (!e || !out)
-        LEAVE(vm, e ? refuse(vm, "No place for the result") : false);
+        LEAVE(vm, e ? refuse(vm, MSG_NO_RESULT_PLACE) : false);
     *out = lend(vm, vm->pr.globals[e->idx], &vm->pr.gtags[e->idx]);
     LEAVE(vm, true);
 }
@@ -1790,7 +1788,7 @@ bool hxl_set_static(HxlVM *vm, const char *name, const HxlValue *value) {
     Entry *e = resolve_variable(vm, name);
     Value v;
     if (!e || !value)
-        LEAVE(vm, e ? refuse(vm, "No value was given") : false);
+        LEAVE(vm, e ? refuse(vm, MSG_NO_VALUE) : false);
     if (value->kind == HXL_STRING)
         make_room(vm, value->as.string.length);
     if (!take(vm, value, &v))

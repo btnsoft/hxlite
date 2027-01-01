@@ -19,7 +19,7 @@
 #define NEED_S(i)                                                                                  \
     do {                                                                                           \
         if (!is_obj(a[i], O_STR))                                                                  \
-            return vm_throw(vm, "Null Access");                                                    \
+            return vm_throw(vm, MSG_NULL_ACCESS);                                                  \
     } while (0)
 #define S(i) (AS(Str, a[i])->s)
 
@@ -73,10 +73,10 @@ static bool allow_stream(VM *vm, Value handle, unsigned direction) {
     if (fd == STDIN_FD) {
         REQUIRE_PERMISSION(vm, HXL_STDIN, "Sys.stdin");
         if (direction == HXL_FILE_WRITE)
-            return vm_throw(vm, "Bad file descriptor");
+            return vm_throw(vm, MSG_BAD_FILE);
     } else if (fd == STDOUT_FD || fd == STDERR_FD) {
         if (direction == HXL_FILE_READ)
-            return vm_throw(vm, "Bad file descriptor");
+            return vm_throw(vm, MSG_BAD_FILE);
     } else if (fd >= FIRST_FILE_FD && fd - FIRST_FILE_FD < vm->nfiles) {
         HxlFile *slot = file_slot(vm, fd);
         if (slot->stream)
@@ -184,12 +184,12 @@ FN(f_write) {
     if (!allow_stream(vm, a[0], HXL_FILE_WRITE))
         return false;
     if (!is_obj(a[1], O_BYTES) || AS(BytesO, a[1])->regex)
-        return vm_throw(vm, "Null Access");
+        return vm_throw(vm, MSG_NULL_ACCESS);
     NOT_NULL(1 << 2 | 1 << 3);
     BytesO *bytes = AS(BytesO, a[1]);
     int fd = a[0].u.i, offset = a[2].u.i, count = a[3].u.i;
     if (offset < 0 || count < 0 || offset > bytes->n - count)
-        return vm_throw(vm, "Invalid range");
+        return vm_throw(vm, MSG_INVALID_RANGE);
     const char *from = (const char *)bytes->b + offset;
     size_t length = (size_t)count;
 
@@ -199,7 +199,7 @@ FN(f_write) {
     }
     FILE *f = find_stream(vm, a[0]);
     if (!f)
-        return vm_throw(vm, "Bad file descriptor");
+        return vm_throw(vm, MSG_BAD_FILE);
     if (fd == STDERR_FD) {
         /* waits for flush, a full buffer or the end of the program, as in the reference */
         if (vm->errs.n + length > STDERR_ROOM)
@@ -300,12 +300,12 @@ FN(f_read) {
     if (!allow_stream(vm, a[0], HXL_FILE_READ))
         return false;
     if (!is_obj(a[1], O_BYTES) || AS(BytesO, a[1])->regex)
-        return vm_throw(vm, "Null Access");
+        return vm_throw(vm, MSG_NULL_ACCESS);
     NOT_NULL(1 << 2 | 1 << 3);
     BytesO *bytes = AS(BytesO, a[1]);
     int offset = a[2].u.i, count = a[3].u.i;
     if (offset < 0 || count < 0 || offset > bytes->n - count)
-        return vm_throw(vm, "Invalid range");
+        return vm_throw(vm, MSG_INVALID_RANGE);
     FILE *f = find_stream(vm, a[0]);
     int got = 0;
     if (f == stdin)
@@ -342,10 +342,10 @@ static bool seek_input(VM *vm, HxlFile *slot, long current, long offset, int fro
     long size = -1; /* only needed, and only measured, where the target depends on it */
     if (from == FROM_END || offset < 0) {
         if (fseek(f, 0, SEEK_END))
-            return vm_throw(vm, "%s", system_reason("Invalid position"));
+            return vm_throw(vm, "%s", system_reason(MSG_INVALID_POSITION));
         size = ftell(f);
         if (fseek(f, current, SEEK_SET) || size < 0)
-            return vm_throw(vm, "Invalid position");
+            return vm_throw(vm, MSG_INVALID_POSITION);
     }
     int64_t base = 0;
     if (from == FROM_CURRENT)
@@ -353,7 +353,7 @@ static bool seek_input(VM *vm, HxlFile *slot, long current, long offset, int fro
     else if (from == FROM_END)
         base = size;
     if (offset > 0 && base > LONG_MAX - offset)
-        return vm_throw(vm, "Invalid position");
+        return vm_throw(vm, MSG_INVALID_POSITION);
 
     int64_t target = base + offset;
     if (target < -1)
@@ -365,13 +365,13 @@ static bool seek_input(VM *vm, HxlFile *slot, long current, long offset, int fro
         if (end < current)
             end = current;
         if (fseek(f, end, SEEK_SET))
-            return vm_throw(vm, "Invalid position");
+            return vm_throw(vm, MSG_INVALID_POSITION);
         slot->bias = -1 - end;
         slot->read_at = slot->read_end = end;
         return true;
     }
     if (fseek(f, (long)target, SEEK_SET))
-        return vm_throw(vm, "%s", system_reason("Invalid position"));
+        return vm_throw(vm, "%s", system_reason(MSG_INVALID_POSITION));
     slot->bias = 0;
     slot->read_at = (long)target;
     /* a target among the prefetched bytes keeps them */
@@ -390,9 +390,9 @@ FN(f_seek) {
     int fd = a[0].u.i, from = a[2].u.i;
     long offset = a[1].u.i;
     if (!f)
-        return vm_throw(vm, "Bad file descriptor");
+        return vm_throw(vm, MSG_BAD_FILE);
     if (from < FROM_BEGIN || from > FROM_END)
-        return vm_throw(vm, "Invalid position");
+        return vm_throw(vm, MSG_INVALID_POSITION);
 
     /* Programs of the command line follow the reference to the letter; hosts and macros do not. */
     if (fd >= FIRST_FILE_FD && file_slot(vm, fd)->input && vm->invocation && !vm->mac) {
@@ -404,7 +404,7 @@ FN(f_seek) {
         const HxlFile *slot = file_slot(vm, fd);
         if (slot->pending >= 0 && slot->extent >= 0) {
             if (offset > LONG_MAX - slot->extent)
-                return vm_throw(vm, "Invalid position");
+                return vm_throw(vm, MSG_INVALID_POSITION);
             offset += slot->extent;
             from = FROM_BEGIN;
         }
@@ -418,7 +418,7 @@ FN(f_seek) {
     bool moved = f == stdin ? os_hear_at(offset, whence[from]) >= 0
                             : fseek(f, offset, whence[from]) == 0;
     if (!moved)
-        return vm_throw(vm, "%s", system_reason("Invalid position"));
+        return vm_throw(vm, "%s", system_reason(MSG_INVALID_POSITION));
     commit_extent(vm, fd); /* moving a stream writes what was pending */
     return true;
 }

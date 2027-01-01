@@ -119,7 +119,7 @@ static Pat *new_const_pattern(Compiler *c, TExpr *value, Pos p) {
 }
 
 static _Noreturn void reject_pattern(Compiler *c, Expr *e) {
-    FAIL(c, "PATTERN", e->pos, "Unrecognized pattern: %s", expr_text(c, e));
+    FAIL(c, ERR_PATTERN, e->pos, MSG_PATTERN_UNKNOWN, expr_text(c, e));
 }
 
 static PatternLocal *find_pattern_local(PatternLocals *locals, Atom *name) {
@@ -136,17 +136,16 @@ static PatternLocal *find_pattern_local(PatternLocals *locals, Atom *name) {
 static Var *bind_name(PCtx *x, Atom *name, Type *t, Pos p, bool is_final) {
     Compiler *c = x->c;
     if (x->postfix)
-        FAIL(c, "PATTERN", p, "Pattern variables are not allowed in .match patterns");
+        FAIL(c, ERR_PATTERN, p, "Pattern variables are not allowed in .match patterns");
     const PatternLocal *earlier = find_pattern_local(x->bound, name);
     if (earlier)
-        FAIL(c, "PATTERN", earlier->pos, "Variable %s is bound multiple times", name->s);
+        FAIL(c, ERR_PATTERN, earlier->pos, MSG_PATTERN_BOUND_TWICE, name->s);
 
     Var *v;
     if (x->first_bound) {
         const PatternLocal *first = find_pattern_local(x->first_bound, name);
         if (!first)
-            FAIL(c, "PATTERN", p, "Variable %s must appear exactly once in each sub-pattern",
-                 name->s);
+            FAIL(c, ERR_PATTERN, p, MSG_PATTERN_NOT_BOUND, name->s);
         v = first->v;
         unify_pattern(c, t, v->type, first->pos);
     } else {
@@ -237,7 +236,7 @@ static void try_static(Compiler *c, void *ud) {
     TypeTry *q = ud;
     Type *t = ty_follow(c, q->t);
     if (t->k != TY_INST)
-        FAIL(c, "NAME_UNKNOWN", q->e->pos, "no type");
+        FAIL(c, ERR_NAME_UNKNOWN, q->e->pos, "no type");
     TExpr *host = type_type(c, t->i.d, q->e->pos);
     q->typed = type_field_access(c, host, q->name, q->e->pos);
 }
@@ -281,7 +280,7 @@ static Pat *type_constant_pattern(PCtx *x, Expr *e, Type *t, bool *mutable, bool
     if (p->ck == C_TYPE) {
         found = type_of_declaration(c, p->e->d);
         if (!found)
-            FAIL(c, "PATTERN", e->pos, "Cannot use this type as a value");
+            FAIL(c, ERR_PATTERN, e->pos, "Cannot use this type as a value");
     }
     unify_pattern(c, found, t, e->pos);
     p->pos = e->pos;
@@ -328,10 +327,10 @@ static void warn_typo(Compiler *c, const char *s, Type *t, Pos p, bool field) {
     if (!n)
         return;
     if (field)
-        warn(c, c->sc, "WTyper", p, "Potential typo detected (expected similar values are %s)",
+        warn(c, c->sc, WARN_TYPER, p, "Potential typo detected (expected similar values are %s)",
              near);
     else
-        warn(c, c->sc, "WTyper", p,
+        warn(c, c->sc, WARN_TYPER, p,
              "Potential typo detected (expected similar values are %s). "
              "Consider using `var %s` instead",
              near, s);
@@ -345,7 +344,7 @@ static void drop_lookup_warnings(Compiler *c, int mark, Pos p) {
     for (int i = mark; i < k->notes.n; i++) {
         Note q = k->notes.v[i];
         bool same_place = q.pos.f == p.f && q.pos.lo == p.lo && q.pos.hi == p.hi;
-        if (!same_place || !q.warning || strcmp(q.code, "WDeprecated"))
+        if (!same_place || !q.warning || strcmp(q.code, WARN_DEPRECATED))
             k->notes.v[kept++] = q;
     }
     k->notes.n = kept;
@@ -359,7 +358,7 @@ static Pat *type_ident_pattern(PCtx *x, Expr *e, Type *t) {
     Type *tuple = is_tuple(t) ? t : ty_follow(c, t);
     if (is_tuple(tuple)) {
         if (strcmp(s, "_"))
-            FAIL(c, "PATTERN", e->pos, "Cannot bind matched tuple to variable, use _ instead");
+            FAIL(c, ERR_PATTERN, e->pos, "Cannot bind matched tuple to variable, use _ instead");
         Pat *p = new_pattern(c, P_TUPLE, e->pos);
         p->n = tuple->fn.n;
         p->sub = new_subpatterns(c, p->n);
@@ -387,9 +386,9 @@ static Pat *type_ident_pattern(PCtx *x, Expr *e, Type *t) {
     if (!strcmp(s, "this") || !strcmp(s, "super") || !strcmp(s, "abstract"))
         type_expr(c, e, WTYPE(t));
     if (!strcmp(s, "super"))
-        FAIL(c, "INVALID_VALUE", e->pos, "Cannot use super as value");
+        FAIL(c, ERR_INVALID_VALUE, e->pos, MSG_SUPER_AS_VALUE);
     if (*s != '_' && !starts_lower_case(s))
-        FAIL(c, "NAME_UNKNOWN", e->pos,
+        FAIL(c, ERR_NAME_UNKNOWN, e->pos,
              "Unknown identifier : %s, pattern variables must be lower-case or with `var ` prefix",
              s);
     warn_typo(c, s, t, e->pos, false);
@@ -442,7 +441,7 @@ static void collect_known_fields(Compiler *c, KnownFields *known, Type *t, Atom 
     }
     if (t->k != TY_INST || t->i.d->k == D_ENUM || t->i.d->k == D_PARAM ||
         (t->i.d->k == D_ABSTRACT && t->i.d->flags & DF_CORE))
-        FAIL(c, "PATTERN", p, "Cannot field-match against %s", ty_str(c, whole));
+        FAIL(c, ERR_PATTERN, p, "Cannot field-match against %s", ty_str(c, whole));
 
     Decl *d = t->i.d;
     ensure(c, d, PH_FIELDS);
@@ -481,11 +480,11 @@ static Pat *type_array_pattern(PCtx *x, Expr *e, Type *t, int depth) {
         p->sub = new_subpatterns(c, p->n);
         for (int i = 0; i < p->n; i++) {
             if (i >= e->args.n)
-                FAIL(c, "PATTERN", e->pos, "Not enough arguments");
+                FAIL(c, ERR_PATTERN, e->pos, MSG_NOT_ENOUGH_ARGUMENTS);
             p->sub[i] = type_pattern(x, e->args.v[i], t->fn.a[i].t);
         }
         if (e->args.n > p->n)
-            FAIL(c, "PATTERN", e->args.v[p->n]->pos, "Too many arguments");
+            FAIL(c, ERR_PATTERN, e->args.v[p->n]->pos, MSG_TOO_MANY_ARGUMENTS);
         return p;
     }
     if (t->k == TY_DYN || (t->k == TY_INST && t->i.d == c->d_array)) {
@@ -545,7 +544,7 @@ static Pat *type_call_pattern(PCtx *x, Expr *e, Type *t) {
     for (int i = 0; i < p->n; i++) {
         if (used >= given) {
             if (!ft->fn.a[i].opt)
-                FAIL(c, "PATTERN", e->pos, "Not enough arguments");
+                FAIL(c, ERR_PATTERN, e->pos, MSG_NOT_ENOUGH_ARGUMENTS);
             p->sub[i] = new_pattern(c, P_ANY, e->pos);
             continue;
         }
@@ -562,7 +561,7 @@ static Pat *type_call_pattern(PCtx *x, Expr *e, Type *t) {
     }
     bool only_wild_left = used == given - 1 && is_wild_ident(e->args.v[used]) && p->n;
     if (used < given && !only_wild_left)
-        FAIL(c, "PATTERN", e->pos, "Too many arguments");
+        FAIL(c, ERR_PATTERN, e->pos, MSG_TOO_MANY_ARGUMENTS);
     return p;
 }
 
@@ -600,7 +599,7 @@ static Pat *type_literal_pattern(PCtx *x, Expr *e, Type *t) {
     Compiler *c = x->c;
     Pos p = e->pos;
     if (e->k == E_STRING && e->flag && format_string(c, e)->k != E_STRING)
-        FAIL(c, "PATTERN", ((Pos){p.f, p.lo + 1, p.hi - 1}),
+        FAIL(c, ERR_PATTERN, ((Pos){p.f, p.lo + 1, p.hi - 1}),
              "String interpolation is not allowed in case patterns");
     TExpr *value = type_expr(c, e, WVAL);
     if (!is_any_type(c, t))
@@ -628,7 +627,7 @@ static Pat *type_field_pattern(PCtx *x, Expr *e, Type *t) {
     if (!mutable)
         reject_pattern(c, e);
     warn_typo(c, e->name->s, t, e->pos, true);
-    FAIL(c, "INVALID_DECLARATION", e->pos,
+    FAIL(c, ERR_INVALID_DECLARATION, e->pos,
          "Only inline or read-only (default, never) fields can be used as a pattern");
 }
 
@@ -660,7 +659,7 @@ static Pat *type_structure_pattern(PCtx *x, Expr *e, Type *t) {
                 hit = &known.v[j];
         }
         if (!hit)
-            FAIL(c, "FIELD_NOT_FOUND", f->e->pos, "%s has no field %s", ty_str(c, t), f->name->s);
+            FAIL(c, ERR_FIELD_NOT_FOUND, f->e->pos, MSG_NO_FIELD, ty_str(c, t), f->name->s);
         if (x->reif && is_position_field(f->name))
             continue;
         p->names[p->n] = f->name;
@@ -703,10 +702,9 @@ static Pat *type_or_pattern(PCtx *x, Expr *e, Type *t) {
     for (int i = 0; i < left_bound.n; i++) {
         PatternLocal local = left_bound.v[i];
         if (!find_pattern_local(&right_bound, local.name))
-            FAIL(c, "PATTERN", local.pos,
-                 "Variable %s must appear exactly once in each sub-pattern", local.name->s);
+            FAIL(c, ERR_PATTERN, local.pos, MSG_PATTERN_NOT_BOUND, local.name->s);
         if (find_pattern_local(x->bound, local.name))
-            FAIL(c, "PATTERN", local.pos, "Variable %s is bound multiple times", local.name->s);
+            FAIL(c, ERR_PATTERN, local.pos, MSG_PATTERN_BOUND_TWICE, local.name->s);
         VPUSH(CA(c), x->bound, local);
     }
     return p;
@@ -823,13 +821,13 @@ static Pat *type_pattern(PCtx *x, Expr *e, Type *t) {
         break;
     case E_ARRAYDECL:
         if (is_any_type(c, t))
-            FAIL(c, "PATTERN", x->subject.f ? x->subject : p, "Incompatible pattern");
+            FAIL(c, ERR_PATTERN, x->subject.f ? x->subject : p, MSG_PATTERN_TYPE);
         r = type_array_pattern(x, e, t, 0);
         break;
     case E_BLOCK:
         if (e->args.n)
             reject_pattern(c, e);
-        FAIL(c, "PATTERN", p, "Unrecognized pattern: { }");
+        FAIL(c, ERR_PATTERN, p, "Unrecognized pattern: { }");
     case E_OBJECT:
         r = type_structure_pattern(x, e, t);
         break;
@@ -848,7 +846,7 @@ static Pat *type_pattern(PCtx *x, Expr *e, Type *t) {
     }
     hx_leave(c->k);
     if (r->k == P_CON && r->ck == C_ENUM && is_any_type(c, t))
-        FAIL(c, "PATTERN", x->subject.f ? x->subject : p, "Incompatible pattern");
+        FAIL(c, ERR_PATTERN, x->subject.f ? x->subject : p, MSG_PATTERN_TYPE);
     return r;
 }
 
@@ -1093,7 +1091,7 @@ static TExpr *make_constructor_test(Compiler *c, Pat *p, Subject *s) {
     switch (p->ck) {
     case C_CONST:
         if (p->e->k == X_THIS)
-            FAIL(c, "PATTERN", p->pos, "Unsupported constant");
+            FAIL(c, ERR_PATTERN, p->pos, "Unsupported constant");
         if (!c->has_catch_all && p->e->k == X_BOOL && !p->e->i && ty_is_null(c, s->e->t)) {
             /* The other half of a complete Bool switch takes null as well: !(value == true) */
             TExpr *negation = tx(c, X_UNOP, c->t_bool, p->pos);
@@ -2572,10 +2570,10 @@ static void check_same_kind(Cover *v, Subject *s, const Node *x) {
         const Pat *q = row->p[0];
         for (int j = 0; j < q->n; j++) {
             if (!is_wild(q->sub[j]))
-                FAIL(c, "PATTERN", q->ck == C_ENUM ? q->sub[j]->pos : s->e->pos,
-                     "Incompatible pattern");
+                FAIL(c, ERR_PATTERN, q->ck == C_ENUM ? q->sub[j]->pos : s->e->pos,
+                     MSG_PATTERN_TYPE);
         }
-        FAIL(c, "PATTERN", row->at, "Incompatible pattern");
+        FAIL(c, ERR_PATTERN, row->at, MSG_PATTERN_TYPE);
     }
 }
 
@@ -2598,7 +2596,7 @@ static void check_constructor_kind(Cover *v, const Subject *s, Pat *p) {
     else if (p->ck == C_ARRAY)
         ok = is_array;
     if (!ok && !is_null_pattern(p))
-        FAIL(c, "PATTERN", p->pos, "Incompatible pattern");
+        FAIL(c, ERR_PATTERN, p->pos, MSG_PATTERN_TYPE);
 }
 
 /* The order in which the branches of a switch are walked. Of several gaps the first one is
@@ -3508,7 +3506,7 @@ static void check_tuple_variables(Switch *s) {
     for (; i < s->ncases; i++) {
         const TypedCase *k = &s->cases[i];
         if (k->pat->k == P_VAR)
-            FAIL(c, "PATTERN", s->values.v[n - 1]->pos, "Invalid match: Not enough patterns");
+            FAIL(c, ERR_PATTERN, s->values.v[n - 1]->pos, "Invalid match: Not enough patterns");
         if (!k->guard && takes_everything(k->pat))
             break;
     }
@@ -3603,9 +3601,9 @@ static void warn_unused_patterns(Switch *s) {
         Use use = find_use(&u, above, none, none, row, (PatList){0}, (PatList){0});
         Pos pos = i < s->e->cases.n ? s->e->cases.v[i].pos : s->e->npos;
         if (use.k == UNUSED)
-            warn(c, c->sc, "WUnusedPattern", pos, "This case is unused");
+            warn(c, c->sc, WARN_UNUSED_PATTERN, pos, "This case is unused");
         else if (use.k == UNUSED_AT)
-            warn(c, c->sc, "WUnusedPattern", use.at, "This pattern is unused");
+            warn(c, c->sc, WARN_UNUSED_PATTERN, use.at, "This pattern is unused");
         if (!s->cases[i].guard)
             VPUSH(CA(c), &above, row); /* a guard may let everything past */
     }
@@ -3631,8 +3629,8 @@ static void check_coverage(Switch *s, Node *root) {
     Cover v = {.c = c, .is_statement = s->is_statement, .pos = p, .run = 1};
     Coverage r = check_node(&v, root, AT_TOP);
     if (r == GAP_NOTED || (r == FALLS_THROUGH && !s->is_statement))
-        FAIL(c, "MATCH_INCOMPLETE", v.missing ? v.pos : s->values.v[0]->pos,
-             "Unmatched patterns: %s", v.missing ? v.missing : "_");
+        FAIL(c, ERR_MATCH_INCOMPLETE, v.missing ? v.pos : s->values.v[0]->pos,
+             MSG_PATTERNS_UNMATCHED, v.missing ? v.missing : "_");
     if (!s->is_statement) {
         s->out->flag = 1;
         return;
@@ -3648,13 +3646,13 @@ static void check_empty_switch(Switch *s) {
     Compiler *c = s->c;
     Pos p = s->e->pos;
     if (!s->values.n)
-        FAIL(c, "MATCH_INCOMPLETE", p, "Unmatched patterns: _");
+        FAIL(c, ERR_MATCH_INCOMPLETE, p, "Unmatched patterns: _");
     Cover v = {.c = c, .is_statement = s->is_statement, .pos = p, .run = 1};
     PatVec all = {0};
     if (list_constructors(&v, s->subjects[0], NULL, &all) != LIST_OPEN && !all.n)
         return;
     note_missing(&v, s->subjects[0], all.v, all.n);
-    FAIL(c, "MATCH_INCOMPLETE", v.pos, "Unmatched patterns: %s", v.missing);
+    FAIL(c, ERR_MATCH_INCOMPLETE, v.pos, MSG_PATTERNS_UNMATCHED, v.missing);
 }
 
 /* Can the ordered tests do something else than the tree? build_node() has found some reasons

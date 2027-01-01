@@ -22,7 +22,7 @@
 #define NEED_BYTES(i)                                                                              \
     do {                                                                                           \
         if (!is_obj(a[i], O_BYTES) || BYTES(i)->regex)                                             \
-            return vm_throw(vm, "Null Access");                                                    \
+            return vm_throw(vm, MSG_NULL_ACCESS);                                                  \
     } while (0)
 #define NEED_INT(i)                                                                                \
     do {                                                                                           \
@@ -152,7 +152,7 @@ FN(b_alloc) {
     NEED_INT(0);
     int length = as_int(a[0]);
     if (length < 0)
-        return vm_throw(vm, "Invalid length");
+        return vm_throw(vm, MSG_INVALID_LENGTH);
     vm_room(vm, (size_t)length + 256);
     *ret = OBJV(bytes_new(vm, length));
     return true;
@@ -357,10 +357,10 @@ FN(b_part) {
     NEED_INT(1);
     if (a[1].t == V_NULL || !is_bytes(a[0]) || !vm_get_field(vm, a[0], atom(vm->at, "b"), &block) ||
         !is_obj(block, O_BYTES))
-        return vm_throw(vm, "Null Access");
+        return vm_throw(vm, MSG_NULL_ACCESS);
     const int length = as_int(a[1]);
     if (length < 0)
-        return vm_throw(vm, "Invalid length");
+        return vm_throw(vm, MSG_INVALID_LENGTH);
     vm_room(vm, (size_t)length + 256);
     BytesO *source = AS(BytesO, block), *copy = bytes_new(vm, length);
     if (length && source->n)
@@ -521,10 +521,10 @@ static bool calendar_time(VM *vm, double s, bool utc, struct tm *out) {
     int64_t seconds = (int64_t)s; /* truncate fractional seconds even before 1970 */
     time_t t = (time_t)seconds;
     if ((double)t != (double)seconds)
-        return vm_throw(vm, "Invalid date");
+        return vm_throw(vm, MSG_INVALID_DATE);
     struct tm *p = utc ? gmtime(&t) : localtime(&t);
     if (!p || p->tm_year > INT_MAX - 1900)
-        return vm_throw(vm, "Invalid date");
+        return vm_throw(vm, MSG_INVALID_DATE);
     *out = *p; /* the next UTC or local conversion may reuse this storage */
     return true;
 }
@@ -570,7 +570,7 @@ FN(d_offset) {
     time_t here = mktime(&local);
     time_t there = mktime(&utc);
     if (here == (time_t)-1 || there == (time_t)-1)
-        return vm_throw(vm, "Result too large(mktime, )");
+        return vm_throw(vm, MSG_DATE_TOO_LARGE);
     *ret = INTV((int)(difftime(there, here) / 60));
     return true;
 }
@@ -580,7 +580,7 @@ FN(d_make) {
     UNUSED;
     NOT_NULL(ARG(0) | ARG(1) | ARG(2) | ARG(3) | ARG(4) | ARG(5));
     if (as_int(a[0]) < INT_MIN + 1900)
-        return vm_throw(vm, "Result too large(mktime, )");
+        return vm_throw(vm, MSG_DATE_TOO_LARGE);
     struct tm t = {
         .tm_year = as_int(a[0]) - 1900,
         .tm_mon = as_int(a[1]),
@@ -592,7 +592,7 @@ FN(d_make) {
     };
     time_t seconds = mktime(&t);
     if (seconds == (time_t)-1)
-        return vm_throw(vm, "Result too large(mktime, )");
+        return vm_throw(vm, MSG_DATE_TOO_LARGE);
     *ret = FLOATV((double)seconds);
     return true;
 }
@@ -605,7 +605,7 @@ FN(d_make) {
 FN(re_byte_length) {
     UNUSED;
     if (!is_obj(a[0], O_STR))
-        return vm_throw(vm, "Null Access");
+        return vm_throw(vm, MSG_NULL_ACCESS);
     *ret = INTV((int32_t)AS(Str, a[0])->len);
     return true;
 }
@@ -613,7 +613,7 @@ FN(re_byte_length) {
 FN(re_boundary) {
     UNUSED;
     if (!is_obj(a[0], O_STR))
-        return vm_throw(vm, "Null Access");
+        return vm_throw(vm, MSG_NULL_ACCESS);
     Str *s = AS(Str, a[0]);
     uint32_t at = (uint32_t)a[1].u.i; /* a negative one is beyond the end this way */
     *ret = BOOLV(at == s->len || (at < s->len && ((unsigned char)s->s[at] & 0xc0) != 0x80));
@@ -623,11 +623,11 @@ FN(re_boundary) {
 FN(re_char_pos) {
     UNUSED;
     if (!is_obj(a[0], O_STR))
-        return vm_throw(vm, "Null Access");
+        return vm_throw(vm, MSG_NULL_ACCESS);
     Str *s = AS(Str, a[0]);
     int offset = a[1].u.i;
     if (offset < 0 || (uint32_t)offset > s->len)
-        return vm_throw(vm, "Invalid position");
+        return vm_throw(vm, MSG_INVALID_POSITION);
     int chars = offset;
     if (s->cps != s->len) {
         for (int i = 0; i < offset; i++)
@@ -640,11 +640,11 @@ FN(re_char_pos) {
 FN(re_byte_slice) {
     UNUSED;
     if (!is_obj(a[0], O_STR))
-        return vm_throw(vm, "Null Access");
+        return vm_throw(vm, MSG_NULL_ACCESS);
     Str *s = AS(Str, a[0]);
     int start = a[1].u.i, stop = a[2].u.i;
     if (start < 0 || stop < start || (uint32_t)stop > s->len)
-        return vm_throw(vm, "Invalid range");
+        return vm_throw(vm, MSG_INVALID_RANGE);
     if (!start && (uint32_t)stop == s->len) {
         *ret = a[0];
         return true;

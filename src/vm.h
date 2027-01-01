@@ -824,7 +824,7 @@ Native io_native(const char *name);
     do {                                                                                           \
         for (int q_ = 0; (mask) >> q_; q_++)                                                       \
             if ((mask) >> q_ & 1 && a[q_].t == V_NULL)                                             \
-                return vm_throw(vm, "Null Access");                                                \
+                return vm_throw(vm, MSG_NULL_ACCESS);                                              \
     } while (0)
 
 void resource_store(VM *vm, const char *name, const uint8_t *data, int length);

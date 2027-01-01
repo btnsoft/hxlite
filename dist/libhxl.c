@@ -46,6 +46,266 @@
 #include <string.h>
 #include <time.h>
 
+/* ======== errors.h ======== */
+/* The codes of errors and warnings, and the messages that more than one place gives.
+ *
+ * A message with a single place stands there, where the code around it explains it. One that is
+ * needed a second time moves here.
+ *
+ * Tests, editors and macros rely on the codes, so a code keeps its text. */
+#ifndef HXL_ERRORS_H
+#define HXL_ERRORS_H
+
+/* ---- codes of errors ---- */
+
+#define ERR_ABSTRACT_ACCESS     "ABSTRACT_ACCESS"
+#define ERR_ABSTRACT_FIELD      "ABSTRACT_FIELD"
+#define ERR_ABSTRACT_OPERATOR   "ABSTRACT_OPERATOR"
+#define ERR_ABSTRACT_TYPE       "ABSTRACT_TYPE"
+#define ERR_ASSIGN_FINAL        "ASSIGN_FINAL"
+#define ERR_ASSIGN_TARGET       "ASSIGN_TARGET"
+#define ERR_BAD_DIRECTIVE       "BAD_DIRECTIVE"
+#define ERR_CALL_ARITY          "CALL_ARITY"
+#define ERR_CONSTRAINT          "CONSTRAINT"
+#define ERR_CONSTRUCTOR         "CONSTRUCTOR"
+#define ERR_DUPLICATE_FIELD     "DUPLICATE_FIELD"
+#define ERR_DUPLICATE_NAME      "DUPLICATE_NAME"
+#define ERR_EXIT                "EXIT"
+#define ERR_EXTRA_FIELD         "EXTRA_FIELD"
+#define ERR_FIELD_NOT_FOUND     "FIELD_NOT_FOUND"
+#define ERR_GENERIC             "GENERIC"
+#define ERR_HOST_SIGNATURE      "HOST_SIGNATURE"
+#define ERR_INFERENCE           "INFERENCE"
+#define ERR_INLINE              "INLINE"
+#define ERR_INTERNAL            "INTERNAL"
+#define ERR_INVALID_ACCESS      "INVALID_ACCESS"
+#define ERR_INVALID_DECLARATION "INVALID_DECLARATION"
+#define ERR_INVALID_MODIFIER    "INVALID_MODIFIER"
+#define ERR_INVALID_VALUE       "INVALID_VALUE"
+#define ERR_INVALID_WARNING     "INVALID_WARNING"
+#define ERR_LEX_CHAR            "LEX_CHAR"
+#define ERR_LEX_COMMENT         "LEX_COMMENT"
+#define ERR_LEX_ESCAPE          "LEX_ESCAPE"
+#define ERR_LEX_MARKUP          "LEX_MARKUP"
+#define ERR_LEX_NUMBER          "LEX_NUMBER"
+#define ERR_LEX_REGEX           "LEX_REGEX"
+#define ERR_LEX_STRING          "LEX_STRING"
+#define ERR_LIMIT               "LIMIT"
+#define ERR_LOOP_CONTROL        "LOOP_CONTROL"
+#define ERR_MACRO_CONTEXT       "MACRO_CONTEXT"
+#define ERR_MATCH_INCOMPLETE    "MATCH_INCOMPLETE"
+#define ERR_METADATA            "METADATA"
+#define ERR_MISSING_FIELD       "MISSING_FIELD"
+#define ERR_MISSING_RETURN      "MISSING_RETURN"
+#define ERR_NAME_UNKNOWN        "NAME_UNKNOWN"
+#define ERR_NOT_CALLABLE        "NOT_CALLABLE"
+#define ERR_NOT_INDEXABLE       "NOT_INDEXABLE"
+#define ERR_NOT_ITERABLE        "NOT_ITERABLE"
+#define ERR_NULL_SAFETY         "NULL_SAFETY"
+#define ERR_OPERATOR_TYPE       "OPERATOR_TYPE"
+#define ERR_OVERLOAD            "OVERLOAD"
+#define ERR_OVERRIDE            "OVERRIDE"
+#define ERR_PACKAGE             "PACKAGE"
+#define ERR_PARSE_EXPECTED      "PARSE_EXPECTED"
+#define ERR_PARSE_EXPR          "PARSE_EXPR"
+#define ERR_PARSE_IDENTIFIER    "PARSE_IDENTIFIER"
+#define ERR_PARSE_SEMICOLON     "PARSE_SEMICOLON"
+#define ERR_PARSE_UNEXPECTED    "PARSE_UNEXPECTED"
+#define ERR_PATTERN             "PATTERN"
+#define ERR_PRIVATE_ACCESS      "PRIVATE_ACCESS"
+#define ERR_READ_ONLY           "READ_ONLY"
+#define ERR_RECURSIVE_CAST      "RECURSIVE_CAST"
+#define ERR_RECURSIVE_TYPE      "RECURSIVE_TYPE"
+#define ERR_RETURN_OUTSIDE      "RETURN_OUTSIDE"
+#define ERR_STATIC_INIT         "STATIC_INIT"
+#define ERR_THROW               "THROW"
+#define ERR_TYPE_MISMATCH       "TYPE_MISMATCH"
+#define ERR_TYPE_NOT_FOUND      "TYPE_NOT_FOUND"
+#define ERR_TYPE_PARAMS         "TYPE_PARAMS"
+#define ERR_UNINITIALIZED       "UNINITIALIZED"
+#define ERR_UNSUPPORTED         "UNSUPPORTED"
+/* An error of the call and not of the program: a macro gets it as a plain exception. The second
+ * form has the code it is reported with when nobody catches it. */
+#define ERR_THROW_AS(code) ERR_THROW ":" code
+
+/* ---- kinds of warnings ---- the names of Haxe, see WARNING_GROUPS in warn.c */
+
+#define WARN_CONSTRUCTOR_INLINING_CANCELLED "WConstructorInliningCancelled"
+#define WARN_DEPRECATED                     "WDeprecated"
+#define WARN_DEPRECATED_ENUM_ABSTRACT       "WDeprecatedEnumAbstract"
+#define WARN_EXTERN_WITH_EXPR               "WExternWithExpr"
+#define WARN_INFO                           "WInfo"
+#define WARN_TYPER                          "WTyper"
+#define WARN_UNSAFE_ENUM_EQUALITY           "WUnsafeEnumEquality"
+#define WARN_UNUSED_PATTERN                 "WUnusedPattern"
+#define WARN_VAR_INIT                       "WVarInit"
+#define WARN_VAR_SHADOW                     "WVarShadow"
+
+/* ---- messages: names and access ---- */
+
+#define MSG_NULL_ACCESS               "Null Access"
+#define MSG_FIELD_ACCESS_ON_NULL      "field access on null"
+#define MSG_TYPE_NOT_FOUND            "Type not found : %s"
+#define MSG_TYPE_NOT_FOUND_PREFIX     "Type not found :"
+#define MSG_MODULE_LACKS_TYPE         "Module %s does not define type %s"
+#define MSG_UNKNOWN_IDENTIFIER        "Unknown identifier : %s"
+#define MSG_IDENTIFIER_EXPECTED       "Identifier expected"
+#define MSG_NO_FIELD                  "%s has no field %s"
+#define MSG_NOT_A_VALUE               "%s is not a value"
+#define MSG_PRIVATE_TYPE              "Cannot access private type %s in module %s"
+#define MSG_PRIVATE_CONSTRUCTOR       "Cannot access private constructor of %s"
+#define MSG_PRIVATE_IMPORT            "Importing private declarations from a module is not allowed"
+#define MSG_NOT_READABLE              "This expression cannot be accessed for reading"
+#define MSG_NOT_WRITABLE              "This expression cannot be accessed for writing"
+#define MSG_INVALID_ASSIGN            "Invalid assign"
+#define MSG_ASSIGN_TO_FINAL           "Cannot assign to final"
+#define MSG_FINAL_ABSTRACT_VALUE      "Cannot modify abstract value of final field"
+#define MSG_ABSTRACT_FIELD_NOT_STATIC "Cannot access non-static abstract field statically"
+#define MSG_SUPER_AS_VALUE            "Cannot use super as value"
+#define MSG_SUPER_DYNAMIC_METHOD      "Cannot call super.%s since it's a dynamic method"
+
+/* ---- messages: expressions and calls ---- */
+
+#define MSG_INVALID_EXPRESSION         "Invalid expression"
+#define MSG_INVALID_OPERATION          "Invalid operation"
+#define MSG_EXPRESSION_NOT_ALLOWED     "Expression not allowed here"
+#define MSG_EXPRESSION_AS_VALUE        "Cannot use this expression as value"
+#define MSG_VOID_AS_VALUE              "Cannot use Void as value"
+#define MSG_VOID_VARIABLE              "Variables of type Void are not allowed"
+#define MSG_STRING_EXPECTED            "String expected"
+#define MSG_TOO_MANY_ARGUMENTS         "Too many arguments"
+#define MSG_NOT_ENOUGH_ARGUMENTS       "Not enough arguments"
+#define MSG_NO_CONSTRUCTOR             "%s does not have a constructor"
+#define MSG_CANNOT_CONSTRUCT           "Cannot construct %s"
+#define MSG_NOT_CONSTRUCTIBLE          "%s cannot be constructed"
+#define MSG_ABSTRACT_NOT_CONSTRUCTIBLE "%s is abstract and cannot be constructed"
+#define MSG_DYNAMIC_ITERATION \
+    "You can't iterate on a Dynamic value, please specify Iterator or Iterable"
+#define MSG_NULLABLE_CONDITION         "Cannot use nullable value as condition in \"if\"."
+#define MSG_NULLABLE_ACCESS            "Cannot access \"%s\" of a nullable value."
+
+/* ---- messages: inlining ---- */
+
+#define MSG_INLINE_SUPER              "Cannot inline function containing super"
+#define MSG_INLINE_RETURN             "Cannot inline a not final return"
+#define MSG_INLINE_FORCED_CONSTRUCTOR "Forced inline constructor could not be inlined"
+#define MSG_INLINE_EXTERN_CONSTRUCTOR "Extern constructor could not be inlined"
+#define MSG_INLINE_STATIC_LOCAL       "Inline functions cannot have static locals"
+#define MSG_INLINE_NOT_CONSTANT       "Inline variable initialization must be a constant value"
+
+/* ---- messages: patterns ---- */
+
+#define MSG_PATTERN_TYPE        "Incompatible pattern"
+#define MSG_PATTERN_UNKNOWN     "Unrecognized pattern: %s"
+#define MSG_PATTERNS_UNMATCHED  "Unmatched patterns: %s"
+#define MSG_PATTERN_BOUND_TWICE "Variable %s is bound multiple times"
+#define MSG_PATTERN_NOT_BOUND   "Variable %s must appear exactly once in each sub-pattern"
+
+/* ---- messages: types ---- */
+
+#define MSG_TYPE_SHOULD_BE         "%s should be %s"
+#define MSG_TYPE_REDEFINED         "Type name %s is redefined from module %s"
+#define MSG_NAME_REDEFINED \
+    "Name %s is already defined in this module\nPrevious declaration here"
+#define MSG_TYPE_NAME_LOWERCASE    "Type name should start with an uppercase letter"
+#define MSG_INVALID_NAME           "\"%s\" is not a valid %s name."
+#define MSG_RECURSIVE_CLASS        "Recursive class"
+#define MSG_RECURSIVE_TYPEDEF      "Recursive typedef is not allowed"
+#define MSG_SIGNATURE_LOOP \
+    "Loop found in cascading signatures definitions. Please change order/import"
+#define MSG_EXTENDS_NO_STRUCTURE   "Can only extend structures"
+#define MSG_TOO_FEW_TYPE_PARAMS    "Not enough type parameters for %s"
+#define MSG_TYPE_PARAM_UNKNOWN     "Could not determine type for parameter %s"
+#define MSG_TYPE_PARAM_DEFAULT     "Default type parameters are only supported on types"
+#define MSG_GENERIC_WITHOUT_PARAMS "Generic functions must have type parameters"
+#define MSG_GENERIC_CONST_VALUE \
+    "Only @:const type parameters on @:generic classes can be used as value"
+#define MSG_NO_ABSTRACT_TO         "Abstract %s has no @:to function that accepts %s"
+#define MSG_ABSTRACT_FROM_STATIC   "@:from cast functions must be static"
+#define MSG_ABSTRACT_RESOLVE_TYPE  "Field type of resolve must be %s -> String -> T"
+#define MSG_HOST_SIGNATURE         "%s is declared as %s, the host provides %s"
+#define MSG_NESTED_TOO_DEEP        "Too many nested declarations"
+
+/* ---- messages: fields ---- */
+
+#define MSG_FIELD_TYPE_REQUIRED     "Explicit type required for field %s"
+#define MSG_EXTERN_TYPE_REQUIRED    "Type required for extern classes and interfaces"
+#define MSG_FIELD_TYPE_CHANGED      "Cannot redefine field %s with different type"
+#define MSG_FIELD_STATIC_AND_MEMBER \
+    "Same field name can't be used for both static and instance : %s"
+#define MSG_FIELD_OF_ABSTRACT       "Cannot declare member variable in abstract"
+#define MSG_FIELD_VOID              "Fields of type Void are not allowed"
+#define MSG_STRUCTURE_FIELD_VOID    "Fields of type Void are not allowed in structures"
+#define MSG_INTERFACE_CONSTRUCTOR   "An interface cannot have a constructor"
+#define MSG_INTERFACE_BODY          "An interface method cannot have a body"
+#define MSG_CONSTRUCTOR_RETURN_TYPE "A class constructor can't have a return type"
+#define MSG_MODIFIER_CONFLICT       "Conflicting access modifier %s\nConflicts with this"
+#define MSG_OVERRIDE_WITHOUT_PARENT \
+    "Invalid modifier: override on field of class that has no parent"
+#define MSG_MACRO_ARRAY_ACCESS      "Invalid modifier: macro on array-access function"
+#define MSG_REST_OPTIONAL           "Rest argument cannot be optional"
+#define MSG_REST_DEFAULT            "Rest argument cannot have default value"
+#define MSG_REST_NOT_LAST           "Rest should only be used for the last function argument"
+
+/* ---- messages: syntax ---- */
+
+#define MSG_UNEXPECTED           "Unexpected %s"
+#define MSG_UNEXPECTED_BRACE     "Unexpected }"
+#define MSG_EXPECTED_EXPRESSION  "Expected expression"
+#define MSG_UNTERMINATED_STRING  "Unterminated string"
+#define MSG_UNCLOSED_CONDITIONAL "Unclosed conditional compilation block"
+#define MSG_INVALID_HEX_INTEGER  "Invalid hexadecimal integer"
+#define MSG_INTEGER_SUFFIX       "%s is not a valid integer suffix"
+#define MSG_FLOAT_SUFFIX         "%s is not a valid float suffix"
+#define MSG_REGEX_NO_SUBPATTERN  "reference to non-existent subpattern"
+#define MSG_REGEX_CLASS_RANGE    "invalid range in character class"
+#define MSG_REGEX_QUANTIFIER     "quantifier does not follow a repeatable item"
+
+/* ---- messages: macros ---- */
+
+#define MSG_MACRO_CALL         "Invalid macro call"
+#define MSG_MACRO_PATH         "Invalid macro path"
+#define MSG_MACRO_BUILD_PARAMS "Invalid build parameters"
+#define MSG_MACRO_TOO_DEEP     "Too many nested macro calls"
+#define MSG_MACRO_NOT_RUNNING  "The compiler can only be asked while a macro runs"
+
+/* ---- messages: running programs ---- */
+
+#define MSG_STACK_OVERFLOW                 "Stack overflow"
+#define MSG_STEP_LIMIT                     "Step limit reached"
+#define MSG_CANNOT_CALL                    "Cannot call %s"
+#define MSG_TOO_MANY_CONSTRUCTOR_ARGUMENTS "Too many constructor arguments"
+#define MSG_INVALID_POSITION               "Invalid position"
+#define MSG_INVALID_RANGE                  "Invalid range"
+#define MSG_INVALID_LENGTH                 "Invalid length"
+#define MSG_INVALID_DATE                   "Invalid date"
+#define MSG_DATE_TOO_LARGE                 "Result too large(mktime, )"
+#define MSG_BAD_FILE                       "Bad file descriptor"
+#define MSG_LONE_COMPARISON                "comparison without a jump"
+
+/* ---- messages: calls of the host ---- */
+
+#define MSG_NO_RESULT_PLACE     "No place for the result"
+#define MSG_NO_VALUE            "No value was given"
+#define MSG_NO_ARGUMENTS        "Arguments are missing"
+#define MSG_NO_PROGRAM          "No compiled program"
+#define MSG_PROGRAM_RUNNING     "The program cannot be replaced while it runs"
+#define MSG_PROGRAM_COMPILING   "Another program is being compiled"
+#define MSG_ARGUMENT_COUNT      "Wrong number of arguments: %d expected, %zu given"
+#define MSG_TOO_MANY_PARAMETERS \
+    "Functions with more than %d parameters cannot be called from outside"
+#define MSG_FUNCTION_NAME       "Functions are called by a name such as \"Main.tick\""
+#define MSG_UNKNOWN_FUNCTION    "Unknown function %.200s"
+#define MSG_STALE_REFERENCE     "The reference has ended or belongs to another VM"
+#define MSG_INDEX_OUTSIDE       "Index %zu is outside of the array of length %d"
+#define MSG_NOT_ENUM_VALUE      "The value is not an enum value"
+#define MSG_VALUE_IS_NOT        "The value is not %s"
+#define MSG_TYPE_NOT_USED       "The program does not use %s"
+#define MSG_RELOAD_MISSING      "the new program has no %.100s"
+#define MSG_RELOAD_CHANGED      "%.100s.%.80s has changed"
+
+#endif
+
 /* ======== common.h ======== */
 /* Shared infrastructure of the compiler and the machine:
  * tracked memory, arenas, string buffers, atoms, UTF-8, source files and diagnostics.
@@ -2923,7 +3183,7 @@ static Native io_native(const char *name);
     do {                                                                                           \
         for (int q_ = 0; (mask) >> q_; q_++)                                                       \
             if ((mask) >> q_ & 1 && a[q_].t == V_NULL)                                             \
-                return vm_throw(vm, "Null Access");                                                \
+                return vm_throw(vm, MSG_NULL_ACCESS);                                              \
     } while (0)
 
 static void resource_store(VM *vm, const char *name, const uint8_t *data, int length);
@@ -4300,19 +4560,19 @@ static char *hx_join(Core *c, const char *a, const char *b, const char *d) {
 /* Whether "For function argument 'x'" is added to an error inside an argument. Haxe leaves it out
  * where the error is reported before the call can add anything, and where the text has it. */
 static bool names_argument(const Core *c, const char *code, const char *msg) {
-    if (!strcmp(code, "TYPE_NOT_FOUND") || !strncmp(msg, "error: ", 7) ||
+    if (!strcmp(code, ERR_TYPE_NOT_FOUND) || !strncmp(msg, "error: ", 7) ||
         strstr(msg, "unction argument '"))
         return false;
-    if (!strcmp(code, "CALL_ARITY"))
+    if (!strcmp(code, ERR_CALL_ARITY))
         return strstr(msg, "callback") != NULL;
     const bool pattern_variables = strstr(msg, "pattern variables must be") != NULL;
     if (c->caught) {
         /* an unknown name ends the call as it is */
-        return c->arg_shown || strcmp(code, "NAME_UNKNOWN") || pattern_variables;
+        return c->arg_shown || strcmp(code, ERR_NAME_UNKNOWN) || pattern_variables;
     }
-    return strcmp(code, "PRIVATE_ACCESS") && strcmp(code, "FIELD_NOT_FOUND") &&
-           strcmp(code, "LOOP_CONTROL") && !pattern_variables &&
-           strcmp(msg, "Cannot use Void as value");
+    return strcmp(code, ERR_PRIVATE_ACCESS) && strcmp(code, ERR_FIELD_NOT_FOUND) &&
+           strcmp(code, ERR_LOOP_CONTROL) && !pattern_variables &&
+           strcmp(msg, MSG_VOID_AS_VALUE);
 }
 
 static void describe(Core *c, const char *code, Pos p, const char *fmt, va_list ap) {
@@ -4353,7 +4613,7 @@ static _Noreturn void hx_fail(Core *c, const char *code, Pos p, const char *fmt,
 
 static void hx_enter(Core *c, Pos p) {
     if (++c->depth > 600)
-        hx_fail(c, "LIMIT", p, "Program is nested too deeply");
+        hx_fail(c, ERR_LIMIT, p, "Program is nested too deeply");
 }
 
 /* ---- suggestions for misspelled names ---- */
@@ -4627,7 +4887,7 @@ static int scan_comment(Lexer *l, int i) {
     int start = i - 2;
     for (;; i++) {
         if (ch(l, i) < 0)
-            hx_fail(l->c, "LEX_COMMENT", at_lexer(l, start, start), "Unclosed comment");
+            hx_fail(l->c, ERR_LEX_COMMENT, at_lexer(l, start, start), "Unclosed comment");
         if (ch(l, i) == '*' && ch(l, i + 1) == '/')
             return i + 2;
     }
@@ -4639,7 +4899,7 @@ static int scan_double_quoted(Lexer *l, int start) {
     for (int i = start + 1;; i++) {
         int c = ch(l, i);
         if (c < 0)
-            hx_fail(l->c, "LEX_STRING", at_lexer(l, start, start), "Unterminated string");
+            hx_fail(l->c, ERR_LEX_STRING, at_lexer(l, start, start), MSG_UNTERMINATED_STRING);
         if (c == '\\' && (ch(l, i + 1) == '"' || ch(l, i + 1) == '\\'))
             i++;
         else if (c == '"')
@@ -4657,7 +4917,7 @@ static int scan_interpolation(Lexer *l, int start) {
     for (;;) {
         int c = ch(l, i);
         if (c < 0)
-            hx_fail(l->c, "LEX_STRING", at_lexer(l, start, start), "Unclosed code string");
+            hx_fail(l->c, ERR_LEX_STRING, at_lexer(l, start, start), "Unclosed code string");
         if (c == '"') {
             i = scan_double_quoted(l, i);
         } else if (c == '\'') {
@@ -4684,7 +4944,7 @@ static int scan_single_quoted(Lexer *l, int start) {
         int c = ch(l, i);
         int next = ch(l, i + 1);
         if (c < 0)
-            hx_fail(l->c, "LEX_STRING", at_lexer(l, start, start), "Unterminated string");
+            hx_fail(l->c, ERR_LEX_STRING, at_lexer(l, start, start), MSG_UNTERMINATED_STRING);
         if (c == '\\' && (next == '\'' || next == '\\')) {
             i += 2;
         } else if (c == '\'') {
@@ -4717,7 +4977,7 @@ static _Noreturn void bad_escape(const Literal *lit, int c, int i, const char *m
     else
         snprintf(shown, sizeof shown, c < 32 || c > 126 ? "\\%03d" : "%c", c & 255);
     int where = lit->start + i;
-    hx_fail(lit->l->c, "LEX_ESCAPE", at_lexer(lit->l, where, where), "Invalid escape sequence \\%s%s%s",
+    hx_fail(lit->l->c, ERR_LEX_ESCAPE, at_lexer(lit->l, where, where), "Invalid escape sequence \\%s%s%s",
             shown, msg ? ". " : "", msg ? msg : "");
 }
 
@@ -4884,8 +5144,7 @@ static int scan_int_suffix(Lexer *l, int start, int i, Token *t) {
     int end = scan_suffix(l, i, "iu", t);
     if (t->suffix && strcmp(t->suffix->s, "i32") && strcmp(t->suffix->s, "u32") &&
         strcmp(t->suffix->s, "i64"))
-        hx_fail(l->c, "LEX_NUMBER", at_lexer(l, start, end), "%s is not a valid integer suffix",
-                t->suffix->s);
+        hx_fail(l->c, ERR_LEX_NUMBER, at_lexer(l, start, end), MSG_INTEGER_SUFFIX, t->suffix->s);
     return end;
 }
 
@@ -4926,8 +5185,7 @@ static int scan_number(Lexer *l, int start, Token *t) {
     if (end != i) {
         t->kind = T_FLOAT;
         if (strcmp(t->suffix->s, "f64"))
-            hx_fail(l->c, "LEX_NUMBER", at_lexer(l, start, end), "%s is not a valid float suffix",
-                    t->suffix->s);
+            hx_fail(l->c, ERR_LEX_NUMBER, at_lexer(l, start, end), MSG_FLOAT_SUFFIX, t->suffix->s);
         return end;
     }
     return is_float ? i : scan_int_suffix(l, start, i, t);
@@ -4947,7 +5205,7 @@ static int scan_regex(Lexer *l, int start, Token *t) {
     for (;;) {
         int c = ch(l, i);
         if (c < 0 || c == '\n' || c == '\r')
-            hx_fail(l->c, "LEX_REGEX", at_lexer(l, start, start), "Unterminated regular expression");
+            hx_fail(l->c, ERR_LEX_REGEX, at_lexer(l, start, start), "Unterminated regular expression");
         if (c == '/')
             break;
         if (c != '\\') {
@@ -4970,7 +5228,7 @@ static int scan_regex(Lexer *l, int start, Token *t) {
             buf_put(&b, l->f->text + i, 6);
             i += 4;
         } else {
-            hx_fail(l->c, "LEX_CHAR", at_lexer(l, i + 1, i + 1), "Invalid character '\\'");
+            hx_fail(l->c, ERR_LEX_CHAR, at_lexer(l, i + 1, i + 1), "Invalid character '\\'");
         }
         i += 2;
     }
@@ -4982,7 +5240,7 @@ static int scan_regex(Lexer *l, int start, Token *t) {
     while (ch(l, i) > 0 && strchr("gimsu", ch(l, i)))
         i++;
     if (ch(l, i) >= 'a' && ch(l, i) <= 'z')
-        hx_fail(l->c, "LEX_REGEX", at_lexer(l, i, i), "Invalid regular expression option");
+        hx_fail(l->c, ERR_LEX_REGEX, at_lexer(l, i, i), "Invalid regular expression option");
     t->suffix = atom_n(l->c->atoms, l->f->text + options, (size_t)(i - options));
     return i;
 }
@@ -5149,7 +5407,7 @@ static int scan_symbol(Lexer *l, int i, Token *t) {
     }
     case '#': {
         if (!ident_start(d))
-            hx_fail(l->c, "LEX_CHAR", at_lexer(l, i, i + 1), "Invalid character '#'");
+            hx_fail(l->c, ERR_LEX_CHAR, at_lexer(l, i, i + 1), "Invalid character '#'");
         int end = scan_ident(l, i + 1);
         t->a = atom_n(l->c->atoms, l->f->text + i + 1, (size_t)(end - i - 1));
         return set_punct(t, T_SHARP, end);
@@ -5163,10 +5421,10 @@ static int scan_symbol(Lexer *l, int i, Token *t) {
         break;
     }
     if (c > 32 && c < 127)
-        hx_fail(l->c, "LEX_CHAR", at_lexer(l, i, i + 1), "Invalid character '%c'", c);
+        hx_fail(l->c, ERR_LEX_CHAR, at_lexer(l, i, i + 1), "Invalid character '%c'", c);
     uint32_t code;
     int n = utf8_decode(l->f->text + i, l->f->len - (size_t)i, &code);
-    hx_fail(l->c, "LEX_CHAR", at_lexer(l, i, i + n), "Invalid character 0x%.2X", (unsigned)code);
+    hx_fail(l->c, ERR_LEX_CHAR, at_lexer(l, i, i + n), "Invalid character 0x%.2X", (unsigned)code);
 }
 
 /* Reads the token at l->off and moves on behind it. */
@@ -5248,7 +5506,7 @@ static bool read_version(const char *s, Cond *out) {
 static Cond parse_version(Lexer *l, const char *s, Pos p) {
     Cond c = {.k = C_VER, .pre = ""};
     if (!read_version(s, &c) && !l->cond_idle)
-        hx_fail(l->c, "BAD_DIRECTIVE", p,
+        hx_fail(l->c, ERR_BAD_DIRECTIVE, p,
                 "Invalid version string \"%s\". Should follow SemVer.", s);
     return c;
 }
@@ -5303,7 +5561,7 @@ static Token cond_token(Lexer *l) {
 /* The token that does not fit has been read, the one behind it is reported. */
 static _Noreturn void unexpected_next(Lexer *l) {
     Token t = raw_token(l);
-    hx_fail(l->c, "PARSE_UNEXPECTED", at_lexer(l, t.lo, t.hi), "Unexpected %s", tok_shown(l->c, &t));
+    hx_fail(l->c, ERR_PARSE_UNEXPECTED, at_lexer(l, t.lo, t.hi), MSG_UNEXPECTED, tok_shown(l->c, &t));
 }
 
 static const char bad_condition[] = "Invalid condition expression";
@@ -5359,7 +5617,7 @@ static Token cond_arguments(Lexer *l, bool index) {
         l->off = here;
     }
     if (t.kind != close)
-        hx_fail(l->c, "PARSE_UNEXPECTED", at_lexer(l, t.lo, t.hi),
+        hx_fail(l->c, ERR_PARSE_UNEXPECTED, at_lexer(l, t.lo, t.hi),
                 index ? "Expected ]" : "Expected , or )");
     return t;
 }
@@ -5470,7 +5728,7 @@ static Cond cond_negative(Lexer *l, Pos *p) {
     p->hi = t.hi;
     if (t.kind != T_INT && t.kind != T_FLOAT) {
         if (!l->cond_idle)
-            hx_fail(l->c, "BAD_DIRECTIVE", *p, "%s", bad_condition);
+            hx_fail(l->c, ERR_BAD_DIRECTIVE, *p, "%s", bad_condition);
         return (Cond){.k = C_NULL};
     }
     double v = number_value_lexer(l, t.a);
@@ -5483,14 +5741,13 @@ static _Noreturn void refuse_brackets(Lexer *l, const Token *open) {
     for (int depth = 1; depth;) {
         t = raw_token(l);
         if (t.kind == T_EOF)
-            hx_fail(l->c, "BAD_DIRECTIVE", at_lexer(l, open->lo, open->hi),
-                    "Unclosed conditional compilation block");
+            hx_fail(l->c, ERR_BAD_DIRECTIVE, at_lexer(l, open->lo, open->hi), MSG_UNCLOSED_CONDITIONAL);
         if (t.kind == T_LBRACK || t.kind == T_LBRACE)
             depth++;
         else if (t.kind == T_RBRACK || t.kind == T_RBRACE)
             depth--;
     }
-    hx_fail(l->c, "BAD_DIRECTIVE", at_lexer(l, open->lo, t.hi), "%s", bad_conditional);
+    hx_fail(l->c, ERR_BAD_DIRECTIVE, at_lexer(l, open->lo, t.hi), "%s", bad_conditional);
 }
 
 /* Behind the token "(" at open: an expression and ")". Here the mistakes noted inside are
@@ -5505,19 +5762,19 @@ static Cond cond_parentheses(Lexer *l, const Token *open, Pos *p) {
         cond_expr(l, 0, &inner);
         Token colon = cond_token(l);
         if (colon.kind != T_COLON)
-            hx_fail(l->c, "PARSE_EXPECTED", at_lexer(l, colon.lo, colon.hi), "Expected :");
+            hx_fail(l->c, ERR_PARSE_EXPECTED, at_lexer(l, colon.lo, colon.hi), "Expected :");
         cond_expr(l, 0, &inner);
         note_mistake(l, at_lexer(l, open->hi, inner.hi), bad_conditional);
         t = cond_token(l);
     }
     if (t.kind == T_RBRACE)
-        hx_fail(l->c, "PARSE_UNEXPECTED", at_lexer(l, t.lo, t.hi), "Unexpected }");
+        hx_fail(l->c, ERR_PARSE_UNEXPECTED, at_lexer(l, t.lo, t.hi), MSG_UNEXPECTED_BRACE);
     if (t.kind != T_RPAREN && t.kind != T_COMMA && l->cond_deep)
-        hx_fail(l->c, "PARSE_UNEXPECTED", at_lexer(l, t.lo, t.hi), "Expected ) or , or :");
+        hx_fail(l->c, ERR_PARSE_UNEXPECTED, at_lexer(l, t.lo, t.hi), "Expected ) or , or :");
     if (t.kind != T_RPAREN)
         unexpected_next(l);
     if (l->cond_bad)
-        hx_fail(l->c, "BAD_DIRECTIVE", l->cond_bad_at, "%s", l->cond_bad);
+        hx_fail(l->c, ERR_BAD_DIRECTIVE, l->cond_bad_at, "%s", l->cond_bad);
     p->hi = t.hi;
     return c;
 }
@@ -5525,16 +5782,16 @@ static Cond cond_parentheses(Lexer *l, const Token *open, Pos *p) {
 /* The token t at p cannot start an operand at this place. */
 static _Noreturn void refuse_operand(Lexer *l, Place_lexer place, const Token *t, Pos p) {
     if (place == BEHIND_OPERATOR && t->kind == T_RPAREN)
-        hx_fail(l->c, "PARSE_EXPR", p, "Expected expression");
+        hx_fail(l->c, ERR_PARSE_EXPR, p, MSG_EXPECTED_EXPRESSION);
     if (place != BEHIND_IF && t->kind == T_RBRACE)
-        hx_fail(l->c, "PARSE_UNEXPECTED", p, "Unexpected }");
+        hx_fail(l->c, ERR_PARSE_UNEXPECTED, p, MSG_UNEXPECTED_BRACE);
     if (t->kind == T_EOF)
-        hx_fail(l->c, "BAD_DIRECTIVE", p, "Unclosed conditional compilation block");
+        hx_fail(l->c, ERR_BAD_DIRECTIVE, p, MSG_UNCLOSED_CONDITIONAL);
     if (place == BEHIND_OPERATOR)
-        hx_fail(l->c, "PARSE_EXPR", p, "Expected expression");
+        hx_fail(l->c, ERR_PARSE_EXPR, p, MSG_EXPECTED_EXPRESSION);
     if (place != BEHIND_IF)
         unexpected_next(l);
-    hx_fail(l->c, "BAD_DIRECTIVE", p, "%s", bad_conditional);
+    hx_fail(l->c, ERR_BAD_DIRECTIVE, p, "%s", bad_conditional);
 }
 
 /* The primary of the grammar above. *p receives its place. */
@@ -5664,7 +5921,7 @@ static Cond cond_compare(Lexer *l, int op, Cond a, Cond b, Pos pa, Pos pb) {
         if ((a.k == C_BOOL || b.k == C_BOOL) && a.k != C_VER && b.k != C_VER)
             return (Cond){.k = C_BOOL, .n = op == OP_NEQ};
         const char *left = cond_text(l, &a);
-        hx_fail(l->c, "BAD_DIRECTIVE", pos_union(pa, pb), "Cannot compare %s and %s", left,
+        hx_fail(l->c, ERR_BAD_DIRECTIVE, pos_union(pa, pb), "Cannot compare %s and %s", left,
                 cond_text(l, &b));
     }
     return (Cond){.k = C_BOOL, .n = compare_result(op, order_of(&a, &b))};
@@ -5686,7 +5943,7 @@ static Cond cond_expr(Lexer *l, int level, Pos *p) {
             cond_primary(l, BEHIND_OPERATOR, &right_at);
             bool loose = op & OP_ASSIGN_OP || op == OP_ASSIGN || op == OP_ARROW;
             if (!l->cond_idle || (t.kind == T_BINOP && loose))
-                hx_fail(l->c, "BAD_DIRECTIVE", pos_union(*p, right_at), "Unsupported operation");
+                hx_fail(l->c, ERR_BAD_DIRECTIVE, pos_union(*p, right_at), "Unsupported operation");
             *p = pos_union(*p, right_at);
             continue;
         }
@@ -5741,7 +5998,7 @@ static _Noreturn void unknown_directive(Lexer *l, const Token *t) {
     for (int i = 0; i < 6; i++)
         names[i] = atom(l->c->atoms, hx_sprintf(l->c, "#%s", known[i]));
     const char *written = hx_sprintf(l->c, "%.*s", t->hi - t->lo, l->f->text + t->lo);
-    hx_fail(l->c, "BAD_DIRECTIVE", at_lexer(l, t->lo, t->hi), "Unknown token%s",
+    hx_fail(l->c, ERR_BAD_DIRECTIVE, at_lexer(l, t->lo, t->hi), "Unknown token%s",
             hx_suggest(l->c, written, names, 6));
 }
 
@@ -5753,8 +6010,7 @@ static void skip_to_branch(Lexer *l, int start, bool test) {
     for (;;) {
         Token t = raw_token(l);
         if (t.kind == T_EOF)
-            hx_fail(l->c, "BAD_DIRECTIVE", at_lexer(l, start, start + 3),
-                    "Unclosed conditional compilation block");
+            hx_fail(l->c, ERR_BAD_DIRECTIVE, at_lexer(l, start, start + 3), MSG_UNCLOSED_CONDITIONAL);
         if (t.kind != T_SHARP)
             continue;
         const char *name = t.a->s;
@@ -5802,8 +6058,7 @@ static Token active_token(Lexer *l) {
         if (t.kind == T_EOF) {
             if (l->ncond) {
                 int open = l->cond[l->ncond - 1];
-                hx_fail(l->c, "BAD_DIRECTIVE", at_lexer(l, open, open + 3),
-                        "Unclosed conditional compilation block");
+                hx_fail(l->c, ERR_BAD_DIRECTIVE, at_lexer(l, open, open + 3), MSG_UNCLOSED_CONDITIONAL);
             }
             return t;
         }
@@ -5831,17 +6086,17 @@ static Token active_token(Lexer *l) {
         } else if (!strcmp(name, "error")) {
             Token text = raw_token(l);
             if (text.kind == T_STR || text.kind == T_SSTR)
-                hx_fail(l->c, "BAD_DIRECTIVE", at_lexer(l, text.lo, text.hi), "%s", text.a->s);
-            hx_fail(l->c, "BAD_DIRECTIVE", at_lexer(l, t.lo, t.hi),
+                hx_fail(l->c, ERR_BAD_DIRECTIVE, at_lexer(l, text.lo, text.hi), "%s", text.a->s);
+            hx_fail(l->c, ERR_BAD_DIRECTIVE, at_lexer(l, t.lo, t.hi),
                     "Not implemented for current platform");
         } else if (!strcmp(name, "line")) {
             Token number = raw_token(l);
             if (number.kind != T_INT)
-                hx_fail(l->c, "BAD_DIRECTIVE", at_lexer(l, number.lo, number.hi), "Unexpected %s",
+                hx_fail(l->c, ERR_BAD_DIRECTIVE, at_lexer(l, number.lo, number.hi), MSG_UNEXPECTED,
                         tok_shown(l->c, &number));
             const double line = number_value_lexer(l, number.a);
             if (line > INT32_MAX)
-                hx_fail(l->c, "BAD_DIRECTIVE", at_lexer(l, number.lo, number.hi),
+                hx_fail(l->c, ERR_BAD_DIRECTIVE, at_lexer(l, number.lo, number.hi),
                         "Line number %s is too large", number.a->s);
             src_mark_line(&l->c->arena, l->f, number.lo, (int)line);
         } else {
@@ -5904,7 +6159,7 @@ static int lex_markup(Lexer *l, int start) {
     for (;;) {
         int c = ch(l, i);
         if (c < 0)
-            hx_fail(l->c, "LEX_MARKUP", at_lexer(l, start, start + 1), "Unterminated markup literal");
+            hx_fail(l->c, ERR_LEX_MARKUP, at_lexer(l, start, start + 1), "Unterminated markup literal");
         if (c == '<') {
             bool close = ch(l, i + 1) == '/';
             int from = i + (close ? 2 : 1);
@@ -6043,14 +6298,14 @@ static _Noreturn void fail_unexpected(Parser *p) {
     Token *t = peek(p);
     const Pos pos = token_pos(p, t);
     if (pos.f && (t->kind == T_INT || t->kind == T_FLOAT))      /* with separators and suffix */
-        hx_fail(p->c, "PARSE_UNEXPECTED", pos, "Unexpected %.*s", (int)(pos.hi - pos.lo),
+        hx_fail(p->c, ERR_PARSE_UNEXPECTED, pos, "Unexpected %.*s", (int)(pos.hi - pos.lo),
                 pos.f->text + pos.lo);
-    hx_fail(p->c, "PARSE_UNEXPECTED", pos, "Unexpected %s", tok_shown(p->c, t));
+    hx_fail(p->c, ERR_PARSE_UNEXPECTED, pos, MSG_UNEXPECTED, tok_shown(p->c, t));
 }
 
 /* Something else had to stand where the token ahead is. */
 static _Noreturn void fail_expected(Parser *p, const char *what) {
-    hx_fail(p->c, strstr(what, "expr") ? "PARSE_EXPR" : "PARSE_UNEXPECTED", next_pos(p),
+    hx_fail(p->c, strstr(what, "expr") ? ERR_PARSE_EXPR : ERR_PARSE_UNEXPECTED, next_pos(p),
             "Expected %s", what);
 }
 
@@ -6075,7 +6330,7 @@ static Pos require(Parser *p, int kind) {
 static Pos semicolon(Parser *p) {
     if (accept_parser(p, T_SEMI) || p->last_kind == T_RBRACE)
         return p->last;
-    hx_fail(p->c, "PARSE_SEMICOLON", next_pos(p), "Missing ;");
+    hx_fail(p->c, ERR_PARSE_SEMICOLON, next_pos(p), "Missing ;");
 }
 
 /* The last documentation comment so far, wherever it stood, goes to the next declaration that
@@ -6203,8 +6458,7 @@ static bool try_type_name(Parser *p, Atom **out, Pos *pos) {
     *pos = p->last;
     *out = token_name(p, &t);
     if (t.kind == T_IDENT && lower_ident(t.a->s))
-        hx_fail(p->c, "PARSE_IDENTIFIER", p->last,
-                "Type name should start with an uppercase letter");
+        hx_fail(p->c, ERR_PARSE_IDENTIFIER, p->last, MSG_TYPE_NAME_LOWERCASE);
     return true;
 }
 
@@ -6293,8 +6547,7 @@ static void read_type_path(Parser *p, TypePath *path) {
         if (accept_parser(p, T_DOT))
             continue;
         if (at_parser(p, T_SEMI))
-            hx_fail(p->c, "PARSE_IDENTIFIER", p->last,
-                    "Type name should start with an uppercase letter");
+            hx_fail(p->c, ERR_PARSE_IDENTIFIER, p->last, MSG_TYPE_NAME_LOWERCASE);
         fail_unexpected(p);
     }
     if (accept_parser(p, T_DOT)) {
@@ -6727,14 +6980,14 @@ static Expr *arrow_body(Parser *p, Func *f, int lo) {
         const char *name = arg->name->s;
         if (!strcmp(name, "true") || !strcmp(name, "false") || !strcmp(name, "null") ||
             !strcmp(name, "super"))
-            hx_fail(p->c, "PARSE_IDENTIFIER", arg->pos,
+            hx_fail(p->c, ERR_PARSE_IDENTIFIER, arg->pos,
                     arg->pos.lo == lo ? "Invalid argument name"
                                       : "\"%s\" is not a valid function argument name.",
                     name);
     }
     for (int i = 0; i < f->args.n; i++) {
         if (f->args.v[i].meta)
-            hx_fail(p->c, "PARSE_UNEXPECTED", f->args.v[i].meta->pos,
+            hx_fail(p->c, ERR_PARSE_UNEXPECTED, f->args.v[i].meta->pos,
                     "Metadata on arrow function arguments is not allowed");
     }
 
@@ -6846,7 +7099,7 @@ static Expr *literal(Parser *p) {
 /* The word "var" behind "final", which started at start. */
 static void refuse_final_var(Parser *p, Pos start) {
     if (at_parser(p, K_VAR))
-        hx_fail(p->c, "INVALID_MODIFIER", pos_union(start, next_pos(p)),
+        hx_fail(p->c, ERR_INVALID_MODIFIER, pos_union(start, next_pos(p)),
                 "`final var` is not supported, use `final` instead");
 }
 
@@ -6855,7 +7108,7 @@ static VarDecl variable(Parser *p, bool is_final) {
     VarDecl v = {.is_final = is_final};
     v.meta = metas(p);
     if (!at_name(p) && at_keyword(p))
-        hx_fail(p->c, "PARSE_IDENTIFIER", next_pos(p),
+        hx_fail(p->c, ERR_PARSE_IDENTIFIER, next_pos(p),
                 "Keyword %s cannot be used as variable name", peek(p)->a->s);
     v.name = require_name(p);
     v.pos = p->last;
@@ -6874,7 +7127,7 @@ static Expr *variables(Parser *p, bool multi) {
         refuse_final_var(p, p->last);
     Expr *e = mk_expr(p->c, E_VARS, make_pos(p, word.lo, word.hi));
     if (multi && !at_parser(p, T_AT) && !at_name(p) && !at_keyword(p))
-        hx_fail(p->c, "PARSE_IDENTIFIER", p->last, "Missing variable identifier");
+        hx_fail(p->c, ERR_PARSE_IDENTIFIER, p->last, "Missing variable identifier");
     do {
         VarDecl v = variable(p, is_final);
         VPUSH(ARENA, &e->vars, v);
@@ -7174,7 +7427,7 @@ static Expr *switch_expr(Parser *p) {
             Pos colon = require(p, T_COLON);
             Expr *body = block_items(p, word);
             if (e->has_default)
-                hx_fail(p->c, "PARSE_UNEXPECTED", last_default, "Duplicate default");
+                hx_fail(p->c, ERR_PARSE_UNEXPECTED, last_default, "Duplicate default");
             last_default = word;
             e->has_default = true;
             if (body->args.n)
@@ -7486,7 +7739,7 @@ static Catch catch_branch(Parser *p) {
     if (!at_parser(p, T_RPAREN)) {
         if (c.type)
             fail_unexpected(p);
-        hx_fail(p->c, "PARSE_UNEXPECTED", next_pos(p), "Missing type declaration");
+        hx_fail(p->c, ERR_PARSE_UNEXPECTED, next_pos(p), "Missing type declaration");
     }
     next(p);
     c.body = secure_expr(p);
@@ -7780,9 +8033,9 @@ static int access_flag(int kind) {
 static void take_access(Parser *p, FieldDecl *f, int flag, bool strict) {
     next(p);
     if (strict && f->flags & flag && flag == AC_FINAL)
-        hx_fail(p->c, "PARSE_UNEXPECTED", p->last, "Unexpected keyword \"final\"");
+        hx_fail(p->c, ERR_PARSE_UNEXPECTED, p->last, "Unexpected keyword \"final\"");
     if (strict && f->access.n && f->access.v[f->access.n - 1].k == flag)
-        hx_fail(p->c, "INVALID_MODIFIER", p->last, "Duplicate access modifier %s",
+        hx_fail(p->c, ERR_INVALID_MODIFIER, p->last, "Duplicate access modifier %s",
                 tok_str(p->c, peek(p)));        /* names the token behind it */
     f->flags |= flag;
     Access a = {flag, p->last};
@@ -7854,9 +8107,10 @@ static bool optional_name(Parser *p, FieldDecl *f, bool structure) {
     if (!optional)
         return true;
     if (f->npos.lo != mark.hi)
-        hx_fail(p->c, "PARSE_UNEXPECTED", mark, "Invalid usage of ?, use ?%s instead", f->name->s);
+        hx_fail(p->c, ERR_PARSE_UNEXPECTED, mark, "Invalid usage of ?, use ?%s instead",
+                f->name->s);
     if (!structure)
-        hx_fail(p->c, "PARSE_UNEXPECTED", f->npos, "?var syntax is only allowed in structures");
+        hx_fail(p->c, ERR_PARSE_UNEXPECTED, f->npos, "?var syntax is only allowed in structures");
     Meta *m = mk_meta(p, ":optional", f->npos);
     m->next = f->meta;
     f->meta = m;
@@ -7880,7 +8134,7 @@ static FieldDecl *class_field_parser(Parser *p, bool structure) {
     if (accept_parser(p, K_VAR)) {
         if (!optional_name(p, f, structure)) {
             if (at_keyword(p))
-                hx_fail(p->c, "PARSE_IDENTIFIER", next_pos(p), "Unexpected keyword \"%s\"",
+                hx_fail(p->c, ERR_PARSE_IDENTIFIER, next_pos(p), "Unexpected keyword \"%s\"",
                         peek(p)->a->s);
             fail_unexpected(p);
         }
@@ -8065,7 +8319,7 @@ static void check_access_parser(Parser *p, const TypeDecl *d, int allowed, const
     for (int i = 0; i < d->access.n; i++) {
         const Access *a = &d->access.v[i];
         if (!(a->k & allowed))
-            hx_fail(p->c, "INVALID_MODIFIER", a->pos, "%s modifier is not supported for %s",
+            hx_fail(p->c, ERR_INVALID_MODIFIER, a->pos, "%s modifier is not supported for %s",
                     access_of(a->k)->name, what);
     }
 }
@@ -8143,7 +8397,7 @@ static TypeDecl *declaration(Parser *p, bool after_type) {
         import_path(p, d);
         d->pos = make_pos(p, lo, p->last.hi);
         if (after_type)
-            hx_fail(p->c, "PARSE_UNEXPECTED", d->pos,
+            hx_fail(p->c, ERR_PARSE_UNEXPECTED, d->pos,
                     "import and using may not appear after a declaration");
         return d;
     }
@@ -8225,7 +8479,7 @@ static void package_path(Parser *p, ModuleDecl *m) {
     while (at_parser(p, T_IDENT) || is_path_keyword(peek(p)->kind)) {
         if (at_parser(p, T_IDENT) && !lower_ident(peek(p)->a->s)) {
             if (m->pack.n == 0)
-                hx_fail(p->c, "PARSE_IDENTIFIER", next_pos(p),
+                hx_fail(p->c, ERR_PARSE_IDENTIFIER, next_pos(p),
                         "Package name must start with a lowercase character");
             break;              /* what is wrong then is the missing semicolon */
         }
@@ -8262,7 +8516,7 @@ static Expr *parse_expr_string(Core *c, SrcFile *f, Define *defs, int lo, bool a
     parser_init(p, c, f, defs);
     lex_at(&p->lx, lo);
     if (at_parser(p, T_EOF))
-        hx_fail(c, "PARSE_EXPR", next_pos(p), "Expected expression");
+        hx_fail(c, ERR_PARSE_EXPR, next_pos(p), MSG_EXPECTED_EXPRESSION);
     Expr *e = expr(p);
     if (allow_seq && accept_parser(p, T_SEMI)) {
         Expr *block = mk_expr(c, E_BLOCK, e->pos);
@@ -8392,7 +8646,7 @@ static Type *ty_expand_typedef(Compiler *c, Type *t) {
     Decl *d = t->i.d;
     ensure(c, d, PH_HEADER);
     if (!d->under)
-        FAIL(c, "RECURSIVE_TYPE", d->npos, "Recursive typedef is not allowed");
+        FAIL(c, ERR_RECURSIVE_TYPE, d->npos, MSG_RECURSIVE_TYPEDEF);
     return ty_apply(c, &d->params, t->i.p, d->under);
 }
 
@@ -8435,7 +8689,7 @@ static _Noreturn void abstract_chain(Compiler *c, Decl *d) {
         if (last == d)
             break;
     }
-    FAIL(c, "RECURSIVE_TYPE", d->pos, "Abstract chain detected: %s", chain);
+    FAIL(c, ERR_RECURSIVE_TYPE, d->pos, "Abstract chain detected: %s", chain);
 }
 
 static Type *ty_under(Compiler *c, Type *t) {
@@ -9003,7 +9257,7 @@ static void close_open_monos(Compiler *c, int from) {
              * requirement that contains it. */
             const char *value = ty_str(c, field->type);
             const char *unknown = ty_str(c, mono);
-            FAIL(c, "RECURSIVE_TYPE", at, "Recursive type\n%s appears in { %s: %s }", unknown,
+            FAIL(c, ERR_RECURSIVE_TYPE, at, "Recursive type\n%s appears in { %s: %s }", unknown,
                  field->name->s, value);
         }
         if (mono->m.cons.n)
@@ -9423,7 +9677,7 @@ static Type *ty_cast_target(Compiler *c, Decl *d, int i, bool to) {
 
     conversion->checked = true; /* a recursive reference sees the type being checked */
     if (++c->depth_typing > 180)
-        FAIL(c, "LIMIT", d->pos, "Too many nested declarations");
+        FAIL(c, ERR_LIMIT, d->pos, MSG_NESTED_TOO_DEEP);
     bool eq_under = c->eq_under;
     c->eq_under = false;
     bool ok;
@@ -9433,7 +9687,7 @@ static Type *ty_cast_target(Compiler *c, Decl *d, int i, bool to) {
         ok = ty_is(c, d->under, c->d_any) || ty_unify_quiet(c, conversion->t, d->under);
     if (!ok) {
         Pos at = to ? d->ast->to.v[i]->pos : d->ast->from.v[i]->pos;
-        hx_fail(c->k, "ABSTRACT_TYPE", at, "You can only declare from/to with compatible types");
+        hx_fail(c->k, ERR_ABSTRACT_TYPE, at, "You can only declare from/to with compatible types");
     }
     c->eq_under = eq_under;
     c->depth_typing--;
@@ -10299,7 +10553,7 @@ static void comp_define(Compiler *c, const char *name, const char *value) {
 static Decl *require_builtin(Compiler *c, const char *name) {
     Decl *d = load_type(c, ATOM(c, name), (Pos){0});
     if (!d)
-        FAIL(c, "INTERNAL", (Pos){0}, "Missing standard type %s", name);
+        FAIL(c, ERR_INTERNAL, (Pos){0}, "Missing standard type %s", name);
     return d;
 }
 
@@ -10725,7 +10979,7 @@ static bool has_surrogate(const SrcFile *f) {
 static void check_encoding(Compiler *c, SrcFile *f) {
     const bool ascii = f->chars == f->lines;
     if (!ascii && (!utf8_valid(f->text, f->len) || has_surrogate(f)))
-        FAIL(c, "LEX_CHAR", ((Pos){f, 0, 0}),
+        FAIL(c, ERR_LEX_CHAR, ((Pos){f, 0, 0}),
              "Malformed file. Source files must be encoded with UTF-8.");
 }
 
@@ -10797,11 +11051,11 @@ static Decl *new_decl(Compiler *c, Module *m, TypeDecl *td, DeclKind k) {
     d->id = -1;
 
     if (k == D_ENUM && meta_has(td->meta, ":fakeEnum"))
-        FAIL(c, "METADATA", td->pos,
+        FAIL(c, ERR_METADATA, td->pos,
              "@:fakeEnum enums is no longer supported in Haxe 4, use extern enum abstract instead");
     const Meta *old = k == D_ABSTRACT ? meta_find(td->meta, ":enum") : NULL;
     if (old && !m->is_std)
-        note(c->k, true, "WDeprecatedEnumAbstract", old->pos,
+        note(c->k, true, WARN_DEPRECATED_ENUM_ABSTRACT, old->pos,
              "`@:enum abstract` is deprecated in favor of `enum abstract`");
     if (td->flags & AC_ENUM && k == D_ABSTRACT && !old) {
         /* macros recognize an enum abstract by this metadata */
@@ -10970,8 +11224,7 @@ static void check_type_name(Compiler *c, Module *m, TypeDecl *td) {
     if (find_module_type(m, td->name)) {
         bool whole = td->k == TD_TYPEDEF || td->k == TD_ENUM ||
                      (td->k == TD_ABSTRACT && !(td->flags & AC_ENUM));
-        FAIL(c, "DUPLICATE_NAME", whole ? td->pos : td->npos,
-             "Name %s is already defined in this module\nPrevious declaration here", td->name->s);
+        FAIL(c, ERR_DUPLICATE_NAME, whole ? td->pos : td->npos, MSG_NAME_REDEFINED, td->name->s);
     }
 
     /* c->root is missing while StdTypes itself is being declared */
@@ -10986,8 +11239,7 @@ static void check_type_name(Compiler *c, Module *m, TypeDecl *td) {
         if (i > 0)
             taken = td->name == name ? load_module(c, name, (Pos){0}, false) : find_module(c, name);
         if (taken && taken->is_std && taken != m && find_module_type(taken, td->name))
-            FAIL(c, "DUPLICATE_NAME", td->npos, "Type name %s is redefined from module %s",
-                 td->name->s, core[i]);
+            FAIL(c, ERR_DUPLICATE_NAME, td->npos, MSG_TYPE_REDEFINED, td->name->s, core[i]);
     }
 }
 
@@ -11001,9 +11253,8 @@ static void check_field_names(Compiler *c, Module *m) {
             const FieldDecl *fd = m->statics->ast->fields.v[i];
             if (type->name != fd->name)
                 continue;
-            FAIL(c, "DUPLICATE_NAME", type->npos.lo > fd->npos.lo ? type->npos : fd->npos,
-                 "Name %s is already defined in this module\nPrevious declaration here",
-                 type->name->s);
+            FAIL(c, ERR_DUPLICATE_NAME, type->npos.lo > fd->npos.lo ? type->npos : fd->npos,
+                 MSG_NAME_REDEFINED, type->name->s);
         }
     }
 }
@@ -11028,7 +11279,8 @@ static void declare_types(Compiler *c, Module *m) {
     }
     for (int i = 0; c->is_macro && i < m->types.n; i++) {
         if (m->types.v[i]->generic_build)
-            FAIL(c, "MACRO_CONTEXT", m->types.v[i]->pos, "@:genericBuild cannot be used in macros");
+            FAIL(c, ERR_MACRO_CONTEXT, m->types.v[i]->pos,
+                 "@:genericBuild cannot be used in macros");
     }
     check_field_names(c, m);
 }
@@ -11050,8 +11302,7 @@ static void check_std_names(Compiler *c) {
                 continue;
             Module *library = load_module(c, d->name, (Pos){0}, false);
             if (library && library->is_std)
-                FAIL(c, "DUPLICATE_NAME", d->npos, "Type name %s is redefined from module %s",
-                     names[k], d->mod->path->s);
+                FAIL(c, ERR_DUPLICATE_NAME, d->npos, MSG_TYPE_REDEFINED, names[k], d->mod->path->s);
         }
     }
 }
@@ -11150,7 +11401,7 @@ static void check_other_target(Compiler *c, Pos p, const char *path) {
         const char *name = path + n + 1;
         int len = (int)strcspn(name, ".");
         if (strstr(other[i].names, hx_sprintf(c->k, " %.*s ", len, name)))
-            FAIL(c, "TYPE_NOT_FOUND", p,
+            FAIL(c, ERR_TYPE_NOT_FOUND, p,
                  "You cannot access the %s package while targeting eval (for %s)", other[i].pack,
                  path);
     }
@@ -11160,7 +11411,7 @@ static void check_other_target(Compiler *c, Pos p, const char *path) {
  * from a name that nobody knows. */
 static _Noreturn void fail_type_not_found(Compiler *c, Pos p, const char *path) {
     check_other_target(c, p, path);
-    fail_unknown(c, "TYPE_NOT_FOUND", p, "Type not found :", path);
+    fail_unknown(c, ERR_TYPE_NOT_FOUND, p, MSG_TYPE_NOT_FOUND_PREFIX, path);
 }
 
 static bool is_capitalized(Atom *a) {
@@ -11169,7 +11420,7 @@ static bool is_capitalized(Atom *a) {
 
 static void check_alias(Compiler *c, TypeDecl *td) {
     if (td->alias && !is_capitalized(td->alias))
-        FAIL(c, "INVALID_DECLARATION", td->alias_pos,
+        FAIL(c, ERR_INVALID_DECLARATION, td->alias_pos,
              "Type aliases must start with an uppercase letter");
 }
 
@@ -11196,7 +11447,7 @@ static void import_package(Compiler *c, Importing *im, Pos at) {
     if (td->k == TD_USING)
         fail_type_not_found(c, at, join_import(c, td, 0, n)->s);
     if (!td->import_all)
-        FAIL(c, "TYPE_NOT_FOUND", td->import.v[n - 1].pos,
+        FAIL(c, ERR_TYPE_NOT_FOUND, td->import.v[n - 1].pos,
              "Module name must start with an uppercase letter");
     im->entry.pack = join_import(c, td, 0, n);
     add_import(c, im);
@@ -11229,8 +11480,7 @@ static void add_usings(Compiler *c, Importing *im, int nbehind, Pos at) {
         Atom *name = im->behind[0].name;
         Decl *d = find_module_type(from, name);
         if (!d)
-            FAIL(c, "TYPE_NOT_FOUND", at, "Module %s does not define type %s", im->from_path->s,
-                 name->s);
+            FAIL(c, ERR_TYPE_NOT_FOUND, at, MSG_MODULE_LACKS_TYPE, im->from_path->s, name->s);
         VPUSH(CA(c), &im->into->usings, d);
         return;
     }
@@ -11250,8 +11500,8 @@ static void import_module(Compiler *c, Importing *im) {
     if (td->import_all || td->alias) {
         Decl *main_type = find_module_type(from, from->name);
         if (!main_type)
-            FAIL(c, "TYPE_NOT_FOUND", im->pos, "Module %s does not define type %s",
-                 im->from_path->s, from->name->s);
+            FAIL(c, ERR_TYPE_NOT_FOUND, im->pos, MSG_MODULE_LACKS_TYPE, im->from_path->s,
+                 from->name->s);
         if (td->import_all) {
             im->entry.all = main_type;
         } else {
@@ -11308,7 +11558,7 @@ static _Noreturn void fail_missing_member_typeload(Compiler *c, Importing *im, A
         VPUSH(CA(c), &known, from->types.v[i]->name);
     for (int i = 0; from->statics && i < from->statics->ast->fields.n; i++)
         VPUSH(CA(c), &known, from->statics->ast->fields.v[i]->name);
-    FAIL(c, is_type ? "TYPE_NOT_FOUND" : "FIELD_NOT_FOUND", im->td->pos,
+    FAIL(c, is_type ? ERR_TYPE_NOT_FOUND : ERR_FIELD_NOT_FOUND, im->td->pos,
          "Module %s does not define %s %s%s", im->from_path->s, is_type ? "type" : "field", name->s,
          suggest_name(c, name->s, known.v, known.n));
 }
@@ -11322,10 +11572,10 @@ static void import_field(Compiler *c, Importing *im, Decl *type, int nbehind) {
     Atom *name = im->behind[type ? 1 : 0].name;
     if (nbehind > (type ? 2 : 1) || (td->import_all && !type)) {
         if (type)
-            FAIL(c, "INVALID_DECLARATION", im->pos, "Unexpected %s",
+            FAIL(c, ERR_INVALID_DECLARATION, im->pos, MSG_UNEXPECTED,
                  td->import.v[td->import.n - 1].name->s);
         bool is_type = is_capitalized(name);
-        FAIL(c, is_type ? "TYPE_NOT_FOUND" : "FIELD_NOT_FOUND", im->pos,
+        FAIL(c, is_type ? ERR_TYPE_NOT_FOUND : ERR_FIELD_NOT_FOUND, im->pos,
              "Module %s does not define %s %s", im->from_path->s, is_type ? "type" : "field",
              name->s);
     }
@@ -11337,8 +11587,7 @@ static void import_field(Compiler *c, Importing *im, Decl *type, int nbehind) {
         const FieldDecl *fd = find_module_field(from, name);
         if (fd) {
             if (fd->flags & AC_PRIVATE && from != im->into)
-                FAIL(c, "PRIVATE_ACCESS", td->pos,
-                     "Importing private declarations from a module is not allowed");
+                FAIL(c, ERR_PRIVATE_ACCESS, td->pos, MSG_PRIVATE_IMPORT);
             im->entry.host = from->statics;
             add_import(c, im);
             return;
@@ -11392,8 +11641,7 @@ static void resolve_import(Compiler *c, Module *m, TypeDecl *td) {
     if (type && type->flags & DF_PRIVATE && im.from != m) {
         Pos whole = pos;
         whole.lo = td->import.v[0].pos.lo;
-        FAIL(c, "PRIVATE_ACCESS", whole,
-             "Importing private declarations from a module is not allowed");
+        FAIL(c, ERR_PRIVATE_ACCESS, whole, MSG_PRIVATE_IMPORT);
     }
     if (type && nbehind == 1)
         import_type(c, &im, type);
@@ -11420,13 +11668,13 @@ static void check_static_import(Compiler *c, Import *im) {
             host = im->host = target->i.d;
     }
     if (host->k == D_TYPEDEF)
-        FAIL(c, is_capitalized(im->field) ? "TYPE_NOT_FOUND" : "FIELD_NOT_FOUND", im->whole,
+        FAIL(c, is_capitalized(im->field) ? ERR_TYPE_NOT_FOUND : ERR_FIELD_NOT_FOUND, im->whole,
              "Module %s has no field or subtype %s", host->mod->path->s, im->field->s);
     if (decl_static(c, host, im->field))
         return;
 
     if (im->nested)
-        FAIL(c, "FIELD_NOT_FOUND", im->whole, "%s has no field %s", decl_str(host), im->field->s);
+        FAIL(c, ERR_FIELD_NOT_FOUND, im->whole, MSG_NO_FIELD, decl_str(host), im->field->s);
     VEC(Atom *) known = {0};
     for (int i = 0; i < host->statics.n; i++)
         VPUSH(CA(c), &known, host->statics.v[i]->name);
@@ -11435,7 +11683,7 @@ static void check_static_import(Compiler *c, Import *im) {
         kind = "Enum";
     else if (host->k == D_ABSTRACT)
         kind = "Abstract";
-    FAIL(c, "FIELD_NOT_FOUND", im->whole, "%s<%s> has no field %s%s", kind, decl_str(host),
+    FAIL(c, ERR_FIELD_NOT_FOUND, im->whole, "%s<%s> has no field %s%s", kind, decl_str(host),
          im->field->s, suggest_name(c, im->field->s, known.v, known.n));
 }
 
@@ -11530,7 +11778,7 @@ static void add_import_file(Compiler *c, Module *m, const char *file) {
     for (int i = 0; i < ast->decls.n; i++) {
         TypeDecl *td = ast->decls.v[i];
         if (td->k != TD_IMPORT && td->k != TD_USING)
-            FAIL(c, "INVALID_DECLARATION", td->pos,
+            FAIL(c, ERR_INVALID_DECLARATION, td->pos,
                  "Only import and using is allowed in import.hx files");
         resolve_import(c, m, td);
     }
@@ -11645,8 +11893,7 @@ static Module *extend_module(Compiler *c, Module *old, SrcFile *f, ModuleDecl *a
         TypeDecl *td = ast->decls.v[i];
         Decl *taken = td->name && td->k != TD_FIELD ? find_module_type(old, td->name) : NULL;
         if (taken)
-            FAIL(c, "DUPLICATE_NAME", p, "Type name %s is redefined from module %s", taken->path->s,
-                 old->path->s);
+            FAIL(c, ERR_DUPLICATE_NAME, p, MSG_TYPE_REDEFINED, taken->path->s, old->path->s);
     }
 
     /* declare_types() looks at old->ast only: show it the new declarations, then
@@ -11740,10 +11987,10 @@ static void check_package(Compiler *c, const Module *m, SrcFile *f, const Atom *
     if (declared == m->pack)
         return;
     if (from.f)
-        FAIL(c, "PACKAGE", from, "`package%s%s;` in %s should be `package%s%s;`",
+        FAIL(c, ERR_PACKAGE, from, "`package%s%s;` in %s should be `package%s%s;`",
              declared->len ? " " : "", declared->s, f->path, m->pack->len ? " " : "", m->pack->s);
     Pos start = {f, 0, 0};
-    FAIL(c, "PACKAGE", start, "Unexpected package %s, expected %s",
+    FAIL(c, ERR_PACKAGE, start, "Unexpected package %s, expected %s",
          declared->len ? declared->s : "<empty>", m->pack->len ? m->pack->s : "<empty>");
 }
 
@@ -11755,8 +12002,8 @@ static void check_type_paths(Compiler *c, const Module *m, Pos from) {
             if (other->path != d->path || other->mod == m ||
                 (d->flags | other->flags) & (DF_PRIVATE | DF_STD))
                 continue;
-            FAIL(c, "DUPLICATE_NAME", from.f ? from : d->npos,
-                 "Type name %s is redefined from module %s", d->path->s, other->mod->path->s);
+            FAIL(c, ERR_DUPLICATE_NAME, from.f ? from : d->npos, MSG_TYPE_REDEFINED, d->path->s,
+                 other->mod->path->s);
         }
     }
 }
@@ -12052,7 +12299,7 @@ static Decl *resolve_path(Compiler *c, Scope *s, const TypePath *tp, Pos p) {
     Atom *name = tp->sub ? tp->sub : tp->name;
     Decl *d = find_module_type(m, name);
     if (!d)
-        FAIL(c, "TYPE_NOT_FOUND", p, "Module %s does not define type %s", m->path->s, name->s);
+        FAIL(c, ERR_TYPE_NOT_FOUND, p, MSG_MODULE_LACKS_TYPE, m->path->s, name->s);
     return d;
 }
 
@@ -12077,9 +12324,9 @@ static void check_const_param(Compiler *c, Decl *param, Type *arg, Pos pos) {
     bool wants_const = !strcmp(param->name->s, "Const") || meta_has(param->meta, ":const");
     bool is_const = r->k == TY_INST && r->i.d->flags & DF_CONST_PARAM;
     if (is_const && !wants_const && strcmp(param->name->s, "Rest") != 0)
-        FAIL(c, "TYPE_PARAMS", pos, "Constant value unexpected here");
+        FAIL(c, ERR_TYPE_PARAMS, pos, "Constant value unexpected here");
     if (!is_const && wants_const)
-        FAIL(c, "TYPE_PARAMS", pos, "Type parameter is expected to be a constant value");
+        FAIL(c, ERR_TYPE_PARAMS, pos, "Type parameter is expected to be a constant value");
 }
 
 /* The type of the plain value that a constant type parameter stands for, or NULL. */
@@ -12158,7 +12405,7 @@ static Type *load_dynamic(Compiler *c, Scope *s, const TypePath *tp) {
     if (tp->params.n == 0)
         return c->t_dyn;
     if (tp->params.n > 1 || !tp->params.v[0].t)
-        FAIL(c, "TYPE_PARAMS", tp->pos, "Too many parameters for Dynamic");
+        FAIL(c, ERR_TYPE_PARAMS, tp->pos, "Too many parameters for Dynamic");
     Type *element = load_ctype(c, s, tp->params.v[0].t);
     Type *t = ty_new(c, TY_DYN);
     if (ty_is_dyn(c, element))
@@ -12205,8 +12452,7 @@ static void check_type_access(Compiler *c, const Scope *s, const Decl *d, Pos po
         return;
     if (s->field && meta_has(s->field->meta, ":privateAccess"))
         return;
-    FAIL(c, "PRIVATE_ACCESS", pos, "Cannot access private type %s in module %s", d->name->s,
-         d->mod->path->s);
+    FAIL(c, ERR_PRIVATE_ACCESS, pos, MSG_PRIVATE_TYPE, d->name->s, d->mod->path->s);
 }
 
 static void warn_deprecated_typedef(Compiler *c, Scope *s, Decl *d, Pos pos) {
@@ -12214,11 +12460,11 @@ static void warn_deprecated_typedef(Compiler *c, Scope *s, Decl *d, Pos pos) {
     if (!m)
         return;
     if (m->params.n == 1 && m->params.v[0]->k == E_STRING) {
-        warn(c, s, "WDeprecated", pos, "%s", m->params.v[0]->name->s);
+        warn(c, s, WARN_DEPRECATED, pos, "%s", m->params.v[0]->name->s);
         return;
     }
     ensure(c, d, PH_HEADER);
-    warn(c, s, "WDeprecated", pos, "This typedef is deprecated in favor of %s",
+    warn(c, s, WARN_DEPRECATED, pos, "This typedef is deprecated in favor of %s",
          d->under ? ty_str(c, d->under) : "Dynamic");
 }
 
@@ -12247,7 +12493,7 @@ static Type **load_type_args(Compiler *c, Scope *s, Decl *d, const TypePath *tp)
         }
         Type *def = load_default_type(c, &d->params.v[i]);
         if (!def)
-            FAIL(c, "TYPE_PARAMS", tp->pos, "Not enough type parameters for %s", decl_str(d));
+            FAIL(c, ERR_TYPE_PARAMS, tp->pos, MSG_TOO_FEW_TYPE_PARAMS, decl_str(d));
         TParams before = d->params;
         before.n = i;
         args[i] = ty_apply(c, &before, args, def);
@@ -12257,7 +12503,7 @@ static Type **load_type_args(Compiler *c, Scope *s, Decl *d, const TypePath *tp)
         const TypeArg *extra = &tp->params.v[n];
         if (extra->t)
             load_ctype(c, s, extra->t);
-        FAIL(c, "TYPE_PARAMS", type_arg_pos(extra, tp->pos), "Too many type parameters for %s",
+        FAIL(c, ERR_TYPE_PARAMS, type_arg_pos(extra, tp->pos), "Too many type parameters for %s",
              decl_str(d));
     }
     return args;
@@ -12308,7 +12554,7 @@ static Type *load_tpath(Compiler *c, Scope *s, const TypePath *tp, bool allow_mi
     check_type_access(c, s, d, tp->pos);
     if (d->k == D_PARAM) {
         if (tp->params.n)
-            FAIL(c, "TYPE_PARAMS", tp->pos, "Class type parameter %s can't have parameters",
+            FAIL(c, ERR_TYPE_PARAMS, tp->pos, "Class type parameter %s can't have parameters",
                  d->name->s);
         return d->self;
     }
@@ -12333,7 +12579,7 @@ static Type *load_tpath(Compiler *c, Scope *s, const TypePath *tp, bool allow_mi
     if (tp->params.n == 0 && !has_all_defaults(d)) {
         if (allow_missing)
             return ty_inst_monos(c, d);
-        FAIL(c, "TYPE_PARAMS", tp->pos, "Not enough type parameters for %s", decl_str(d));
+        FAIL(c, ERR_TYPE_PARAMS, tp->pos, MSG_TOO_FEW_TYPE_PARAMS, decl_str(d));
     }
     Type *t = ty_inst(c, d, load_type_args(c, s, d, tp));
     /* The declared arguments still have to meet their constraints when a
@@ -12356,12 +12602,11 @@ static void check_access_typeload(Compiler *c, FieldDecl *fd) {
         for (int k = 0; k < i; k++) {
             const Access *before = &fd->access.v[k], *here = &fd->access.v[i];
             if (before->k == here->k)
-                FAIL(c, "INVALID_MODIFIER", here->pos,
+                FAIL(c, ERR_INVALID_MODIFIER, here->pos,
                      "Duplicate access modifier %s\nPreviously defined here",
                      access_of(here->k)->name);
             if (before->k & visibility && here->k & visibility)
-                FAIL(c, "INVALID_MODIFIER", here->pos,
-                     "Conflicting access modifier %s\nConflicts with this",
+                FAIL(c, ERR_INVALID_MODIFIER, here->pos, MSG_MODIFIER_CONFLICT,
                      access_of(here->k)->name);
         }
     }
@@ -12374,24 +12619,24 @@ static void check_overload_meta(Compiler *c, Meta *m, bool inlined) {
         if (strcmp(m->name->s, ":overload") != 0)
             continue;
         if (!m->params.n)
-            FAIL(c, "OVERLOAD", m->pos,
+            FAIL(c, ERR_OVERLOAD, m->pos,
                  "This platform does not support this kind of overload declaration. "
                  "Try @:overload(function()... {}) instead");
         Expr *e = m->params.v[0];
         if (e->k != E_FUNCTION)
-            FAIL(c, "OVERLOAD", m->pos, "Invalid @:overload metadata format");
+            FAIL(c, ERR_OVERLOAD, m->pos, "Invalid @:overload metadata format");
         Func *fn = e->fn;
         if (e->name)
-            FAIL(c, "OVERLOAD", e->pos, "Function name must not be part of @:overload");
+            FAIL(c, ERR_OVERLOAD, e->pos, "Function name must not be part of @:overload");
         if (!fn->body || fn->body->k != E_BLOCK || fn->body->args.n)
-            FAIL(c, "OVERLOAD", e->pos, "Overload must only declare an empty method body {}");
+            FAIL(c, ERR_OVERLOAD, e->pos, "Overload must only declare an empty method body {}");
         if (inlined)
-            FAIL(c, "OVERLOAD", e->pos, "Cannot @:overload inline function");
+            FAIL(c, ERR_OVERLOAD, e->pos, "Cannot @:overload inline function");
         bool typed = fn->ret != NULL;
         for (int i = 0; i < fn->args.n; i++)
             typed = typed && fn->args.v[i].type;
         if (!typed)
-            FAIL(c, "INVALID_DECLARATION", e->pos, "Explicit type required");
+            FAIL(c, ERR_INVALID_DECLARATION, e->pos, "Explicit type required");
     }
 }
 
@@ -12400,11 +12645,11 @@ static void check_struct_access(Compiler *c, Scope *s, FieldDecl *fd) {
     if (!s->mod->is_std)
         check_access_typeload(c, fd);
     if (!strcmp(fd->name->s, "new"))
-        warn(c, s, "WDeprecated", fd->pos,
+        warn(c, s, WARN_DEPRECATED, fd->pos,
              "Structures with new are deprecated, use haxe.Constraints.Constructible instead");
     for (int i = 0; i < fd->access.n; i++) {
         if (fd->access.v[i].k == AC_PRIVATE)
-            warn(c, s, "WDeprecated", fd->access.v[i].pos,
+            warn(c, s, WARN_DEPRECATED, fd->access.v[i].pos,
                  "private structure fields are deprecated");
     }
     int allowed = AC_PUBLIC | AC_PRIVATE | AC_FINAL;
@@ -12412,7 +12657,7 @@ static void check_struct_access(Compiler *c, Scope *s, FieldDecl *fd) {
         allowed |= AC_DYNAMIC;
     for (int i = 0; i < fd->access.n; i++) {
         if (!(fd->access.v[i].k & allowed))
-            FAIL(c, "INVALID_MODIFIER", fd->pos, "Invalid access %s",
+            FAIL(c, ERR_INVALID_MODIFIER, fd->pos, "Invalid access %s",
                  access_of(fd->access.v[i].k)->name);
     }
 }
@@ -12421,38 +12666,37 @@ static void check_struct_access(Compiler *c, Scope *s, FieldDecl *fd) {
 static Type *load_struct_method(Compiler *c, Scope *s, FieldDecl *fd, Field *f) {
     Func *fn = fd->fn;
     if (fn->body)
-        FAIL(c, "INVALID_DECLARATION", fn->body->pos, "Expression not allowed here");
+        FAIL(c, ERR_INVALID_DECLARATION, fn->body->pos, MSG_EXPRESSION_NOT_ALLOWED);
     load_type_params(c, s, &fn->params, &f->params, fd->name->s, fd->pos);
     Scope *inner = scope_new(c, s->mod, s->cls, s->field, tp_push(c, &f->params, s->tps));
     TArg *args = arena_alloc(CA(c), sizeof *args * (size_t)(fn->args.n + 1));
     for (int i = 0; i < fn->args.n; i++) {
         const FunArg *arg = &fn->args.v[i];
         if (arg->value)
-            FAIL(c, "INVALID_DECLARATION", arg->value->pos, "Expression not allowed here");
+            FAIL(c, ERR_INVALID_DECLARATION, arg->value->pos, MSG_EXPRESSION_NOT_ALLOWED);
         if (!arg->type)
-            FAIL(c, "INVALID_DECLARATION", fd->pos, "Explicit type required for field %s",
-                 fd->name->s);
+            FAIL(c, ERR_INVALID_DECLARATION, fd->pos, MSG_FIELD_TYPE_REQUIRED, fd->name->s);
         args[i].name = arg->name;
         args[i].opt = arg->opt;
         args[i].t = load_ctype(c, inner, arg->type); /* Haxe does not add Null here */
     }
     if (!fn->ret)
-        FAIL(c, "INVALID_DECLARATION", fd->pos, "Explicit type required for field %s",
+        FAIL(c, ERR_INVALID_DECLARATION, fd->pos, MSG_FIELD_TYPE_REQUIRED,
              fd->name->s);
     return ty_fun(c, args, fn->args.n, load_ctype(c, inner, fn->ret));
 }
 
 static Type *load_struct_variable(Compiler *c, Scope *s, FieldDecl *fd) {
     if (fd->init)
-        FAIL(c, "INVALID_DECLARATION", fd->init->pos, "Expression not allowed here");
+        FAIL(c, ERR_INVALID_DECLARATION, fd->init->pos, MSG_EXPRESSION_NOT_ALLOWED);
     if (!fd->type && (fd->kind == FD_PROP || fd->flags & AC_FINAL))
-        FAIL(c, "INVALID_DECLARATION", fd->pos, "Type required for structure property");
+        FAIL(c, ERR_INVALID_DECLARATION, fd->pos, "Type required for structure property");
     if (!fd->type)
-        FAIL(c, "INVALID_DECLARATION", fd->pos, "Explicit type required for field %s", fd->name->s);
+        FAIL(c, ERR_INVALID_DECLARATION, fd->pos, MSG_FIELD_TYPE_REQUIRED, fd->name->s);
     Type *t = load_ctype(c, s, fd->type);
     Type *r = ty_resolve(t);
     if (r->k == TY_INST && r->i.d == c->d_void)
-        FAIL(c, "INVALID_VALUE", fd->pos, "Fields of type Void are not allowed in structures");
+        FAIL(c, ERR_INVALID_VALUE, fd->pos, MSG_STRUCTURE_FIELD_VOID);
     return t;
 }
 
@@ -12469,7 +12713,8 @@ static AccKind struct_accessor(Compiler *c, const FieldDecl *fd, bool set) {
     if (!strcmp(name, "dynamic") || !strcmp(name, verb) ||
         !strcmp(name, hx_sprintf(c->k, "%s_%s", verb, fd->name->s)))
         return ACC_CALL;
-    FAIL(c, "INVALID_MODIFIER", fd->pos, "Custom property access is no longer supported in Haxe 3");
+    FAIL(c, ERR_INVALID_MODIFIER, fd->pos,
+         "Custom property access is no longer supported in Haxe 3");
 }
 
 /* A field of a structure type. Its type is loaded at once, unlike that of a class field. */
@@ -12531,23 +12776,21 @@ static void extend_struct(Compiler *c, Type *into, Type *from, Pos p, bool inter
         return;
     }
     if (loading && !inter)
-        FAIL(c, "INVALID_DECLARATION", p,
-             "Loop found in cascading signatures definitions. Please change order/import");
+        FAIL(c, ERR_INVALID_DECLARATION, p, MSG_SIGNATURE_LOOP);
     if (loading) {
-        fail_late(c, "INVALID_DECLARATION", p, "Can only extend structures");
+        fail_late(c, ERR_INVALID_DECLARATION, p, MSG_EXTENDS_NO_STRUCTURE);
         return;
     }
 
     Type *t = ty_follow(c, from);
     if (t->k != TY_ANON || t->an->status > AS_CONST) {
         if (t->k == TY_INST && t->i.d->k == D_PARAM)
-            FAIL(c, "INVALID_DECLARATION", p,
-                 inter ? "Can only extend structures"
+            FAIL(c, ERR_INVALID_DECLARATION, p,
+                 inter ? MSG_EXTENDS_NO_STRUCTURE
                        : "Cannot structurally extend type parameters");
         if (t->k == TY_MONO)
-            FAIL(c, "INVALID_DECLARATION", p,
-                 "Loop found in cascading signatures definitions. Please change order/import");
-        fail_late(c, "INVALID_DECLARATION", p, "Can only extend structures");
+            FAIL(c, ERR_INVALID_DECLARATION, p, MSG_SIGNATURE_LOOP);
+        fail_late(c, ERR_INVALID_DECLARATION, p, MSG_EXTENDS_NO_STRUCTURE);
         return;
     }
     for (int i = 0; i < t->an->f.n; i++) {
@@ -12555,7 +12798,7 @@ static void extend_struct(Compiler *c, Type *into, Type *from, Pos p, bool inter
         if (!known)
             VPUSH(CA(c), &into->an->f, f);
         else if (!ty_eq(c, field_type(c, f), field_type(c, known), EQ_STRICT))
-            FAIL(c, "TYPE_MISMATCH", p, "Cannot redefine field %s with different type", f->name->s);
+            FAIL(c, ERR_TYPE_MISMATCH, p, MSG_FIELD_TYPE_CHANGED, f->name->s);
     }
     VPUSH(CA(c), &into->an->ext, from);
 }
@@ -12613,10 +12856,10 @@ static Type *load_structure(Compiler *c, Scope *s, CType *t) {
             continue;
         }
         if (t->k == CT_ANON)
-            FAIL(c, "DUPLICATE_FIELD", fd->npos, "Duplicate field declaration : %s", f->name->s);
+            FAIL(c, ERR_DUPLICATE_FIELD, fd->npos, "Duplicate field declaration : %s", f->name->s);
         if (!ty_eq(c, field_type(c, f), field_type(c, known), EQ_STRICT))
-            FAIL(c, "TYPE_MISMATCH", t->ext.v[t->ext.n - 1]->pos,
-                 "Cannot redefine field %s with different type", f->name->s);
+            FAIL(c, ERR_TYPE_MISMATCH, t->ext.v[t->ext.n - 1]->pos, MSG_FIELD_TYPE_CHANGED,
+                 f->name->s);
         for (int k = 0; k < r->an->f.n; k++) {
             if (r->an->f.v[k] == known)
                 r->an->f.v[k] = f;
@@ -12636,7 +12879,7 @@ static Type *load_ctype(Compiler *c, Scope *s, CType *t) {
     case CT_TYPED:
         return t->typed;
     case CT_OPTIONAL:
-        FAIL(c, "INVALID_DECLARATION", t->pos, "Optional type not allowed here");
+        FAIL(c, ERR_INVALID_DECLARATION, t->pos, "Optional type not allowed here");
     case CT_FUN:
         return load_function_type(c, s, t);
     case CT_ANON:
@@ -12649,7 +12892,7 @@ static Type *load_ctype(Compiler *c, Scope *s, CType *t) {
         return r;
     }
     default:
-        FAIL(c, "UNSUPPORTED", t->pos, "Unsupported type syntax");
+        FAIL(c, ERR_UNSUPPORTED, t->pos, "Unsupported type syntax");
     }
 }
 
@@ -12662,7 +12905,7 @@ static void load_type_params(Compiler *c, Scope *s, TPDecls *ast, TParams *out, 
         TypeParamDecl *pd = &ast->v[i];
         for (int j = 0; j < i; j++) {
             if (ast->v[j].name == pd->name)
-                FAIL(c, "DUPLICATE_NAME", pd->pos, "Duplicate type parameter name: %s",
+                FAIL(c, ERR_DUPLICATE_NAME, pd->pos, "Duplicate type parameter name: %s",
                      pd->name->s);
         }
         Decl *d = ANEW(CA(c), Decl);
@@ -12702,8 +12945,7 @@ static Scope *decl_scope(Compiler *c, Decl *d) {
 static void check_no_defaults(Compiler *c, TPDecls *ps) {
     for (int i = 0; i < ps->n; i++) {
         if (ps->v[i].def)
-            FAIL(c, "INVALID_DECLARATION", ps->v[i].def->pos,
-                 "Default type parameters are only supported on types");
+            FAIL(c, ERR_INVALID_DECLARATION, ps->v[i].def->pos, MSG_TYPE_PARAM_DEFAULT);
     }
 }
 
@@ -12716,7 +12958,7 @@ static void check_final_parent(Compiler *c, Decl *d, Decl *parent) {
         return;
     if (parent->flags & DF_STD && meta_has(parent->meta, ":hack"))
         return;
-    FAIL(c, "INVALID_DECLARATION", d->pos, "Cannot extend a final %s",
+    FAIL(c, ERR_INVALID_DECLARATION, d->pos, "Cannot extend a final %s",
          d->k == D_INTERFACE ? "interface" : "class");
 }
 
@@ -12732,23 +12974,23 @@ static bool is_basic_class(const Compiler *c, const Decl *d) {
 static void load_parent(Compiler *c, Scope *s, Decl *d, const TypePath *tp) {
     Type *t = ty_follow(c, load_tpath(c, s, tp, false));
     if (t->k == TY_INST && t->i.d->k == D_PARAM)
-        FAIL(c, "INVALID_DECLARATION", tp->pos,
+        FAIL(c, ERR_INVALID_DECLARATION, tp->pos,
              is_generic_param(c, t->i.d)
                  ? "Extending generic type parameters is no longer allowed in Haxe 4"
                  : "Cannot extend type parameters");
     if (t->k != TY_INST || (t->i.d->k != D_CLASS && t->i.d->k != D_INTERFACE))
-        FAIL(c, "INVALID_DECLARATION", tp->pos, "Should extend by using a class");
+        FAIL(c, ERR_INVALID_DECLARATION, tp->pos, "Should extend by using a class");
     Decl *parent = t->i.d;
     if (d->k == D_CLASS && parent->k == D_INTERFACE)
-        FAIL(c, "INVALID_DECLARATION", tp->pos, "Cannot extend by using an interface");
+        FAIL(c, ERR_INVALID_DECLARATION, tp->pos, "Cannot extend by using an interface");
     if (d->k == D_INTERFACE && parent->k == D_CLASS)
-        FAIL(c, "INVALID_DECLARATION", tp->pos, "Cannot extend by using a class");
+        FAIL(c, ERR_INVALID_DECLARATION, tp->pos, "Cannot extend by using a class");
     if (parent == d || parent->busy)
-        FAIL(c, "RECURSIVE_TYPE", tp->pos, "Recursive class");
+        FAIL(c, ERR_RECURSIVE_TYPE, tp->pos, MSG_RECURSIVE_CLASS);
     ensure(c, parent, PH_HEADER);
     bool both_extern = d->flags & DF_EXTERN && parent->flags & DF_EXTERN;
     if (is_basic_class(c, parent) && !(d->flags & DF_STD) && !both_extern)
-        FAIL(c, "INVALID_DECLARATION", tp->pos, "Cannot extend basic class");
+        FAIL(c, ERR_INVALID_DECLARATION, tp->pos, "Cannot extend basic class");
     check_final_parent(c, d, parent);
     if (d->k == D_CLASS)
         d->super = t;
@@ -12761,27 +13003,27 @@ static void load_parent(Compiler *c, Scope *s, Decl *d, const TypePath *tp) {
  * on externs only. */
 static void load_interface(Compiler *c, Scope *s, Decl *d, const TypePath *tp, bool *has_dynamic) {
     if (d->k == D_INTERFACE)
-        FAIL(c, "INVALID_DECLARATION", tp->pos,
+        FAIL(c, ERR_INVALID_DECLARATION, tp->pos,
              "Interfaces cannot implement another interface (use extends instead)");
     Type *t = ty_follow(c, load_tpath(c, s, tp, false));
     if (t->k == TY_DYN) {
         if (*has_dynamic)
-            FAIL(c, "INVALID_DECLARATION", tp->pos, "Cannot have several dynamics");
+            FAIL(c, ERR_INVALID_DECLARATION, tp->pos, "Cannot have several dynamics");
         *has_dynamic = true;
         if (!(d->flags & DF_EXTERN))
-            FAIL(c, "INVALID_DECLARATION", tp->pos,
+            FAIL(c, ERR_INVALID_DECLARATION, tp->pos,
                  "In haxe 4, implements Dynamic is only supported on externs");
         return;
     }
     if (t->k == TY_INST && t->i.d == d)
-        FAIL(c, "RECURSIVE_TYPE", tp->pos, "Recursive class");
+        FAIL(c, ERR_RECURSIVE_TYPE, tp->pos, MSG_RECURSIVE_CLASS);
     if (t->k == TY_INST && (t->i.d->k == D_CLASS || t->i.d->k == D_PARAM))
-        FAIL(c, "INVALID_DECLARATION", tp->pos, "You can only implement an interface");
+        FAIL(c, ERR_INVALID_DECLARATION, tp->pos, "You can only implement an interface");
     if (t->k != TY_INST || t->i.d->k != D_INTERFACE)
-        FAIL(c, "INVALID_DECLARATION", tp->pos, "Should implement by using an interface");
+        FAIL(c, ERR_INVALID_DECLARATION, tp->pos, "Should implement by using an interface");
     Decl *parent = t->i.d;
     if (parent->busy)
-        FAIL(c, "RECURSIVE_TYPE", tp->pos, "Recursive class");
+        FAIL(c, ERR_RECURSIVE_TYPE, tp->pos, MSG_RECURSIVE_CLASS);
     ensure(c, parent, PH_HEADER);
     check_final_parent(c, d, parent);
     VPUSH(CA(c), &d->impl, t);
@@ -12793,16 +13035,16 @@ static void class_header(Compiler *c, Decl *d) {
     const TypeDecl *td = d->ast;
     Scope *s = decl_scope(c, d);
     if (d->k == D_INTERFACE && td->flags & AC_ABSTRACT)
-        FAIL(c, "INVALID_MODIFIER", d->npos, "An interface may not be abstract");
+        FAIL(c, ERR_INVALID_MODIFIER, d->npos, "An interface may not be abstract");
     if (d->k == D_CLASS && td->flags & AC_ABSTRACT && td->flags & AC_FINAL)
-        FAIL(c, "INVALID_MODIFIER", d->npos, "An abstract class may not be final");
+        FAIL(c, ERR_INVALID_MODIFIER, d->npos, "An abstract class may not be final");
     if (d->k == D_INTERFACE && meta_has(d->meta, ":structInit"))
-        FAIL(c, "METADATA", meta_find(d->meta, ":structInit")->pos,
+        FAIL(c, ERR_METADATA, meta_find(d->meta, ":structInit")->pos,
              "@:structInit is not allowed on interfaces");
     for (int i = 0; i < td->extends.n; i++) {
         const TypePath *tp = td->extends.v[i];
         if (d->k == D_CLASS && i > 0)
-            FAIL(c, "INVALID_DECLARATION", tp->pos, "Cannot extend several classes");
+            FAIL(c, ERR_INVALID_DECLARATION, tp->pos, "Cannot extend several classes");
         load_parent(c, s, d, tp);
     }
     bool has_dynamic = false;
@@ -12858,16 +13100,16 @@ static void abstract_header(Compiler *c, Decl *d) {
     Scope *s = decl_scope(c, d);
     if (d->flags & DF_CORE) {
         if (td->type)
-            FAIL(c, "ABSTRACT_TYPE", d->pos,
+            FAIL(c, ERR_ABSTRACT_TYPE, d->pos,
                  "Abstracts with underlying type must have an implementation");
     } else {
         if (!td->type)
-            FAIL(c, "ABSTRACT_TYPE", d->pos, "Abstract is missing underlying type declaration");
+            FAIL(c, ERR_ABSTRACT_TYPE, d->pos, "Abstract is missing underlying type declaration");
         d->under = load_ctype(c, s, td->type);
         find_abstract_cycle(c, d);
     }
     if (d->flags & DF_CORE && d->flags & DF_CALLABLE && td->from.n + td->to.n)
-        FAIL(c, "ABSTRACT_TYPE", d->pos, "@:coreType abstracts cannot be @:callable");
+        FAIL(c, ERR_ABSTRACT_TYPE, d->pos, "@:coreType abstracts cannot be @:callable");
     for (int i = 0; i < td->from.n; i++) {
         AbsCast cast = {.t = load_ctype(c, s, td->from.v[i])};
         VPUSH(CA(c), &d->from, cast);
@@ -12906,16 +13148,16 @@ static AccKind property_accessor(Compiler *c, FieldDecl *fd, bool set) {
         return ACC_NEVER;
     if (!strcmp(name, "dynamic") || !strcmp(name, verb))
         return ACC_CALL;
-    FAIL(c, "INVALID_MODIFIER", set ? fd->spos : fd->gpos,
+    FAIL(c, ERR_INVALID_MODIFIER, set ? fd->spos : fd->gpos,
          "%s: Custom property accessor is no longer supported, please use `%s`", fd->name->s, verb);
 }
 
 static _Noreturn void fail_combination(Compiler *c, Pos p, const char *a, const char *b) {
-    FAIL(c, "INVALID_MODIFIER", p, "Invalid modifier combination: %s + %s", a, b);
+    FAIL(c, ERR_INVALID_MODIFIER, p, "Invalid modifier combination: %s + %s", a, b);
 }
 
 static _Noreturn void fail_modifier(Compiler *c, Pos p, const char *modifier, const char *on) {
-    FAIL(c, "INVALID_MODIFIER", p, "Invalid modifier: %s on %s", modifier, on);
+    FAIL(c, ERR_INVALID_MODIFIER, p, "Invalid modifier: %s on %s", modifier, on);
 }
 
 /* Where one modifier (AC_*) of a field is written, or the field itself. */
@@ -12928,7 +13170,7 @@ static Pos access_pos(FieldDecl *fd, int modifier) {
 }
 
 static _Noreturn void fail_not_abstract(Compiler *c, Decl *d) {
-    FAIL(c, "INVALID_MODIFIER", d->npos,
+    FAIL(c, ERR_INVALID_MODIFIER, d->npos,
          "This class should be declared abstract because it has at least one abstract field");
 }
 
@@ -12947,20 +13189,20 @@ static void check_abstract_members(Compiler *c, Decl *d) {
             const char *get = fd->get->s, *set = fd->set->s;
             if ((strcmp(get, "get") && strcmp(get, "never")) ||
                 (strcmp(set, "set") && strcmp(set, "never")))
-                FAIL(c, "INVALID_DECLARATION", fd->pos,
+                FAIL(c, ERR_INVALID_DECLARATION, fd->pos,
                      "Member property accessors must be get/set or never");
         }
         if (is_constructor(fd)) {
             if (d->flags & DF_MULTITYPE && fd->flags & AC_INLINE)
-                FAIL(c, "INVALID_MODIFIER", fd->pos, "inline on MultiType constructor");
+                FAIL(c, ERR_INVALID_MODIFIER, fd->pos, "inline on MultiType constructor");
             if (d->flags & DF_MULTITYPE && fd->fn->body)
-                FAIL(c, "INVALID_DECLARATION", fd->pos,
+                FAIL(c, ERR_INVALID_DECLARATION, fd->pos,
                      "MultiType constructors cannot have a body");
             if (fd->flags & AC_MACRO)
-                FAIL(c, "INVALID_MODIFIER", access_pos(fd, AC_MACRO),
+                FAIL(c, ERR_INVALID_MODIFIER, access_pos(fd, AC_MACRO),
                      "Invalid modifier: macro on abstract constructor");
         } else if (fd->kind == FD_FUN && meta_has(fd->meta, ":from"))
-            FAIL(c, "ABSTRACT_TYPE", fd->pos, "@:from cast functions must be static");
+            FAIL(c, ERR_ABSTRACT_TYPE, fd->pos, MSG_ABSTRACT_FROM_STATIC);
     }
 }
 
@@ -12972,13 +13214,12 @@ static void keep_visibility_only(Compiler *c, FieldDecl *fd) {
     for (int i = 0; i < fd->access.n; i++) {
         const Access *a = &fd->access.v[i];
         if (a->k == AC_EXTERN)
-            FAIL(c, "INVALID_MODIFIER", a->pos,
+            FAIL(c, ERR_INVALID_MODIFIER, a->pos,
                  "Invalid modifier: extern on field of enum abstract");
         if (!(a->k & visibility))
             continue;
         if (seen)
-            FAIL(c, "INVALID_MODIFIER", a->pos,
-                 "Conflicting access modifier %s\nConflicts with this", access_of(seen)->name);
+            FAIL(c, ERR_INVALID_MODIFIER, a->pos, MSG_MODIFIER_CONFLICT, access_of(seen)->name);
         seen = a->k;
     }
     fd->flags &= visibility;
@@ -13023,7 +13264,7 @@ static void prepare_enum_abstract(Compiler *c, Decl *d) {
             value->k = E_INT;
             value->name = ATOM(c, hx_sprintf(c->k, "%d", next_int++));
         } else
-            FAIL(c, "INVALID_VALUE", fd->pos, "Value required");
+            FAIL(c, ERR_INVALID_VALUE, fd->pos, "Value required");
         fd->init = value;
     }
 }
@@ -13036,7 +13277,7 @@ static void check_variable_modifiers(Compiler *c, const FieldDecl *fd) {
     for (int i = 0; i < fd->access.n; i++) {
         const Access *a = &fd->access.v[i];
         if (a->k & refused)
-            FAIL(c, "INVALID_MODIFIER", a->pos, "Invalid accessor '%s' for %s %s",
+            FAIL(c, ERR_INVALID_MODIFIER, a->pos, "Invalid accessor '%s' for %s %s",
                  access_of(a->k)->name, fd->kind == FD_PROP ? "property" : "variable", fd->name->s);
     }
 }
@@ -13045,10 +13286,10 @@ static void check_variable_modifiers(Compiler *c, const FieldDecl *fd) {
  * before the arguments. */
 static void require_signature(Compiler *c, const FieldDecl *fd, const char *text) {
     if (!fd->fn->ret && !is_constructor(fd))
-        FAIL(c, "INVALID_DECLARATION", fd->pos, "%s", text);
+        FAIL(c, ERR_INVALID_DECLARATION, fd->pos, "%s", text);
     for (int i = 0; i < fd->fn->args.n; i++) {
         if (!fd->fn->args.v[i].type)
-            FAIL(c, "INVALID_DECLARATION", fd->fn->args.v[i].pos, "%s", text);
+            FAIL(c, ERR_INVALID_DECLARATION, fd->fn->args.v[i].pos, "%s", text);
     }
 }
 
@@ -13084,26 +13325,25 @@ static void check_modifiers(Compiler *c, Decl *d, FieldDecl *fd) {
     }
 
     if (access & AC_OVERRIDE && !(d->k == D_CLASS && d->super))
-        FAIL(c, "INVALID_MODIFIER", access_pos(fd, AC_OVERRIDE),
-             "Invalid modifier: override on field of class that has no parent");
+        FAIL(c, ERR_INVALID_MODIFIER, access_pos(fd, AC_OVERRIDE), MSG_OVERRIDE_WITHOUT_PARENT);
     if (is_final && is_static && !(d->flags & DF_EXTERN))
         fail_combination(c, access & AC_FINAL ? access_pos(fd, AC_FINAL) : final_meta->pos, "final",
                          "static");
     if (meta_has(fd->meta, ":generic") && !fd->fn->params.n)
-        FAIL(c, "GENERIC", fd->pos, "Generic functions must have type parameters");
+        FAIL(c, ERR_GENERIC, fd->pos, MSG_GENERIC_WITHOUT_PARAMS);
 
     if (d->k == D_INTERFACE) {
         if (is_ctor)
-            FAIL(c, "INVALID_DECLARATION", fd->pos, "An interface cannot have a constructor");
+            FAIL(c, ERR_INVALID_DECLARATION, fd->pos, MSG_INTERFACE_CONSTRUCTOR);
         if (!is_static && fd->fn->body && !(access & AC_MACRO))
-            FAIL(c, "INVALID_DECLARATION", fd->pos, "An interface method cannot have a body");
+            FAIL(c, ERR_INVALID_DECLARATION, fd->pos, MSG_INTERFACE_BODY);
         if (access & AC_INLINE)
             fail_modifier(c, fd->pos, "inline", "method of interface");
     } else if (is_ctor && !in_abstract) {
         if (access & AC_STATIC)
             fail_modifier(c, fd->pos, "static", "constructor");
         if (access & AC_MACRO || (fd->fn->ret && !is_void_path(fd->fn->ret)))
-            FAIL(c, "INVALID_DECLARATION", fd->pos, "A class constructor can't have a return type");
+            FAIL(c, ERR_INVALID_DECLARATION, fd->pos, MSG_CONSTRUCTOR_RETURN_TYPE);
     }
 
     /* a method is also dynamic when the one it overrides is */
@@ -13132,10 +13372,10 @@ static void check_modifiers(Compiler *c, Decl *d, FieldDecl *fd) {
     if (access & AC_OVERLOAD && is_ctor && !in_abstract)
         fail_modifier(c, access_pos(fd, AC_OVERLOAD), "overload", "constructor");
     if (access & AC_OVERLOAD && !(access & AC_EXTERN) && !(d->flags & DF_EXTERN))
-        FAIL(c, "INVALID_MODIFIER", access_pos(fd, AC_OVERLOAD),
+        FAIL(c, ERR_INVALID_MODIFIER, access_pos(fd, AC_OVERLOAD),
              "Invalid modifier: overload is only supported on extern functions");
     if (access & AC_ABSTRACT && fd->fn->body)
-        FAIL(c, "INVALID_MODIFIER", fd->pos, "Abstract methods may not have an expression");
+        FAIL(c, ERR_INVALID_MODIFIER, fd->pos, "Abstract methods may not have an expression");
 }
 
 /* The word for a declaration in "Duplicate ... field declaration". */
@@ -13169,7 +13409,7 @@ static void register_resolver(Compiler *c, Decl *d, Field *f, const FieldDecl *f
     bool reads = nargs == 2;
     Field **method = reads ? &d->res_read : &d->res_write;
     if (*method)
-        FAIL(c, "INVALID_DECLARATION", fd->pos,
+        FAIL(c, ERR_INVALID_DECLARATION, fd->pos,
              reads ? "Multiple resolve-read methods are not supported"
                    : "Multiple resolve-write methods are not supported");
     *method = f;
@@ -13191,11 +13431,10 @@ static void register_call(Compiler *c, Decl *d, Field *f) {
 static void register_operator(Compiler *c, Decl *d, Field *f, FieldDecl *fd, const Expr *pattern) {
     bool is_index = pattern->k == E_ARRAYDECL || pattern->k == E_ARRAY;
     if (fd->flags & AC_MACRO && (pattern->k == E_BINOP || pattern->k == E_UNOP))
-        FAIL(c, "INVALID_MODIFIER", access_pos(fd, AC_MACRO),
+        FAIL(c, ERR_INVALID_MODIFIER, access_pos(fd, AC_MACRO),
              "Invalid modifier: macro on operator function");
     if (fd->flags & AC_MACRO && is_index)
-        FAIL(c, "INVALID_MODIFIER", access_pos(fd, AC_MACRO),
-             "Invalid modifier: macro on array-access function");
+        FAIL(c, ERR_INVALID_MODIFIER, access_pos(fd, AC_MACRO), MSG_MACRO_ARRAY_ACCESS);
     if (is_index) {
         VPUSH(CA(c), &d->arr, f);
         return;
@@ -13204,9 +13443,9 @@ static void register_operator(Compiler *c, Decl *d, Field *f, FieldDecl *fd, con
     switch (pattern->k) {
     case E_BINOP:
         if (pattern->op == OP_ASSIGN)
-            FAIL(c, "OPERATOR_TYPE", fd->pos, "Assignment overloading is not supported");
+            FAIL(c, ERR_OPERATOR_TYPE, fd->pos, "Assignment overloading is not supported");
         if (pattern->op == OP_NULL_COAL)
-            FAIL(c, "OPERATOR_TYPE", fd->pos, "Null coalescing overloading is not supported");
+            FAIL(c, ERR_OPERATOR_TYPE, fd->pos, "Null coalescing overloading is not supported");
         VPUSH(CA(c), &d->ops, op);
         return;
     case E_UNOP:
@@ -13221,7 +13460,7 @@ static void register_operator(Compiler *c, Decl *d, Field *f, FieldDecl *fd, con
         register_call(c, d, f);
         return;
     case E_TERNARY:
-        FAIL(c, "OPERATOR_TYPE", fd->pos, "Ternary overloading is not supported");
+        FAIL(c, ERR_OPERATOR_TYPE, fd->pos, "Ternary overloading is not supported");
     default:
         return;
     }
@@ -13234,26 +13473,25 @@ static void register_ops(Compiler *c, Decl *d, Field *f, FieldDecl *fd) {
         const char *name = m->name->s;
         if (!strcmp(name, ":from")) {
             if (!is_static)
-                FAIL(c, "ABSTRACT_TYPE", fd->pos, "@:from cast functions must be static");
+                FAIL(c, ERR_ABSTRACT_TYPE, fd->pos, MSG_ABSTRACT_FROM_STATIC);
             if (fd->kind == FD_FUN && !fd->fn->was_macro && !takes_args(fd->fn, 1))
-                FAIL(c, "ABSTRACT_TYPE", fd->pos,
+                FAIL(c, ERR_ABSTRACT_TYPE, fd->pos,
                      "@:from cast functions must accept exactly one argument");
             AbsCast cast = {.f = f};
             VPUSH(CA(c), &d->from, cast);
         } else if (!strcmp(name, ":to")) {
             if (fd->kind == FD_FUN && !(d->flags & DF_MULTITYPE)) {
                 if (is_static && !takes_args(fd->fn, 1))
-                    FAIL(c, "ABSTRACT_TYPE", fd->pos,
+                    FAIL(c, ERR_ABSTRACT_TYPE, fd->pos,
                          "static @:to method should have one argument");
                 if (!is_static && !takes_args(fd->fn, 0))
-                    FAIL(c, "ABSTRACT_TYPE", fd->pos, "@:to method should have no arguments");
+                    FAIL(c, ERR_ABSTRACT_TYPE, fd->pos, "@:to method should have no arguments");
             }
             AbsCast cast = {.f = f};
             VPUSH(CA(c), &d->to, cast);
         } else if (!strcmp(name, ":arrayAccess")) {
             if (fd->flags & AC_MACRO)
-                FAIL(c, "INVALID_MODIFIER", access_pos(fd, AC_MACRO),
-                     "Invalid modifier: macro on array-access function");
+                FAIL(c, ERR_INVALID_MODIFIER, access_pos(fd, AC_MACRO), MSG_MACRO_ARRAY_ACCESS);
             VPUSH(CA(c), &d->arr, f);
         } else if (!strcmp(name, ":resolve")) {
             if (!d->res_read)
@@ -13378,7 +13616,7 @@ static int field_flags(Compiler *c, Decl *d, const Field *f, bool enum_value) {
         flags |= FF_ISVAR;
     if (meta_has(fd->meta, ":generic")) {
         if (fd->kind == FD_FUN && !fd->fn->params.n)
-            FAIL(c, "GENERIC", fd->pos, "Generic functions must have type parameters");
+            FAIL(c, ERR_GENERIC, fd->pos, MSG_GENERIC_WITHOUT_PARAMS);
         flags |= FF_GENERIC;
     }
     if (meta_has(fd->meta, ":optional"))
@@ -13443,22 +13681,21 @@ static void set_up_method(Compiler *c, Scope *outer, Decl *d, Field *f) {
     f->write = f->meth == M_DYNAMIC ? ACC_NORMAL : ACC_NEVER;
 
     if (is_ctor && d->k == D_INTERFACE)
-        FAIL(c, "INVALID_DECLARATION", fd->pos, "An interface cannot have a constructor");
+        FAIL(c, ERR_INVALID_DECLARATION, fd->pos, MSG_INTERFACE_CONSTRUCTOR);
     if (is_ctor && access & AC_STATIC)
-        FAIL(c, "INVALID_MODIFIER", fd->pos, "Invalid modifier: static on constructor");
+        FAIL(c, ERR_INVALID_MODIFIER, fd->pos, "Invalid modifier: static on constructor");
     if (d->k == D_ABSTRACT && !fn->body && !fn->was_macro && !(d->flags & DF_STD)) {
         if (access & AC_INLINE)
-            FAIL(c, "INVALID_DECLARATION", fd->pos, "Inline functions must have an expression");
+            FAIL(c, ERR_INVALID_DECLARATION, fd->pos, "Inline functions must have an expression");
         if (!fn->ret && !is_ctor)
-            FAIL(c, "INVALID_DECLARATION", fd->pos,
+            FAIL(c, ERR_INVALID_DECLARATION, fd->pos,
                  "Functions without expressions must have an explicit return type");
     }
     if (fn->body && d->k == D_INTERFACE && !(access & (AC_STATIC | AC_MACRO)))
-        FAIL(c, "INVALID_DECLARATION", fd->pos, "An interface method cannot have a body");
+        FAIL(c, ERR_INVALID_DECLARATION, fd->pos, MSG_INTERFACE_BODY);
     if (is_ctor && fn->ret && d->k != D_ABSTRACT &&
         !(fn->ret->k == CT_PATH && !strcmp(fn->ret->path.name->s, "Void")))
-        FAIL(c, "INVALID_DECLARATION", fn->ret->pos,
-             "A class constructor can't have a return type");
+        FAIL(c, ERR_INVALID_DECLARATION, fn->ret->pos, MSG_CONSTRUCTOR_RETURN_TYPE);
     check_no_defaults(c, &fd->fn->params);
     load_method_params(c, outer, d, f);
 }
@@ -13471,11 +13708,12 @@ static void set_up_variable(Compiler *c, Decl *d, Field *f, bool enum_value) {
     f->read = f->write = ACC_NORMAL;
     if (access & AC_INLINE && !enum_value) {
         if (!is_static && d->k == D_ABSTRACT)
-            FAIL(c, "ABSTRACT_FIELD", fd->pos, "Cannot declare member variable in abstract");
+            FAIL(c, ERR_ABSTRACT_FIELD, fd->pos, MSG_FIELD_OF_ABSTRACT);
         if (!is_static)
-            FAIL(c, "INVALID_MODIFIER", fd->pos, "Invalid modifier: inline on non-static variable");
+            FAIL(c, ERR_INVALID_MODIFIER, fd->pos,
+                 "Invalid modifier: inline on non-static variable");
         if (!fd->init)
-            FAIL(c, "INLINE", fd->pos, "Inline variable must be initialized");
+            FAIL(c, ERR_INLINE, fd->pos, "Inline variable must be initialized");
     }
     if (access & AC_INLINE || enum_value) {
         f->read = ACC_INLINE;
@@ -13487,34 +13725,35 @@ static void set_up_variable(Compiler *c, Decl *d, Field *f, bool enum_value) {
         f->read = property_accessor(c, fd, false);
         f->write = property_accessor(c, fd, true);
         if (access & AC_INLINE)
-            FAIL(c, "INVALID_MODIFIER", access_pos(fd, AC_INLINE),
+            FAIL(c, ERR_INVALID_MODIFIER, access_pos(fd, AC_INLINE),
                  "Invalid accessor 'inline' for property %s", fd->name->s);
         if (f->read == ACC_NEVER && f->write == ACC_NEVER)
-            FAIL(c, "INVALID_DECLARATION", fd->pos, "%s: Unsupported property combination",
+            FAIL(c, ERR_INVALID_DECLARATION, fd->pos, "%s: Unsupported property combination",
                  fd->name->s);
         if (d->k == D_ABSTRACT && !is_static && f->flags & FF_ISVAR)
-            FAIL(c, "INVALID_DECLARATION", fd->pos, "Abstract properties cannot be real variables");
+            FAIL(c, ERR_INVALID_DECLARATION, fd->pos,
+                 "Abstract properties cannot be real variables");
     }
 
     if (fd->init)
         f->flags |= FF_HAS_INIT;
     if (fd->kind == FD_VAR && access & AC_FINAL && is_static && !fd->init &&
         !(f->flags & FF_EXTERN) && d->k != D_INTERFACE && !(d->flags & DF_STD))
-        FAIL(c, "UNINITIALIZED", d->flags & DF_MODULE_FIELDS ? access_pos(fd, AC_FINAL) : fd->pos,
+        FAIL(c, ERR_UNINITIALIZED, d->flags & DF_MODULE_FIELDS ? access_pos(fd, AC_FINAL) : fd->pos,
              "Static final variable must be initialized");
     if (d->k == D_INTERFACE && fd->init)
-        FAIL(c, "INVALID_DECLARATION", fd->init->pos, "Initialization on field of interface");
+        FAIL(c, ERR_INVALID_DECLARATION, fd->init->pos, "Initialization on field of interface");
     if (d->k == D_ABSTRACT && !enum_value && !is_static && fd->kind == FD_VAR)
-        FAIL(c, "ABSTRACT_FIELD", fd->pos, "Cannot declare member variable in abstract");
+        FAIL(c, ERR_ABSTRACT_FIELD, fd->pos, MSG_FIELD_OF_ABSTRACT);
 
     if (fd->type || fd->init || enum_value)
         return;
     if (!(d->flags & DF_STD) && fd->kind == FD_PROP)
-        FAIL(c, "INVALID_DECLARATION", fd->pos, "Property requires type-hint or initialization");
+        FAIL(c, ERR_INVALID_DECLARATION, fd->pos, "Property requires type-hint or initialization");
     if (!(d->flags & DF_STD) && fd->kind == FD_VAR)
-        FAIL(c, "INVALID_DECLARATION", fd->npos, "Variable requires type-hint or initialization");
+        FAIL(c, ERR_INVALID_DECLARATION, fd->npos, "Variable requires type-hint or initialization");
     if (f->flags & FF_EXTERN || d->k == D_INTERFACE)
-        FAIL(c, "INVALID_DECLARATION", fd->pos, "Type required for extern classes and interfaces");
+        FAIL(c, ERR_INVALID_DECLARATION, fd->pos, MSG_EXTERN_TYPE_REQUIRED);
 }
 
 /* Makes the field that a declaration describes. Its type waits for build_signature(). `enum_value`
@@ -13543,15 +13782,14 @@ static Field *build_field(Compiler *c, Decl *d, FieldDecl *fd, bool enum_value) 
     if (fd->kind == FD_FUN && fd->fn->body && !(fd->flags & (AC_INLINE | AC_MACRO)) &&
         (f->flags & FF_EXTERN || d->k == D_INTERFACE)) {
         Scope here = {.mod = d->mod, .cls = d, .field = f};
-        warn(c, &here, "WExternWithExpr", fd->pos,
+        warn(c, &here, WARN_EXTERN_WITH_EXPR, fd->pos,
              "Extern non-inline function may not have an expression");
     }
     if (d->k == D_INTERFACE && fd->flags & AC_STATIC) {
         if (fd->kind == FD_FUN && !fd->fn->ret)
-            FAIL(c, "INVALID_DECLARATION", fd->pos,
-                 "Type required for extern classes and interfaces");
+            FAIL(c, ERR_INVALID_DECLARATION, fd->pos, MSG_EXTERN_TYPE_REQUIRED);
         if (!(fd->kind == FD_FUN && fd->fn->was_macro) && !(d->flags & (DF_EXTERN | DF_STD)))
-            FAIL(c, "INVALID_DECLARATION", fd->pos,
+            FAIL(c, ERR_INVALID_DECLARATION, fd->pos,
                  "You can only declare static fields in extern interfaces");
     }
     f->scope = scope_new(c, d->mod, d, f, tp_push(c, &f->params, outer->tps));
@@ -13570,8 +13808,8 @@ static void warn_old_metas(Compiler *c, Decl *d, FieldDecl *fd) {
         else if (!strcmp(m->name->s, ":extern"))
             keyword = "extern";
         if (keyword)
-            warn(c, &here, "WDeprecated", m->pos, "`@:%s` is deprecated in favor of `%s`", keyword,
-                 keyword);
+            warn(c, &here, WARN_DEPRECATED, m->pos, "`@:%s` is deprecated in favor of `%s`",
+                 keyword, keyword);
     }
 }
 
@@ -13605,9 +13843,7 @@ static void check_inherited_name(Compiler *c, const Decl *d, const Field *f, con
         up = up->super->i.d;
         for (int i = 0; i < up->fields.n; i++) {
             if (up->fields.v[i]->name == fd->name)
-                FAIL(c, "DUPLICATE_FIELD", fd->pos,
-                     "Same field name can't be used for both static and instance : %s",
-                     fd->name->s);
+                FAIL(c, ERR_DUPLICATE_FIELD, fd->pos, MSG_FIELD_STATIC_AND_MEMBER, fd->name->s);
         }
     }
 }
@@ -13634,9 +13870,9 @@ static void add_same_name(Compiler *c, Decl *d, Field *f, FieldDecl *fd, Field *
     }
     if (f->flags & FF_OVERLOAD && !((prev->flags ^ f->flags) & FF_STATIC) && prev->ast) {
         if (prev->kind == F_METHOD)
-            FAIL(c, "INVALID_MODIFIER", prev->ast->pos,
+            FAIL(c, ERR_INVALID_MODIFIER, prev->ast->pos,
                  "Overloaded methods must have 'overload' accessor");
-        FAIL(c, "DUPLICATE_FIELD", prev->ast->pos,
+        FAIL(c, ERR_DUPLICATE_FIELD, prev->ast->pos,
              "Cannot declare a variable with same name as a method");
     }
     /* "@:op(A + B) function add(b:Int):Int;" only names an operation of the underlying type */
@@ -13646,10 +13882,9 @@ static void add_same_name(Compiler *c, Decl *d, Field *f, FieldDecl *fd, Field *
         return;
     }
     if (d->k == D_CLASS && !(d->flags & DF_MODULE_FIELDS) && (prev->flags ^ f->flags) & FF_STATIC)
-        FAIL(c, "DUPLICATE_FIELD", fd->pos,
-             "Same field name can't be used for both static and instance : %s", fd->name->s);
+        FAIL(c, ERR_DUPLICATE_FIELD, fd->pos, MSG_FIELD_STATIC_AND_MEMBER, fd->name->s);
     const Atom *where = d->flags & DF_MODULE_FIELDS ? d->mod->path : d->path;
-    FAIL(c, "DUPLICATE_FIELD", fd->npos, "Duplicate %s field declaration : %s.%s", type_kind(d),
+    FAIL(c, ERR_DUPLICATE_FIELD, fd->npos, "Duplicate %s field declaration : %s.%s", type_kind(d),
          where->s, fd->name->s);
 }
 
@@ -13662,15 +13897,15 @@ static void add_field(Compiler *c, Decl *d, Field *f, FieldDecl *fd) {
         else if (fd->flags & AC_OVERLOAD)
             VPUSH(CA(c), &d->ctor->overloads, f);
         else
-            FAIL(c, "DUPLICATE_FIELD", fd->pos, "Duplicate constructor");
+            FAIL(c, ERR_DUPLICATE_FIELD, fd->pos, "Duplicate constructor");
         f->flags &= ~FF_STATIC;
         return;
     }
     if (d->k == D_CLASS && fd->kind == FD_FUN && f->flags & FF_STATIC &&
         !strcmp(fd->name->s, "__init__")) {
         if (d->init)
-            FAIL(c, "DUPLICATE_FIELD", fd->npos, "Duplicate class field declaration : %s.__init__",
-                 decl_str(d));
+            FAIL(c, ERR_DUPLICATE_FIELD, fd->npos,
+                 "Duplicate class field declaration : %s.__init__", decl_str(d));
         d->init = f;
         return;
     }
@@ -13696,7 +13931,7 @@ static void build_each(Compiler *c, Decl *d, Made *made) {
     macro_build(c, d, decl_scope(c, d));
     const TypeDecl *td = d->ast;
     if (d->k == D_CLASS && !(d->flags & DF_STD) && meta_has(d->meta, ":macro"))
-        FAIL(c, "METADATA", d->pos, "Macro classes are no longer allowed in haxe 3");
+        FAIL(c, ERR_METADATA, d->pos, "Macro classes are no longer allowed in haxe 3");
     if (d->k == D_ABSTRACT && !(d->flags & DF_STD))
         check_abstract_members(c, d);
     if (d->flags & DF_ENUM_ABSTRACT)
@@ -13762,7 +13997,7 @@ static void build_enum(Compiler *c, Decl *d) {
         EnumCtorDecl *cd = td->ctors.v[i];
         for (int k = 0; k < d->statics.n; k++) {
             if (d->statics.v[k]->name == cd->name)
-                FAIL(c, "DUPLICATE_FIELD", cd->npos, "Duplicate constructor %s", cd->name->s);
+                FAIL(c, ERR_DUPLICATE_FIELD, cd->npos, "Duplicate constructor %s", cd->name->s);
         }
         Field *f = new_field(c, cd->name, NULL, cd->pos, F_CTOR);
         f->npos = cd->npos;
@@ -13794,7 +14029,7 @@ static void build_enum_ctor(Compiler *c, Field *f) {
         ret = load_ctype(c, s, cd->ret);
         Type *r = ty_follow(c, ret);
         if (r->k != TY_INST || r->i.d != d)
-            FAIL(c, "TYPE_MISMATCH", cd->ret->pos,
+            FAIL(c, ERR_TYPE_MISMATCH, cd->ret->pos,
                  "Explicit enum type must be of the same enum type");
     }
     if (!cd->args.n) {
@@ -13808,15 +14043,15 @@ static void build_enum_ctor(Compiler *c, Field *f) {
         const FunArg *arg = &cd->args.v[i];
         for (int k = 0; k < i; k++) {
             if (args[k].name == arg->name)
-                FAIL(c, "DUPLICATE_NAME", cd->pos, "Duplicate argument `%s` in enum constructor %s",
-                     arg->name->s, cd->name->s);
+                FAIL(c, ERR_DUPLICATE_NAME, cd->pos,
+                     "Duplicate argument `%s` in enum constructor %s", arg->name->s, cd->name->s);
         }
         args[i].name = arg->name;
         args[i].opt = arg->opt;
         args[i].t = load_ctype(c, s, arg->type);
         Type *r = ty_resolve(args[i].t);
         if (r->k == TY_INST && r->i.d == c->d_void)
-            FAIL(c, "INVALID_VALUE", arg->type->pos,
+            FAIL(c, ERR_INVALID_VALUE, arg->type->pos,
                  "Arguments of type Void are not allowed in enum constructors");
         if (arg->opt)
             args[i].t = ty_null(c, args[i].t);
@@ -13852,7 +14087,7 @@ static void ensure_param(Compiler *c, Decl *d) {
     for (int i = 0; i < d->cons_ast.n; i++) {
         Type *t = load_ctype(c, d->scope, d->cons_ast.v[i]);
         if (is_constrained_by(c, t, d, 0))
-            FAIL(c, "RECURSIVE_TYPE", d->pos, "Recursive constraint parameter is not allowed");
+            FAIL(c, ERR_RECURSIVE_TYPE, d->pos, "Recursive constraint parameter is not allowed");
         VPUSH(CA(c), &d->cons, t);
     }
 }
@@ -13875,7 +14110,7 @@ static void typedef_header(Compiler *c, Decl *d) {
     Type *target = load_ctype(c, decl_scope(c, d), d->ast->type);
     Type *r = ty_resolve(target);
     if (r->k == TY_INST && r->i.d == d) {
-        fail_late(c, "RECURSIVE_TYPE", d->pos, "Recursive typedef is not allowed");
+        fail_late(c, ERR_RECURSIVE_TYPE, d->pos, MSG_RECURSIVE_TYPEDEF);
         target = c->t_dyn;
     }
     Pos first = d->pos;
@@ -13887,7 +14122,7 @@ static void typedef_header(Compiler *c, Decl *d) {
             first = next->pos;
         r = ty_resolve(next->under);
         if (r->k == TY_INST && r->i.d == d)
-            FAIL(c, "RECURSIVE_TYPE", first, "Recursive typedef is not allowed");
+            FAIL(c, ERR_RECURSIVE_TYPE, first, MSG_RECURSIVE_TYPEDEF);
     }
     d->under = target;
 }
@@ -13927,7 +14162,7 @@ static TypePath using_path(Compiler *c, Expr *e) {
 static void add_type_usings(Compiler *c, Decl *d, Expr *e) {
     if (e->k != E_IDENT && e->k != E_FIELD) {
         if (!(d->flags & DF_STD))
-            FAIL(c, "METADATA", e->pos, "dot path expected");
+            FAIL(c, ERR_METADATA, e->pos, "dot path expected");
         return;
     }
     TypePath tp = using_path(c, e);
@@ -13951,7 +14186,7 @@ static void add_type_usings(Compiler *c, Decl *d, Expr *e) {
     if (!source) {
         if (d->flags & DF_STD)
             return;
-        FAIL(c, "TYPE_NOT_FOUND", e->pos, "Type not found : %s", expr_text(c, e));
+        FAIL(c, ERR_TYPE_NOT_FOUND, e->pos, MSG_TYPE_NOT_FOUND, expr_text(c, e));
     }
     for (int i = 0; i < source->types.n; i++) {
         if (source->types.v[i] != type && !(source->types.v[i]->flags & DF_PRIVATE))
@@ -14013,7 +14248,7 @@ static void ensure(Compiler *c, Decl *d, int phase) {
             end_declaration(c, trying);
             hx_leave(c->k);
             if (d->k == D_TYPEDEF)
-                FAIL(c, "RECURSIVE_TYPE", d->pos, "Recursive typedef is not allowed");
+                FAIL(c, ERR_RECURSIVE_TYPE, d->pos, MSG_RECURSIVE_TYPEDEF);
             return;
         }
         c->importing++;
@@ -14160,7 +14395,7 @@ static void build_variable_type(Compiler *c, Field *f) {
         f->type = load_ctype(c, f->scope, fd->type);
         Type *r = ty_follow(c, f->type);
         if (r->k == TY_INST && r->i.d == c->d_void)
-            FAIL(c, "INVALID_VALUE", fd->pos, "Fields of type Void are not allowed");
+            FAIL(c, ERR_INVALID_VALUE, fd->pos, MSG_FIELD_VOID);
     } else if (f->flags & FF_ENUM_VALUE) {
         /* The implicit A<T,...> annotation forwards types, never constant expressions. */
         for (int i = 0; i < d->params.n; i++)
@@ -14197,18 +14432,17 @@ static Type *accessor_property_type(Compiler *c, Field *f) {
 /* haxe.Rest<T> stands at the end, without a default value and without a question mark. */
 static void check_rest_arg(Compiler *c, const FunArg *arg, Type *t, bool is_last) {
     if (arg->opt)
-        FAIL(c, "INVALID_DECLARATION", arg->pos, "Rest argument cannot be optional");
+        FAIL(c, ERR_INVALID_DECLARATION, arg->pos, MSG_REST_OPTIONAL);
     if (arg->value) {
         Type *found = literal_type_typeload(c, arg->value);
         if (found)
-            FAIL(c, "TYPE_MISMATCH", arg->value->pos, "%s should be %s", ty_str(c, found),
+            FAIL(c, ERR_TYPE_MISMATCH, arg->value->pos, MSG_TYPE_SHOULD_BE, ty_str(c, found),
                  ty_str(c, t));
-        FAIL(c, "INVALID_DECLARATION", arg->value->pos,
-             "Rest argument cannot have default value");
+        FAIL(c, ERR_INVALID_DECLARATION, arg->value->pos,
+             MSG_REST_DEFAULT);
     }
     if (!is_last)
-        FAIL(c, "INVALID_DECLARATION", arg->pos,
-             "Rest should only be used for the last function argument");
+        FAIL(c, ERR_INVALID_DECLARATION, arg->pos, MSG_REST_NOT_LAST);
 }
 
 /* The type of one argument: as written, from the property of an accessor, from a literal as default
@@ -14226,8 +14460,7 @@ static void build_argument(Compiler *c, Field *f, int index, Type *property, boo
     else {
         out->t = arg->value ? literal_type_typeload(c, arg->value) : NULL;
         if (strict && !out->t)
-            FAIL(c, "INVALID_DECLARATION", arg->pos,
-                 "Type required for extern classes and interfaces");
+            FAIL(c, ERR_INVALID_DECLARATION, arg->pos, MSG_EXTERN_TYPE_REQUIRED);
         if (!out->t) {
             out->t = ty_mono(c);
             f->incomplete = true;
@@ -14303,7 +14536,7 @@ static Type *build_method_type(Compiler *c, Field *f) {
         ret = c->t_void;
     else {
         if (strict || f->flags & FF_ABSTRACT)
-            FAIL(c, "INVALID_DECLARATION", fd->pos, "Type required for %s",
+            FAIL(c, ERR_INVALID_DECLARATION, fd->pos, "Type required for %s",
                  f->flags & FF_ABSTRACT ? "abstract functions" : "extern classes and interfaces");
         ret = ty_mono(c);
         f->incomplete = true;
@@ -14353,8 +14586,7 @@ static Type *field_type(Compiler *c, Field *f) {
     if (f->sig == SIG_NONE)
         resolve_signature(c, f);
     if (!f->type)
-        FAIL(c, "RECURSIVE_TYPE", f->npos,
-             "Loop found in cascading signatures definitions. Please change order/import");
+        FAIL(c, ERR_RECURSIVE_TYPE, f->npos, MSG_SIGNATURE_LOOP);
     if (f->body == BODY_NONE && f->owner && f->ast) {
         /* reading a field types its body or value first */
         bool early = has_untyped_body(f) && c->bodies && c->depth_typing < 90 &&
@@ -14491,7 +14723,7 @@ static void check_bounds(Compiler *c) {
                 char *why = unify_message(c, &code);
                 c->ue.n = 0;
                 const TypeArg *written = &tp->params.v[i];
-                FAIL(c, "CONSTRAINT", written->t ? written->t->pos : written->e->pos,
+                FAIL(c, ERR_CONSTRAINT, written->t ? written->t->pos : written->e->pos,
                      "Constraint check failure for %s.%s\n%s", d->name->s, param->name->s, why);
             }
         }
@@ -14907,8 +15139,8 @@ static Var *add_local(Compiler *c, Atom *name, Type *t, Pos p) {
     bool may_shadow = name->s[0] == '`' || !strcmp(name->s, "_");
     const Var *old = may_shadow ? NULL : lookup_local(c, name);
     if (old) {
-        warn(c, c->sc, "WVarShadow", p, "This variable shadows a previously declared variable");
-        warn(c, c->sc, "WVarShadow", old->pos, "... Previous variable was here");
+        warn(c, c->sc, WARN_VAR_SHADOW, p, "This variable shadows a previously declared variable");
+        warn(c, c->sc, WARN_VAR_SHADOW, old->pos, "... Previous variable was here");
     }
     return add_arg(c, name, t, p);
 }
@@ -14951,7 +15183,7 @@ static TExpr *fixed_var(Compiler *c, TExpr *init, TExpr **decl) {
 static TExpr *call_static(Compiler *c, Decl *d, const char *name, TExpr **args, int n, Pos p) {
     Field *f = decl_static(c, d, ATOM(c, name));
     if (!f)
-        FAIL(c, "FIELD_NOT_FOUND", p, "Class<%s> has no field %s", decl_str(d), name);
+        FAIL(c, ERR_FIELD_NOT_FOUND, p, "Class<%s> has no field %s", decl_str(d), name);
     Type *ft = ty_follow(c, inst_method(c, f, NULL));
     for (int i = 0; i < n && i < ft->fn.n; i++)
         args[i] = coerce_raise(c, args[i], ft->fn.a[i].t, args[i]->pos);
@@ -14970,7 +15202,7 @@ static void check_value(Compiler *c, TExpr *e) {
         return; /* looked at after the macro */
     bool leaves = e->k == X_THROW || e->k == X_RETURN || e->k == X_BREAK || e->k == X_CONTINUE;
     if (is_void(c, e->t) && !leaves)
-        FAIL(c, "INVALID_VALUE", e->pos, "Cannot use Void as value");
+        FAIL(c, ERR_INVALID_VALUE, e->pos, MSG_VOID_AS_VALUE);
 }
 
 /* ---- type parameters ---- */
@@ -15207,7 +15439,7 @@ static bool can_access(Compiler *c, Decl *d, Field *f, Type *host) {
 static void check_access_access(Compiler *c, Decl *d, Field *f, Type *host, Pos p) {
     if (can_access(c, d, f, host))
         return;
-    FAIL(c, "PRIVATE_ACCESS", p, "Cannot access private field %s", f->name->s);
+    FAIL(c, ERR_PRIVATE_ACCESS, p, "Cannot access private field %s", f->name->s);
 }
 
 static const char *cur_method(Compiler *c) {
@@ -15257,17 +15489,16 @@ static void check_method_use(Compiler *c, const Acc *a, int mode) {
     Field *f = a->f;
     if (mode != MODE_CALL && (meta_has(f->meta, ":noClosure") ||
                               (f->owner && meta_has(f->owner->meta, ":noClosure"))))
-        FAIL(c, "INVALID_VALUE", a->npos, "Method %s cannot be used as a value", f->name->s);
+        FAIL(c, ERR_INVALID_VALUE, a->npos, "Method %s cannot be used as a value", f->name->s);
     if (mode == MODE_SET && f->meth != M_DYNAMIC && !c->untyped)
-        FAIL(c, "READ_ONLY", a->npos,
+        FAIL(c, ERR_READ_ONLY, a->npos,
              "Cannot rebind this method : please use 'dynamic' before method declaration");
     if ((f->meth == M_MACRO || is_nested_macro(c, f)) && mode == MODE_GET)
-        FAIL(c, "MACRO_CONTEXT", a->npos, "Macro functions must be called immediately");
+        FAIL(c, ERR_MACRO_CONTEXT, a->npos, "Macro functions must be called immediately");
     if (a->super && f->meth == M_DYNAMIC)
-        FAIL(c, "INVALID_ACCESS", a->p, "Cannot call super.%s since it's a dynamic method",
-             f->name->s);
+        FAIL(c, ERR_INVALID_ACCESS, a->p, MSG_SUPER_DYNAMIC_METHOD, f->name->s);
     if (a->super && mode != MODE_CALL)
-        FAIL(c, "INVALID_ACCESS", a->npos, "Cannot create closure on super method");
+        FAIL(c, ERR_INVALID_ACCESS, a->npos, "Cannot create closure on super method");
 
     /* no function is left behind that a closure could hold */
     bool only_inlined = f->meth == M_INLINE && f->flags & FF_EXTERN && f->owner &&
@@ -15275,11 +15506,11 @@ static void check_method_use(Compiler *c, const Acc *a, int mode) {
                         !(f->flags & FF_STATIC && f->owner->flags & DF_EXTERN) &&
                         !meta_has(f->meta, ":runtime");
     if (mode == MODE_GET && only_inlined)
-        FAIL(c, "INLINE", a->p,
+        FAIL(c, ERR_INLINE, a->p,
              f->flags & FF_STATIC ? "Cannot create closure on @:extern inline method"
                                   : "Can't create closure on an extern inline member method");
     if (f->flags & FF_GENERIC && mode == MODE_GET)
-        FAIL(c, "GENERIC", a->npos, "Cannot create closure on generic function");
+        FAIL(c, ERR_GENERIC, a->npos, "Cannot create closure on generic function");
 }
 
 /* Validate the use of a member and record how it must be reached. visible_in is the class whose
@@ -15300,7 +15531,7 @@ static void finish_field_access(Compiler *c, Acc *a, int mode, Decl *visible_in)
     }
     bool calls_accessor = (set ? f->write : f->read) == ACC_CALL;
     if (a->super && !calls_accessor)
-        FAIL(c, "INVALID_ACCESS", a->npos,
+        FAIL(c, ERR_INVALID_ACCESS, a->npos,
              "Normal variables cannot be accessed with 'super', use 'this' instead");
 }
 
@@ -15322,14 +15553,14 @@ static bool has_private_rights(Compiler *c, Decl *d, Field *f) {
 static void check_bypass_used(Compiler *c, Expr *e, int before) {
     if (c->bypass > before) {
         c->bypass = before;
-        FAIL(c, "METADATA", e->meta->pos,
+        FAIL(c, ERR_METADATA, e->meta->pos,
              "Field access expression expected after @:bypassAccessor metadata");
     }
 }
 
 static void check_physical(Compiler *c, const Acc *a) {
     if (!field_is_physical(a->f))
-        FAIL(c, "INVALID_ACCESS", a->npos,
+        FAIL(c, ERR_INVALID_ACCESS, a->npos,
              "This field cannot be accessed because it is not a real variable");
 }
 
@@ -15388,11 +15619,11 @@ static void check_writable(Compiler *c, Acc *a) {
     if (f->write == ACC_NEVER || f->write == ACC_INLINE) {
         if (is_init_in_ctor(c, a))
             return;
-        FAIL(c, "READ_ONLY", a->npos, "This expression cannot be accessed for writing");
+        FAIL(c, ERR_READ_ONLY, a->npos, MSG_NOT_WRITABLE);
     }
     if (f->write == ACC_NO && !c->priv_access &&
         !has_private_rights(c, accessing_class(c, a), f))
-        FAIL(c, "READ_ONLY", a->npos, "This expression cannot be accessed for writing");
+        FAIL(c, ERR_READ_ONLY, a->npos, MSG_NOT_WRITABLE);
 }
 
 static void check_readable(Compiler *c, Acc *a) {
@@ -15401,7 +15632,7 @@ static void check_readable(Compiler *c, Acc *a) {
         return;
     if (f->read == ACC_NEVER || (f->read == ACC_NO && !c->priv_access &&
                                  !has_private_rights(c, accessing_class(c, a), f)))
-        FAIL(c, "INVALID_ACCESS", a->npos, "This expression cannot be accessed for reading");
+        FAIL(c, ERR_INVALID_ACCESS, a->npos, MSG_NOT_READABLE);
 }
 
 /* The end of a "has no field" message: a similar name that exists, or nothing. */
@@ -15556,7 +15787,7 @@ static Acc make_enum_ctor_access(Compiler *c, const FieldQuery *q, Decl *d, Fiel
     TExpr *e = tx_static(c, f, q->p);
     e->t = ft;
     if (q->mode == MODE_SET)
-        FAIL(c, "READ_ONLY", q->p, "This expression cannot be accessed for writing");
+        FAIL(c, ERR_READ_ONLY, q->p, MSG_NOT_WRITABLE);
     return make_access(A_EXPR, e, NULL, ft, q->p, q->np);
 }
 
@@ -15576,10 +15807,10 @@ static const char *impl_class_path(Compiler *c, Decl *d) {
 /* "Type.new" is a function that builds the object. */
 static Acc make_ctor_access(Compiler *c, const FieldQuery *q, Decl *d) {
     if (q->mode == MODE_SET)
-        FAIL(c, "INVALID_ACCESS", q->p, "Cannot set constructor");
+        FAIL(c, ERR_INVALID_ACCESS, q->p, "Cannot set constructor");
     if (q->mode == MODE_CALL) {
         const char *path = d->k == D_ABSTRACT ? impl_class_path(c, d) : d->path->s;
-        FAIL(c, "CONSTRUCTOR", q->p, "Cannot call constructor like this, use 'new %s()' instead",
+        FAIL(c, ERR_CONSTRUCTOR, q->p, "Cannot call constructor like this, use 'new %s()' instead",
              path);
     }
     TExpr *e = ctor_closure(c, d, q->p);
@@ -15593,7 +15824,7 @@ static bool try_static_member(Compiler *c, const FieldQuery *q, Anon *statics, A
     Decl *d = statics->of;
     Field *f = decl_static(c, d, q->name);
     if (f && f == find_cast_member(c, d, q->name))
-        FAIL(c, "INVALID_ACCESS", q->np, "Cannot access non-static abstract field statically");
+        FAIL(c, ERR_INVALID_ACCESS, q->np, MSG_ABSTRACT_FIELD_NOT_STATIC);
     if (f && f->kind == F_CTOR) {
         *out = make_enum_ctor_access(c, q, d, f);
         return true;
@@ -15612,7 +15843,7 @@ static bool try_static_member(Compiler *c, const FieldQuery *q, Anon *statics, A
     if (statics->status != AS_ABSTRACT)
         return false;
     if (decl_member(c, d, q->name))
-        FAIL(c, "INVALID_ACCESS", q->np, "Cannot access non-static abstract field statically");
+        FAIL(c, ERR_INVALID_ACCESS, q->np, MSG_ABSTRACT_FIELD_NOT_STATIC);
     if (!is_forwarded(d, ":forwardStatics", q->name))
         return false;
     Type *under = ty_follow(c, d->under);
@@ -15866,7 +16097,7 @@ static bool try_fallback_field(Compiler *c, const FieldQuery *q, TExpr *host, Ty
     if (d->k == D_ABSTRACT)
         return try_abstract_fallback(c, q, host, t, out, depth);
     if ((d->k == D_CLASS || d->k == D_INTERFACE) && decl_static(c, d, q->name))
-        FAIL(c, "INVALID_ACCESS", q->np, "Cannot access static field %s from a class instance",
+        FAIL(c, ERR_INVALID_ACCESS, q->np, "Cannot access static field %s from a class instance",
              q->name->s);
     return false;
 }
@@ -15902,7 +16133,7 @@ static bool try_abstract_fallback(Compiler *c, const FieldQuery *q, TExpr *host,
         return true;
     }
     if (!(f->flags & FF_ENUM_VALUE))
-        FAIL(c, "INVALID_ACCESS", q->np,
+        FAIL(c, ERR_INVALID_ACCESS, q->np,
              "Invalid call to static function %s through abstract instance", q->name->s);
     if (q->mode == MODE_SET)
         return false;
@@ -15948,7 +16179,7 @@ static Acc field_access(Compiler *c, TExpr *host, Atom *name, Pos p, Pos np, int
     if (!strcmp(name->s, "new")) {
         bool of_enum = host->t->k == TY_ANON && host->t->an->status == AS_ENUM;
         if (host->k != X_TYPE || of_enum)
-            FAIL(c, "CONSTRUCTOR", p, "Binding new is only allowed on class types");
+            FAIL(c, ERR_CONSTRUCTOR, p, "Binding new is only allowed on class types");
     }
     Acc a;
     if (try_field(c, host, name, p, np, mode, &a))
@@ -15958,12 +16189,13 @@ static Acc field_access(Compiler *c, TExpr *host, Atom *name, Pos p, Pos np, int
 
     Type *t = ty_follow(c, host->t);
     if (t->k == TY_ANON && t->an->status == AS_CLASS && decl_member(c, t->an->of, name))
-        FAIL(c, "INVALID_ACCESS", np, "Static access to instance field %s is not allowed", name->s);
+        FAIL(c, ERR_INVALID_ACCESS, np, "Static access to instance field %s is not allowed",
+             name->s);
     if (t->k == TY_INST && t->i.d->k == D_ABSTRACT && is_forwarded(t->i.d, ":forward", name))
         ty_under(c, t); /* an abstract defined through itself is the mistake to report */
     if (t->k == TY_INST && is_void(c, t))
-        FAIL(c, "FIELD_NOT_FOUND", np, "Void has no field %s", name->s);
-    FAIL_LATER(c, "FIELD_NOT_FOUND", np, "%s%s has no field %s%s", ty_str(c, host->t),
+        FAIL(c, ERR_FIELD_NOT_FOUND, np, "Void has no field %s", name->s);
+    FAIL_LATER(c, ERR_FIELD_NOT_FOUND, np, "%s%s has no field %s%s", ty_str(c, host->t),
                enum_params_text(c, t), name->s, suggest_field(c, host->t, name->s)->s);
     return dynamic_field(host, name, ty_mono(c), p, np);
 }
@@ -15974,9 +16206,9 @@ static Acc field_access(Compiler *c, TExpr *host, Atom *name, Pos p, Pos np, int
  * type is known to fit; until then the first place is kept in FnCtx.this_at. */
 static TExpr *this_expr(Compiler *c, Pos p) {
     if (c->in_default && c->sc->cls && c->sc->cls->k == D_ABSTRACT)
-        FAIL(c, "ABSTRACT_TYPE", p, "Cannot reference this abstract here");
+        FAIL(c, ERR_ABSTRACT_TYPE, p, "Cannot reference this abstract here");
     if (c->fn && c->fn->is_static)
-        FAIL(c, "INVALID_ACCESS", p, "Cannot access this from a static function");
+        FAIL(c, ERR_INVALID_ACCESS, p, "Cannot access this from a static function");
     for (FnCtx *f = c->fn; f; f = f->up) {
         if (f->in_init && !f->this_at.f)
             f->this_at = p;
@@ -16080,13 +16312,13 @@ static Acc access_this(Compiler *c, Pos p, int mode) {
     TExpr *e = this_expr(c, p);
     if (!c->this_var) {
         if (mode == MODE_SET)
-            FAIL(c, "READ_ONLY", p, "This expression cannot be accessed for writing");
+            FAIL(c, ERR_READ_ONLY, p, MSG_NOT_WRITABLE);
         return make_value_access(e, p);
     }
     if (mode == MODE_SET) {
         Field *f = c->sc->field;
         if (f->meth != M_INLINE && strcmp(f->name->s, "new"))
-            FAIL(c, "ABSTRACT_TYPE", p,
+            FAIL(c, ERR_ABSTRACT_TYPE, p,
                  "Abstract 'this' value can only be modified inside an inline function");
         f->flags |= FF_MOD_THIS;
         c->this_var->mutated = true;
@@ -16099,10 +16331,10 @@ static Acc access_this(Compiler *c, Pos p, int mode) {
 /* "abstract" is "this" under the type of the abstract itself. */
 static Acc access_abstract(Compiler *c, Pos p, int mode) {
     if (!c->sc->cls || c->sc->cls->k != D_ABSTRACT)
-        FAIL(c, "INVALID_MODIFIER", p,
+        FAIL(c, ERR_INVALID_MODIFIER, p,
              "Property 'abstract' is reserved and only available in abstracts");
     if (mode == MODE_SET)
-        FAIL(c, "READ_ONLY", p, "Property 'abstract' is read-only");
+        FAIL(c, ERR_READ_ONLY, p, "Property 'abstract' is read-only");
     TExpr *e = this_expr(c, p);
     e->t = c->sc->cls->self;
     return make_value_access(e, p);
@@ -16111,11 +16343,11 @@ static Acc access_abstract(Compiler *c, Pos p, int mode) {
 static Acc access_super(Compiler *c, Pos p) {
     Decl *d = c->sc->cls;
     if (!d || !d->super)
-        FAIL(c, "INVALID_ACCESS", p, "Current class does not have a superclass");
+        FAIL(c, ERR_INVALID_ACCESS, p, "Current class does not have a superclass");
     if (c->fn->is_static)
-        FAIL(c, "INVALID_ACCESS", p, "Cannot access super inside a static function");
+        FAIL(c, ERR_INVALID_ACCESS, p, "Cannot access super inside a static function");
     if (c->fn->up)
-        FAIL(c, "INVALID_ACCESS", p, "Cannot access super inside a local function");
+        FAIL(c, ERR_INVALID_ACCESS, p, "Cannot access super inside a local function");
     return make_value_access(tx(c, X_SUPER, d->super, p), p);
 }
 
@@ -16134,7 +16366,7 @@ static Acc access_null(Compiler *c, Pos p, int mode, WithType w) {
         e->t = ty_null(c, of);
     }
     if (mode == MODE_SET)
-        FAIL(c, "READ_ONLY", p, "This expression cannot be accessed for writing");
+        FAIL(c, ERR_READ_ONLY, p, MSG_NOT_WRITABLE);
     return make_value_access(e, p);
 }
 
@@ -16148,7 +16380,7 @@ static bool try_keyword(Compiler *c, const char *name, Pos p, int mode, WithType
         *out = access_super(c, p);
     } else if (!strcmp(name, "true") || !strcmp(name, "false")) {
         if (mode == MODE_SET)
-            FAIL(c, "READ_ONLY", p, "This expression cannot be accessed for writing");
+            FAIL(c, ERR_READ_ONLY, p, MSG_NOT_WRITABLE);
         *out = make_value_access(tx_bool(c, name[0] == 't', p), p);
     } else if (!strcmp(name, "null")) {
         *out = access_null(c, p, mode, w);
@@ -16165,7 +16397,7 @@ static Acc access_local(Compiler *c, Var *v, Pos p, int mode) {
         return a;
     }
     if (v->is_inline && mode != MODE_CALL)
-        FAIL(c, "INLINE", p,
+        FAIL(c, ERR_INLINE, p,
              mode == MODE_SET ? "Cannot set inline closure"
                               : "Cannot create closure on inline closure");
     TExpr *e = tx_local(c, v, p);
@@ -16183,7 +16415,7 @@ static bool try_own_member(Compiler *c, Decl *cls, Atom *name, Pos p, int mode, 
         if (!decl_member(c, cls, name) && !find_cast_member(c, cls, name))
             return false;
         if (is_static)
-            FAIL(c, "INVALID_ACCESS", p, "Cannot access non-static field %s from static method",
+            FAIL(c, ERR_INVALID_ACCESS, p, "Cannot access non-static field %s from static method",
                  name->s);
         self = this_expr(c, p);
     } else {
@@ -16306,24 +16538,24 @@ static bool expected_ctor(Compiler *c, Expr *f, WithType w, Acc *out) {
 static _Noreturn void fail_unknown_ident(Compiler *c, Atom *name, Pos p, WithType w, bool more) {
     Decl *cls = c->sc->cls;
     if (cls && c->fn && c->fn->is_static && cls->k == D_CLASS && decl_member(c, cls, name))
-        FAIL(c, "INVALID_ACCESS", p, "Cannot access %s in static function", name->s);
+        FAIL(c, ERR_INVALID_ACCESS, p, "Cannot access %s in static function", name->s);
 
     Decl *want = w.k == W_TYPE ? expected_enum(c, w.t) : NULL;
     if (want) {
         VEC(Atom *) names = {0};
         for (int i = 0; i < want->statics.n; i++)
             VPUSH(CA(c), &names, want->statics.v[i]->name);
-        FAIL(c, "NAME_UNKNOWN", p, "Identifier '%s' is not part of %s%s%s", name->s, decl_str(want),
-             suggest_name(c, name->s, names.v, names.n), arg_note(c));
+        FAIL(c, ERR_NAME_UNKNOWN, p, "Identifier '%s' is not part of %s%s%s", name->s,
+             decl_str(want), suggest_name(c, name->s, names.v, names.n), arg_note(c));
     }
     if (!lower_ident(name->s)) {
         Module *m = load_module(c, name, p, false);
         if (m && !find_module_type(m, name))
-            FAIL(c, "TYPE_NOT_FOUND", p, "Module %s does not define type %s", m->path->s, name->s);
+            FAIL(c, ERR_TYPE_NOT_FOUND, p, MSG_MODULE_LACKS_TYPE, m->path->s, name->s);
     }
     if (more && name->s[0] >= 'A' && name->s[0] <= 'Z')
-        fail_unknown(c, "TYPE_NOT_FOUND", p, "Type not found :", name->s);
-    fail_unknown(c, "NAME_UNKNOWN", p, "Unknown identifier :", name->s);
+        fail_unknown(c, ERR_TYPE_NOT_FOUND, p, MSG_TYPE_NOT_FOUND_PREFIX, name->s);
+    fail_unknown(c, ERR_NAME_UNKNOWN, p, "Unknown identifier :", name->s);
 }
 
 /* ---- dotted paths ---- */
@@ -16482,7 +16714,7 @@ static Decl *resolve_packaged_type(Compiler *c, Expr **parts, int n, int *used) 
         if (d)
             return d;
         bool names_type = at + 1 < n && !lower_ident(parts[at + 1]->name->s);
-        FAIL(c, "TYPE_NOT_FOUND", p, "Module %s does not define type %s", m->path->s,
+        FAIL(c, ERR_TYPE_NOT_FOUND, p, MSG_MODULE_LACKS_TYPE, m->path->s,
              names_type ? parts[at + 1]->name->s : parts[at]->name->s);
     }
     Decl *d = visible_type(c->sc, path);
@@ -16501,22 +16733,20 @@ static Decl *resolve_packaged_type(Compiler *c, Expr **parts, int n, int *used) 
 static Acc make_type_access(Compiler *c, Decl *d, Pos p, int mode, bool whole) {
     if (d->k == D_PARAM) {
         if (!meta_has(d->meta, ":const") && !(d->flags & DF_CONST_PARAM))
-            FAIL(c, "TYPE_NOT_FOUND", p,
-                 "Only @:const type parameters on @:generic classes can be used as value");
+            FAIL(c, ERR_TYPE_NOT_FOUND, p, MSG_GENERIC_CONST_VALUE);
         TExpr *e = tx(c, X_TYPE, d->self, p);
         e->d = d;
         return make_value_access(e, p);
     }
     if (d->flags & DF_PRIVATE && !(d->flags & DF_MODULE_FIELDS) && d->mod != c->sc->mod &&
         !c->priv_access && !(c->sc->cls && meta_has(c->sc->cls->meta, ":access")))
-        FAIL(c, "PRIVATE_ACCESS", p, "Cannot access private type %s in module %s", d->name->s,
-             d->mod->path->s);
+        FAIL(c, ERR_PRIVATE_ACCESS, p, MSG_PRIVATE_TYPE, d->name->s, d->mod->path->s);
 
     if (d->generic_build) {
         Type *t = macro_generic(c, d, ty_inst_monos(c, d), NULL, -1, c->sc, p);
         t = ty_follow(c, t);
         if (t->k != TY_INST && t->k != TY_DYN)
-            FAIL(c, "INVALID_VALUE", p, "%s is not a value", decl_str(d));
+            FAIL(c, ERR_INVALID_VALUE, p, MSG_NOT_A_VALUE, decl_str(d));
         d = t->k == TY_DYN ? c->d_dynamic : t->i.d;
     }
     if (d->k == D_TYPEDEF) {
@@ -16526,15 +16756,15 @@ static Acc make_type_access(Compiler *c, Decl *d, Pos p, int mode, bool whole) {
         else if (t->k == TY_DYN && d->flags & DF_STD)
             d = c->d_dynamic;
         else
-            FAIL(c, "INVALID_VALUE", p, "%s is not a value", decl_str(d));
+            FAIL(c, ERR_INVALID_VALUE, p, MSG_NOT_A_VALUE, decl_str(d));
     }
     if (d == c->d_void)
-        FAIL(c, "INVALID_VALUE", p, "Void is not a value");
+        FAIL(c, ERR_INVALID_VALUE, p, "Void is not a value");
     if (d->k == D_ABSTRACT && d->flags & DF_CORE && !meta_has(d->meta, ":runtimeValue"))
-        FAIL(c, "INVALID_VALUE", p, "%s is not a value", decl_str(d));
+        FAIL(c, ERR_INVALID_VALUE, p, MSG_NOT_A_VALUE, decl_str(d));
     TExpr *e = type_type(c, d, p);
     if (whole && mode == MODE_SET && !c->op_target)
-        FAIL(c, "ASSIGN_TARGET", p, "Invalid assign");
+        FAIL(c, ERR_ASSIGN_TARGET, p, MSG_INVALID_ASSIGN);
     return make_value_access(e, p);
 }
 
@@ -16618,7 +16848,7 @@ static TExpr **prepend_arg(Compiler *c, TExpr *first, TExpr **args, int n) {
 static void check_keeps_this(Compiler *c, Field *f, Pos p, const char *message) {
     type_field_body(c, f);
     if (f->flags & FF_MOD_THIS)
-        FAIL(c, "READ_ONLY", p, "%s", message);
+        FAIL(c, ERR_READ_ONLY, p, "%s", message);
 }
 
 /* A method that reassigns "this" writes back through its receiver. Which ones do is only known once
@@ -16631,7 +16861,7 @@ static void note_receiver(Compiler *c, Field *f, TExpr *self, Pos p) {
     if ((final_local || final_field) && f->meth == M_INLINE)
         check_keeps_this(c, f, p,
                          final_local ? "Cannot modify abstract value of final local"
-                                     : "Cannot modify abstract value of final field");
+                                     : MSG_FINAL_ABSTRACT_VALUE);
 
     /* the result of a call or an operator is no place to write back to */
     TExpr *at = self;
@@ -16767,7 +16997,7 @@ static TExpr *call_accessor(Compiler *c, Acc *a, bool set, TExpr *value, Pos p) 
             callee->flag2 = CALL_SUPER;
     } else {
         if (a->impl || !a->e)
-            fail_unknown(c, "INVALID_ACCESS", p, "Could not resolve accessor", name->s);
+            fail_unknown(c, ERR_INVALID_ACCESS, p, "Could not resolve accessor", name->s);
         callee = tx(c, X_FIELD, c->t_dyn, p);
         callee->s = name;
         callee->a = a->e;
@@ -17022,7 +17252,7 @@ static _Noreturn void fail_not_enough_args(Compiler *c, Type *ft, int from, Pos 
     /* FAIL does not return: the text moves to the arena before the buffer is freed */
     char *s = arena_strndup(CA(c), buf_cstr(&b), strlen(buf_cstr(&b)));
     buf_free(&b);
-    FAIL(c, "CALL_ARITY", p, "%s", s);
+    FAIL(c, ERR_CALL_ARITY, p, "%s", s);
 }
 
 static const char *short_type(Compiler *c, Type *t) {
@@ -17033,7 +17263,7 @@ static const char *short_type(Compiler *c, Type *t) {
 _Noreturn static void fail_too_many_args(Compiler *c, const Expr *e) {
     if (e->k == E_MACRO && e->a)
         e = e->a;
-    FAIL(c, "CALL_ARITY", e->pos, "Too many arguments");
+    FAIL(c, ERR_CALL_ARITY, e->pos, MSG_TOO_MANY_ARGUMENTS);
 }
 
 static TExpr *type_arg_as(Compiler *c, Expr *e, Type *t) {
@@ -17275,7 +17505,7 @@ static bool recover(Compiler *c, void (*fn)(Compiler *, void *), void *ud) {
         return true;
     }
     TRY_END(c, fr);
-    if (c->k->unfinished > unfinished || !strcmp(c->k->diag.code, "LIMIT"))
+    if (c->k->unfinished > unfinished || !strcmp(c->k->diag.code, ERR_LIMIT))
         hx_rethrow(c->k);
     const bool saw_return = c->fn && c->fn == s.fn && c->fn->saw_return;
     restore_typer_state(c, &s);
@@ -17318,8 +17548,8 @@ static void try_arg(Compiler *c, void *ud) {
 
 /* Failures inside a nested call are final and never trigger argument skipping. */
 static bool is_final_failure(const char *code) {
-    return !strcmp(code, "CALL_ARITY") || !strcmp(code, "TYPE_NOT_FOUND") ||
-           !strcmp(code, "LIMIT") || !strncmp(code, "PARSE", 5);
+    return !strcmp(code, ERR_CALL_ARITY) || !strcmp(code, ERR_TYPE_NOT_FOUND) ||
+           !strcmp(code, ERR_LIMIT) || !strncmp(code, "PARSE", 5);
 }
 
 static bool is_rest_type_access(Compiler *c, Type *t) {
@@ -17348,7 +17578,7 @@ static TExpr *type_rest_args(Compiler *c, ExprVec *args, int from, Type *rest, P
     }
     for (int i = from; i < nargs; i++) { /* before any of them is typed */
         if (args->v[i]->k == E_UNOP && args->v[i]->op == OP_SPREAD)
-            FAIL(c, "TYPE_MISMATCH", args->v[i]->pos,
+            FAIL(c, ERR_TYPE_MISMATCH, args->v[i]->pos,
                  "Cannot spread arguments with additional rest arguments");
     }
     for (int i = from; i < nargs; i++) {
@@ -17384,7 +17614,7 @@ static bool needs_trailing_args(Compiler *c, Type *ft, int i, Pos p) {
         if (!param->opt && !is_rest_type_access(c, param->t))
             fail_not_enough_args(c, ft, i, p);
         if (param->opt && is_void(c, param->t))
-            FAIL(c, "INVALID_VALUE", p, "Cannot use Void as value");
+            FAIL(c, ERR_INVALID_VALUE, p, MSG_VOID_AS_VALUE);
         need |= !param->opt || pos_infos_type(c, param->t) || is_rest_type_access(c, param->t);
     }
     return need;
@@ -17687,7 +17917,7 @@ static TExpr *call_field(Compiler *c, Acc *a, Field *f, Type *ft, ExprVec *args,
         return tx_call(c, acc_get(c, a, WVAL), v, args->n, ty_mono(c), p);
     }
     if (ft->k != TY_FUN)
-        FAIL(c, "NOT_CALLABLE", p, "%s cannot be called", ty_str(c, ft));
+        FAIL(c, ERR_NOT_CALLABLE, p, "%s cannot be called", ty_str(c, ft));
 
     int n;
     if (a->k == A_EXT) {
@@ -17724,11 +17954,10 @@ static TExpr *call_field(Compiler *c, Acc *a, Field *f, Type *ft, ExprVec *args,
     if (a->super) {
         callee->flag2 = CALL_SUPER;
         if (f->flags & FF_ABSTRACT)
-            FAIL(c, "INVALID_ACCESS", p, "abstract method %s cannot be accessed directly",
+            FAIL(c, ERR_INVALID_ACCESS, p, "abstract method %s cannot be accessed directly",
                  f->name->s);
         if (f->meth == M_DYNAMIC)
-            FAIL(c, "INVALID_ACCESS", p, "Cannot call super.%s since it's a dynamic method",
-                 f->name->s);
+            FAIL(c, ERR_INVALID_ACCESS, p, MSG_SUPER_DYNAMIC_METHOD, f->name->s);
     }
     return widen_inline_result(c, tx_call(c, callee, v, n, ft->fn.ret, p), f);
 }
@@ -18022,7 +18251,7 @@ static void probe_args(Compiler *c, ExprVec *args) {
 /* Takes down why attempt() failed for one candidate. Leaves when no other candidate can help. */
 static void note_refusal(Compiler *c, Refusals *r) {
     const Diag *d = &c->k->diag;
-    if (!strcmp(d->code, "NAME_UNKNOWN"))
+    if (!strcmp(d->code, ERR_NAME_UNKNOWN))
         hx_rethrow(c->k); /* no other candidate would know the name */
     if (!r->n++) {
         r->first = *d;
@@ -18040,7 +18269,7 @@ static _Noreturn void fail_no_overload(Compiler *c, Refusals *r, ExprVec *args, 
     probe_args(c, args);
     if (r->n && !r->differ)
         rethrow_diag(c, &r->first);
-    FAIL(c, "OVERLOAD", p, "Could not find a suitable overload, reasons follow");
+    FAIL(c, ERR_OVERLOAD, p, "Could not find a suitable overload, reasons follow");
 }
 
 typedef VEC(Field *) FieldList;
@@ -18105,7 +18334,7 @@ static TExpr *call_overloaded(Compiler *c, Acc *a, ExprVec *args, Pos p) {
         if (fits.n > 1)
             best = find_best_overload(c, fits.v, fits.n, &tie);
         if (tie)
-            FAIL(c, "OVERLOAD", p, "Ambiguous overload, candidates follow");
+            FAIL(c, ERR_OVERLOAD, p, "Ambiguous overload, candidates follow");
         if (best < 0)
             fail_no_overload(c, &no, args, p);
         Cand *winner = &fits.v[best];
@@ -18152,7 +18381,7 @@ static _Noreturn void fail_missing_macro_args(Compiler *c, const Field *f, Type 
         all = hx_sprintf(c->k, "%s%s%s:%s", all, *all ? ", " : "", params[i].name->s,
                          any ? "Dynamic" : ty_str(c, t));
     }
-    FAIL(c, "CALL_ARITY", p, "Not enough arguments, expected %s", all);
+    FAIL(c, ERR_CALL_ARITY, p, "Not enough arguments, expected %s", all);
 }
 
 /* A macro called within a macro never runs. Only the number of its arguments is checked. */
@@ -18184,7 +18413,7 @@ static TExpr *call_nested_macro(Compiler *c, Acc *a, ExprVec *args, Pos p) {
 static void check_generic_call(Compiler *c, const Field *f, Type *ft, TExpr *call, WithType w,
                                Pos p) {
     if (f->body == BODY_TYPING)
-        FAIL(c, "GENERIC", p, "Recursive @:generic function");
+        FAIL(c, ERR_GENERIC, p, "Recursive @:generic function");
     if (w.k == W_TYPE)
         ty_unify_quiet(c, call->t, w.t);
     for (int i = 0; i < ft->fn.ngp && i < f->params.n; i++) {
@@ -18195,7 +18424,7 @@ static void check_generic_call(Compiler *c, const Field *f, Type *ft, TExpr *cal
         else
             unknown = has_unknown_param(ft->fn.gp[i]);
         if (unknown)
-            FAIL(c, "GENERIC", p, "Could not determine type for parameter %s", param->name->s);
+            FAIL(c, ERR_GENERIC, p, MSG_TYPE_PARAM_UNKNOWN, param->name->s);
     }
 }
 
@@ -18287,7 +18516,7 @@ static TExpr *call_value(Compiler *c, TExpr *fe, ExprVec *args, WithType w, Pos 
         return tx_call(c, fe, NULL, 0, ty_mono(c), p);
     for (int i = 0; i < args->n; i++) /* their mistakes come first */
         type_expr(c, args->v[i], WVAL);
-    FAIL(c, "NOT_CALLABLE", fe->pos, "%s%s cannot be called", ty_str(c, fe->t),
+    FAIL(c, ERR_NOT_CALLABLE, fe->pos, "%s%s cannot be called", ty_str(c, fe->t),
          enum_params_text(c, ty_follow(c, fe->t)));
 }
 
@@ -18298,13 +18527,13 @@ static void check_final(Compiler *c, const TExpr *e) {
     /* Local statics use field storage but obey the local variable rules. */
     if (e->k == X_FIELD && e->fld && (e->fld->flags & FF_LOCAL_STATIC) &&
         (e->fld->flags & FF_FINAL))
-        FAIL(c, "ASSIGN_FINAL", e->pos, "Cannot assign to final");
+        FAIL(c, ERR_ASSIGN_FINAL, e->pos, MSG_ASSIGN_TO_FINAL);
     if (e->k != X_LOCAL || e->v == c->this_var)
         return;
     if (e->v->is_final)
-        FAIL(c, "ASSIGN_FINAL", e->pos, "Cannot assign to final");
+        FAIL(c, ERR_ASSIGN_FINAL, e->pos, MSG_ASSIGN_TO_FINAL);
     if (e->v->no_write)
-        FAIL(c, "READ_ONLY", e->pos, "Loop variable cannot be modified");
+        FAIL(c, ERR_READ_ONLY, e->pos, "Loop variable cannot be modified");
 }
 
 /* Is e something that has a place to store to? A local variable is marked as mutated. */
@@ -18314,7 +18543,7 @@ static void check_storage_access(Compiler *c, TExpr *e) {
         if (e->v == c->this_var)
             return;
         if (e->v->is_fun)
-            FAIL(c, "READ_ONLY", e->pos, "Cannot access function %s for writing", e->v->name->s);
+            FAIL(c, ERR_READ_ONLY, e->pos, "Cannot access function %s for writing", e->v->name->s);
         e->v->mutated = true;
         return;
     case X_ARRAY:
@@ -18332,7 +18561,7 @@ static void check_storage_access(Compiler *c, TExpr *e) {
     default:
         break;
     }
-    FAIL(c, "ASSIGN_TARGET", e->pos, "Invalid assign");
+    FAIL(c, ERR_ASSIGN_TARGET, e->pos, MSG_INVALID_ASSIGN);
 }
 
 static void check_assignable(Compiler *c, TExpr *e) {
@@ -18354,7 +18583,7 @@ static TExpr *acc_place(Compiler *c, Acc *a) {
         check_writable(c, a);
         return uses_accessor(c, a, true) ? NULL : make_field_expr(c, a);
     case A_EXT:
-        FAIL(c, "ASSIGN_TARGET", a->p, "Invalid operation");
+        FAIL(c, ERR_ASSIGN_TARGET, a->p, MSG_INVALID_OPERATION);
     case A_ABSARR:
     case A_RESOLVE:
         break;
@@ -18402,7 +18631,7 @@ static TExpr *acc_set(Compiler *c, Acc *a, TExpr *v, Pos p) {
     case A_RESOLVE:
         return write_resolved(c, a, v, p);
     default:
-        FAIL(c, "ASSIGN_TARGET", p, "Invalid assign");
+        FAIL(c, ERR_ASSIGN_TARGET, p, MSG_INVALID_ASSIGN);
     }
 }
 
@@ -18463,9 +18692,9 @@ static TExpr *acc_set_expr(Compiler *c, Acc *a, Expr *v, Pos p) {
     value = coerce(c, value, place->t, p);
     check_final(c, place);
     if (place->k == X_LOCAL && is_void(c, place->t))
-        FAIL(c, "INVALID_VALUE", place->v->pos, "Variables of type Void are not allowed");
+        FAIL(c, ERR_INVALID_VALUE, place->v->pos, MSG_VOID_VARIABLE);
     if (is_same_place_access(c, place, value))
-        FAIL(c, "INVALID_VALUE", p, "Assigning a value to itself");
+        FAIL(c, ERR_INVALID_VALUE, p, "Assigning a value to itself");
     return tx_binop(c, OP_ASSIGN, place, value, place->t, p);
 }
 
@@ -18523,7 +18752,7 @@ static bool try_call_target(Compiler *c, Expr *e, WithType w, Acc *out) {
     if (callee->k == E_IDENT && !strcmp(callee->name->s, "trace") &&
         !lookup_local(c, callee->name)) {
         type_expr(c, e, WVAL);
-        FAIL(c, "ASSIGN_TARGET", callee->pos, "Invalid assign");
+        FAIL(c, ERR_ASSIGN_TARGET, callee->pos, MSG_INVALID_ASSIGN);
     }
     if (callee->k == E_IDENT || callee->k == E_FIELD) {
         Acc a = type_access(c, callee, MODE_CALL, WVAL);
@@ -18535,7 +18764,7 @@ static bool try_call_target(Compiler *c, Expr *e, WithType w, Acc *out) {
     }
     if (!c->untyped && !c->is_macro) {
         type_expr(c, callee, WVAL);
-        FAIL(c, "ASSIGN_TARGET", e->pos, "Invalid assign");
+        FAIL(c, ERR_ASSIGN_TARGET, e->pos, MSG_INVALID_ASSIGN);
     }
     return false;
 }
@@ -18682,7 +18911,7 @@ static TExpr *array_access(Compiler *c, TExpr *h, TExpr *i, Pos p) {
         return e;
     }
     trail_undo(c, mark);
-    FAIL(c, "NOT_INDEXABLE", h->pos, "Array access is not allowed on %s", ty_str(c, h->t));
+    FAIL(c, ERR_NOT_INDEXABLE, h->pos, "Array access is not allowed on %s", ty_str(c, h->t));
 }
 
 typedef struct ArrTry {
@@ -18712,7 +18941,7 @@ static TExpr *call_array_method(Compiler *c, Type *t, Field *f, Type *ft, TExpr 
     if (!(d->flags & DF_STD)) {
         type_field_body(c, f);
         if (f->body == BODY_TYPING || (!external && d->flags & DF_EXTERN && !f->expr))
-            FAIL(c, "ABSTRACT_ACCESS", p, "Recursive array %s method", value ? "set" : "get");
+            FAIL(c, ERR_ABSTRACT_ACCESS, p, "Recursive array %s method", value ? "set" : "get");
     }
     TExpr *args[2] = {key, value};
     int nargs = value ? 2 : 1;
@@ -18745,10 +18974,10 @@ static TExpr *type_array_abs(Compiler *c, Type *ht, TExpr *host, TExpr *idx, TEx
             return call_array_method(c, t, f, ft, host, a.idx, a.val, p);
     }
     if (val)
-        FAIL(c, "NOT_INDEXABLE", p,
+        FAIL(c, ERR_NOT_INDEXABLE, p,
              "No @:arrayAccess function for %s accepts arguments of %s and %s", ty_str(c, host->t),
              ty_str(c, idx->t), ty_str(c, val->t));
-    FAIL(c, "NOT_INDEXABLE", p, "No @:arrayAccess function for %s accepts argument of %s",
+    FAIL(c, ERR_NOT_INDEXABLE, p, "No @:arrayAccess function for %s accepts argument of %s",
          ty_str(c, host->t), ty_str(c, idx->t));
 }
 
@@ -18844,24 +19073,24 @@ static const char *type_outline(Compiler *c, Type *t) {
 
 /* The message for one reason, and in *code its error code. */
 static const char *unify_error_text(Compiler *c, UErr *e, const char **code) {
-    *code = "TYPE_MISMATCH";
+    *code = ERR_TYPE_MISMATCH;
     switch (e->k) {
     case UE_CANNOT:
-        return hx_sprintf(c->k, "%s should be %s", ty_str(c, e->a), ty_str(c, e->b));
+        return hx_sprintf(c->k, MSG_TYPE_SHOULD_BE, ty_str(c, e->a), ty_str(c, e->b));
     case UE_NOFIELD:
-        *code = "FIELD_NOT_FOUND";
+        *code = ERR_FIELD_NOT_FOUND;
         return hx_sprintf(c->k, "%s has no field %s%s", ty_str(c, e->a), e->name->s,
                           suggest_field(c, e->a, e->name->s)->s);
     case UE_EXTRAFIELD:
-        *code = "EXTRA_FIELD";
+        *code = ERR_EXTRA_FIELD;
         return hx_sprintf(c->k, "%s has extra field %s", ty_str(c, e->a), e->name->s);
     case UE_KIND:
         return e->s;
     case UE_VISIBILITY:
-        *code = "PRIVATE_ACCESS";
+        *code = ERR_PRIVATE_ACCESS;
         return hx_sprintf(c->k, "The field %s is not public", e->name->s);
     case UE_CONSTRAINT:
-        *code = "CONSTRAINT";
+        *code = ERR_CONSTRAINT;
         return hx_sprintf(c->k, "Constraint check failure for %s", e->s);
     case UE_NOTOPT:
         return hx_sprintf(c->k, "Optional attribute of parameter %s differs", e->name->s);
@@ -18937,7 +19166,7 @@ static void wrap_outlines(Compiler *c, const UErr *way, Type *a, Type *b, const 
  * the way to it. */
 static char *unify_message(Compiler *c, const char **code) {
     c->pr_monos.n = 0;
-    *code = "TYPE_MISMATCH";
+    *code = ERR_TYPE_MISMATCH;
     if (!c->ue.n)
         return hx_sprintf(c->k, "Types cannot be unified");
 
@@ -19306,8 +19535,8 @@ static TExpr *apply_macro_cast(Compiler *c, TExpr *e, Type *t, Field *f, Pos p) 
     MacroCast mc = {f, &args, t, p, NULL};
     if (!attempt(c, try_macro_cast, &mc)) {
         const char *code = c->k->diag.code;
-        if (strcmp(code, "TYPE_MISMATCH") && strcmp(code, "EXTRA_FIELD") &&
-            strcmp(code, "MISSING_FIELD"))
+        if (strcmp(code, ERR_TYPE_MISMATCH) && strcmp(code, ERR_EXTRA_FIELD) &&
+            strcmp(code, ERR_MISSING_FIELD))
             hx_rethrow(c->k);
         c->cast_fields.n = 0;
         c->ue.n = 0;
@@ -19331,7 +19560,7 @@ static Type *conversion_type(Compiler *c, Field *f, Type *from, Type *to) {
 static TExpr *apply_cast(Compiler *c, TExpr *e, Type *t, CastHit *h, Pos p) {
     Field *f = h->f;
     if (is_cast_active(c, f))
-        FAIL(c, "RECURSIVE_CAST", p, "Recursive implicit cast");
+        FAIL(c, ERR_RECURSIVE_CAST, p, "Recursive implicit cast");
     int depth = c->cast_fields.n;
     VPUSH(CA(c), &c->cast_fields, f);
     TExpr *r;
@@ -19718,10 +19947,10 @@ static Type *min_type(Compiler *c, TExpr **el, int n, Pos p, bool array) {
     if (c->untyped)
         return c->t_dyn;
     if (!bad)
-        FAIL(c, "INFERENCE", n > 1 ? el[1]->pos : p,
+        FAIL(c, ERR_INFERENCE, n > 1 ? el[1]->pos : p,
              "Could not determine common type, please add a type-hint");
     if (array)
-        FAIL(c, "INFERENCE", bad->pos,
+        FAIL(c, ERR_INFERENCE, bad->pos,
              "Arrays of mixed types are only allowed if the type is forced to Array<Dynamic>");
     ty_unify(c, bad->t, want); /* records the reason for the message */
     unify_fail(c, bad->t, want, bad->pos);
@@ -19979,7 +20208,7 @@ static TExpr *to_string(Compiler *c, TExpr *e) {
 /* what is "add" or "compare". */
 static _Noreturn void fail_operands(Compiler *c, const char *what, TExpr *a, TExpr *b, Pos p) {
     c->pr_monos.n = 0;
-    const char *code = what[0] == 'c' ? "TYPE_MISMATCH" : "OPERATOR_TYPE";
+    const char *code = what[0] == 'c' ? ERR_TYPE_MISMATCH : ERR_OPERATOR_TYPE;
     const char *left = ty_str(c, a->t); /* before the right one: unknown types are numbered */
     FAIL(c, code, p, "Cannot %s %s and %s", what, left, ty_str(c, b->t));
 }
@@ -20142,14 +20371,14 @@ static void try_compare_types(Compiler *c, void *ud) {
  * first. */
 static TExpr *make_equality(Compiler *c, int op, TExpr *a, TExpr *b, Pos p) {
     if (is_void(c, a->t) || is_void(c, b->t))
-        FAIL(c, "OPERATOR_TYPE", p, "Cannot compare Void");
+        FAIL(c, ERR_OPERATOR_TYPE, p, "Cannot compare Void");
     CmpTry x = {a, b->t};
     if (attempt(c, try_compare_types, &x))
         a = x.e;
     else
         b = coerce(c, b, a->t, p);
     if (a->k != X_NULL && b->k != X_NULL && (has_ctor_args(c, a->t) || has_ctor_args(c, b->t)))
-        warn(c, c->sc, "WUnsafeEnumEquality", p,
+        warn(c, c->sc, WARN_UNSAFE_ENUM_EQUALITY, p,
              "Equality operations on this enum might lead to unexpected results because some constructors have arguments");
     return tx_binop(c, op, a, b, c->t_bool, p);
 }
@@ -20222,11 +20451,11 @@ static TExpr *make_builtin_binop(Compiler *c, int op, TExpr *a, TExpr *b, Pos p)
     case OP_INTERVAL:
         return make_interval(c, a, b, p);
     case OP_ARROW:
-        FAIL(c, "PARSE_UNEXPECTED", p, "Unexpected =>");
+        FAIL(c, ERR_PARSE_UNEXPECTED, p, "Unexpected =>");
     case OP_IN:
-        FAIL(c, "PARSE_UNEXPECTED", p, "Unexpected in");
+        FAIL(c, ERR_PARSE_UNEXPECTED, p, "Unexpected in");
     default:
-        FAIL(c, "UNSUPPORTED", p, "Unsupported operator %s", op_str(op));
+        FAIL(c, ERR_UNSUPPORTED, p, "Unsupported operator %s", op_str(op));
     }
     return tx_binop(c, op, a, b, t, p);
 }
@@ -20272,7 +20501,7 @@ static void try_operands(Compiler *c, void *ud) {
     }
     /* "x == null" only calls an operator that asks for a nullable value */
     if (o->is_eq && (is_unwanted_null(c, o->b, o->t2) || is_unwanted_null(c, o->a, o->t1)))
-        FAIL(c, "TYPE_MISMATCH", o->a->pos, "null");
+        FAIL(c, ERR_TYPE_MISMATCH, o->a->pos, "null");
 }
 
 /* An operator without a body stands for the built-in one on what the abstract stands for. */
@@ -20288,7 +20517,7 @@ static TExpr *apply_native_operator(Compiler *c, const Decl *d, int op, const Op
         return tx_binop(c, op, a, b, ret, p);
     TExpr *r = make_builtin_binop(c, op, a, b, p);
     if (!ty_unify_quiet(c, ret, r->t) && !ty_eq(c, ty_under(c, ret), r->t, EQ_STRICT))
-        FAIL(c, "TYPE_MISMATCH", p,
+        FAIL(c, ERR_TYPE_MISMATCH, p,
              "The result of this operation (%s) is not compatible with declared return type %s",
              ty_str(c, r->t), ty_str(c, ret));
     r->t = ret;
@@ -20385,7 +20614,7 @@ static bool try_overload_in(Compiler *c, int op, bool assign_form, TExpr *a, TEx
             if (!(d->flags & DF_STD)) {
                 type_field_body(c, f);
                 if (f->body == BODY_TYPING || (!external && d->flags & DF_EXTERN && !f->expr))
-                    FAIL(c, "ABSTRACT_OPERATOR", p, "Recursive operator method");
+                    FAIL(c, ERR_ABSTRACT_OPERATOR, p, "Recursive operator method");
             }
             *out = call_operator(c, at, f, &t, swap, ft->fn.ret, p);
             *assigns = !assign_form;
@@ -20555,7 +20784,7 @@ static bool try_self_assigning(Compiler *c, int op, const Acc *a, Expr *right, P
         TExpr *b = type_expr(c, right, WVAL);
         if (try_overloads(c, op, true, a->e, b, p, out, &assigns) && !assigns)
             return true;
-        FAIL(c, "READ_ONLY", p, "This expression cannot be accessed for writing");
+        FAIL(c, ERR_READ_ONLY, p, MSG_NOT_WRITABLE);
     }
     return false;
 }
@@ -20641,7 +20870,7 @@ static TExpr *assign_with_call(Compiler *c, int op, Acc *a, Expr *right, Temps *
     Acc get = *a;
     if (get.k == A_RESOLVE) {
         if (!get.od->res_read)
-            FAIL(c, "READ_ONLY", p, "This expression cannot be accessed for reading");
+            FAIL(c, ERR_READ_ONLY, p, MSG_NOT_READABLE);
         get = field_access(c, a->e, a->name, a->p, a->npos, MODE_GET);
     }
     TExpr *cur = acc_get(c, &get, WVAL);
@@ -20657,12 +20886,12 @@ static TExpr *type_compound_assign(Compiler *c, Expr *e, WithType w) {
     int op = e->op & ~OP_ASSIGN_OP;
     Pos p = e->pos;
     if (op == OP_BOOL_AND || op == OP_BOOL_OR)
-        FAIL(c, "UNSUPPORTED", p, "The operators ||= and &&= are not supported");
+        FAIL(c, ERR_UNSUPPORTED, p, "The operators ||= and &&= are not supported");
     Acc a = type_target(c, e, w);
     if (a.k == A_EXPR && a.e->k == X_TYPE) { /* the operation is looked at first */
         TExpr *b = type_expr(c, e->b, WVAL);
         make_builtin_binop(c, op, a.e, b, p);
-        FAIL(c, "ASSIGN_TARGET", a.e->pos, "Invalid assign");
+        FAIL(c, ERR_ASSIGN_TARGET, a.e->pos, MSG_INVALID_ASSIGN);
     }
     TExpr *r;
     if (try_self_assigning(c, op, &a, e->b, p, &r))
@@ -20811,10 +21040,9 @@ static TExpr *type_binop(Compiler *c, Expr *e, WithType w) {
     TExpr *a = type_expr(c, e->a, expected);
     TExpr *b = type_expr(c, e->b, rhs_expected_type(e->op, a, expected));
     if (a->k == X_SUPER || b->k == X_SUPER)
-        FAIL(c, "INVALID_VALUE", p, "Cannot use super as value");
+        FAIL(c, ERR_INVALID_VALUE, p, MSG_SUPER_AS_VALUE);
     if (a->k == X_VAR || b->k == X_VAR)
-        FAIL(c, "INVALID_VALUE", a->k == X_VAR ? a->pos : b->pos,
-             "Cannot use this expression as value");
+        FAIL(c, ERR_INVALID_VALUE, a->k == X_VAR ? a->pos : b->pos, MSG_EXPRESSION_AS_VALUE);
     if (e->op == OP_ADD && (is_string(c, a->t) || is_string(c, b->t))) {
         check_value(c, a);
         check_value(c, b);
@@ -20891,7 +21119,7 @@ static TExpr *type_plain_unop(Compiler *c, Expr *e) {
     if (try_unary_overload(c, op, e->flag, a, p, &r))
         return r;
     if (op == OP_NOT && e->flag)
-        FAIL(c, "PARSE_UNEXPECTED", p, "Postfix ! is not supported");
+        FAIL(c, ERR_PARSE_UNEXPECTED, p, "Postfix ! is not supported");
     Type *t;
     if (op == OP_NOT) {
         unify_or_fail(c, a->t, c->t_bool, a->pos);
@@ -20977,7 +21205,7 @@ static TExpr *type_unop(Compiler *c, Expr *e, WithType w) {
     Pos p = e->pos;
     int op = e->op;
     if (op == OP_SPREAD)
-        FAIL(c, "PARSE_UNEXPECTED", p,
+        FAIL(c, ERR_PARSE_UNEXPECTED, p,
              "Spread unary operator is only allowed for unpacking the last argument in a call with rest arguments");
     if (op == OP_NOT || op == OP_NEG || op == OP_NEGBITS)
         return type_plain_unop(c, e);
@@ -21153,7 +21381,7 @@ static Expr *format_string(Compiler *c, Expr *e) {
             brace.hi = PLACE(i + 2);
             if (end >= n) {
                 buf_free(&text);
-                FAIL(c, "PARSE_UNEXPECTED", brace, "Unclosed brace");
+                FAIL(c, ERR_PARSE_UNEXPECTED, brace, "Unclosed brace");
             }
             size_t first = from;
             while (first < end &&
@@ -21164,7 +21392,7 @@ static Expr *format_string(Compiler *c, Expr *e) {
             code.hi = PLACE(end);
             if (first == end) {
                 buf_free(&text);
-                FAIL(c, "PARSE_EXPR", code, "Expression cannot be empty");
+                FAIL(c, ERR_PARSE_EXPR, code, "Expression cannot be empty");
             }
             add_text_typer(c, &chain, &text, e->pos, !chain);
             add_part_typer(c, &chain, parse_interpolated(c, e, exact, from, end, code.lo));
@@ -21217,11 +21445,11 @@ static TExpr *type_integer_literal(Compiler *c, Expr *e) {
 
     if (suffix && !strcmp(suffix, "i64")) {
         if (hex && (over || strlen(text) > 18))
-            FAIL(c, "INVALID_VALUE", e->pos, "Invalid hexadecimal integer");
+            FAIL(c, ERR_INVALID_VALUE, e->pos, MSG_INVALID_HEX_INTEGER);
         if (over)
-            FAIL(c, "INVALID_VALUE", e->pos, "Int64.of_string");
+            FAIL(c, ERR_INVALID_VALUE, e->pos, "Int64.of_string");
         if (!hex && !bin && v > (uint64_t)INT64_MAX + neg)
-            FAIL(c, "INVALID_VALUE", e->pos, "Int64.of_string");
+            FAIL(c, ERR_INVALID_VALUE, e->pos, "Int64.of_string");
         uint64_t bits = neg ? (uint64_t)0 - v : v;
         Decl *i64 = std_type(c, "haxe.Int64");
         TExpr **halves = arena_alloc(CA(c), sizeof *halves * 2);
@@ -21231,23 +21459,23 @@ static TExpr *type_integer_literal(Compiler *c, Expr *e) {
     }
     if (suffix && !strcmp(suffix, "u32")) {
         if (hex && (over || strlen(digits) > 10))
-            FAIL(c, "INVALID_VALUE", e->pos, "Invalid hexadecimal integer");
+            FAIL(c, ERR_INVALID_VALUE, e->pos, MSG_INVALID_HEX_INTEGER);
         if (!hex && !bin && (over || v > (uint64_t)INT32_MAX + neg))
-            FAIL(c, "TYPE_MISMATCH", e->pos, "Float should be UInt");
+            FAIL(c, ERR_TYPE_MISMATCH, e->pos, "Float should be UInt");
         TExpr *x = tx_int(c, (int32_t)(neg ? 0u - (uint32_t)v : (uint32_t)v), e->pos);
         x->t = ty_inst(c, std_type(c, "UInt"), NULL);
         return x;
     }
     if (suffix && strcmp(suffix, "i32"))
-        FAIL(c, "INVALID_VALUE", e->pos, "%s is not a valid integer suffix", suffix);
+        FAIL(c, ERR_INVALID_VALUE, e->pos, MSG_INTEGER_SUFFIX, suffix);
 
     const uint64_t largest = hex || bin ? 0xFFFFFFFFu : neg ? 2147483648u : 2147483647u;
     bool fits = !over && v <= largest;
     if (!suffix && hex && strlen(text) > 10 && *text == '0')
-        FAIL(c, "INVALID_VALUE", e->pos, "Invalid hexadecimal integer");
+        FAIL(c, ERR_INVALID_VALUE, e->pos, MSG_INVALID_HEX_INTEGER);
     if (!fits) {
         if (suffix)
-            FAIL(c, "INVALID_VALUE", e->pos, "Cannot represent %s with a 32 bit integer", text);
+            FAIL(c, ERR_INVALID_VALUE, e->pos, "Cannot represent %s with a 32 bit integer", text);
         TExpr *x = tx(c, X_FLOAT, c->t_float, e->pos);
         size_t used;
         x->f = hex || bin ? (double)v : hx_strtod(CA(c)->mem, text, strlen(text), &used);
@@ -21261,7 +21489,7 @@ static TExpr *type_integer_literal(Compiler *c, Expr *e) {
 
 static TExpr *type_float(Compiler *c, Expr *e) {
     if (e->suffix && strcmp(e->suffix->s, "f64"))
-        FAIL(c, "INVALID_VALUE", e->pos, "%s is not a valid float suffix", e->suffix->s);
+        FAIL(c, ERR_INVALID_VALUE, e->pos, MSG_FLOAT_SUFFIX, e->suffix->s);
     TExpr *x = tx(c, X_FLOAT, c->t_float, e->pos);
     const char *text = e->name->s;
     size_t used;
@@ -21358,10 +21586,10 @@ static TExpr *type_block(Compiler *c, Expr *e, WithType w) {
 /* what is "Variable", "Argument" or "Function". Names with a leading ` are made by the compiler. */
 static void check_var_name(Compiler *c, Atom *name, Pos p, const char *what) {
     if (name->s[0] == '$')
-        FAIL(c, "PARSE_IDENTIFIER", p, "%s names starting with a dollar are not allowed: \"%s\"",
+        FAIL(c, ERR_PARSE_IDENTIFIER, p, "%s names starting with a dollar are not allowed: \"%s\"",
              what, name->s);
     if ((!is_ident_char(name->s[0], true) && name->s[0] != '`') || !strcmp(name->s, "abstract"))
-        FAIL(c, "PARSE_IDENTIFIER", p, "\"%s\" is not a valid %s name.", name->s,
+        FAIL(c, ERR_PARSE_IDENTIFIER, p, MSG_INVALID_NAME, name->s,
              what[0] == 'V' ? "variable" : "function argument");
 }
 
@@ -21389,7 +21617,7 @@ static TExpr *declare_static_local(Compiler *c, VarDecl *v, Type *t, TExpr *init
     Decl *d = c->sc->cls;
     Atom *name = ATOM(c, hx_sprintf(c->k, "%s_%s", around ? around->name->s : "", v->name->s));
     if (decl_static(c, d, name))
-        FAIL(c, "DUPLICATE_NAME", v->pos,
+        FAIL(c, ERR_DUPLICATE_NAME, v->pos,
              "The expanded name of this local (%s) conflicts with another static field", name->s);
     Field *f = new_field(c, name, t, v->pos, F_VAR);
     f->owner = d;
@@ -21427,7 +21655,8 @@ typedef struct InitCall {
 } InitCall;
 
 static _Noreturn void fail_static_local(Compiler *c, Pos p) {
-    FAIL(c, "STATIC_INIT", p, "Accessing local variables in static initialization is not allowed");
+    FAIL(c, ERR_STATIC_INIT, p,
+         "Accessing local variables in static initialization is not allowed");
 }
 
 static void check_init_expr(Compiler *c, TExpr *e, InitCall *call);
@@ -21672,9 +21901,9 @@ static void check_init_expr(Compiler *c, TExpr *e, InitCall *call) {
         return;
     }
     if (e->k == X_THIS || e->k == X_SUPER)
-        FAIL(c, "STATIC_INIT", p, "Accessing `this` in static initialization is not allowed");
+        FAIL(c, ERR_STATIC_INIT, p, "Accessing `this` in static initialization is not allowed");
     if ((!call && e->k == X_RETURN) || e->k == X_BREAK || e->k == X_CONTINUE)
-        FAIL(c, "STATIC_INIT", p,
+        FAIL(c, ERR_STATIC_INIT, p,
              "This kind of control flow in static initialization is not allowed");
     int n = child_count(e);
     for (int i = 0; i < n; i++)
@@ -21692,11 +21921,11 @@ static TExpr *type_var_init(Compiler *c, VarDecl *v, Type *t, Pos p) {
         c->fn->in_loop = false;
     TExpr *init = type_expr(c, v->init, WTYPE(t));
     if (init->k == X_SUPER)
-        FAIL(c, "INVALID_VALUE", init->pos, "Cannot use super as value");
+        FAIL(c, ERR_INVALID_VALUE, init->pos, MSG_SUPER_AS_VALUE);
     init = coerce(c, init, t, p);
     c->fn->in_loop = loop;
     if (is_void(c, t))
-        FAIL(c, "INVALID_VALUE", v->pos, "Variables of type Void are not allowed");
+        FAIL(c, ERR_INVALID_VALUE, v->pos, MSG_VOID_VARIABLE);
     return init;
 }
 
@@ -21715,7 +21944,7 @@ static void type_var(Compiler *c, void *ud) {
     if (!v->type)
         VPUSH(CA(c), &c->open_monos, ((OpenMono){t, e->pos}));
     if (v->type && !v->init && is_void(c, t))
-        FAIL(c, "INVALID_VALUE", v->pos, "Variables of type Void are not allowed");
+        FAIL(c, ERR_INVALID_VALUE, v->pos, MSG_VOID_VARIABLE);
     TExpr *init = v->init ? type_var_init(c, v, t, e->pos) : NULL;
 
     /* Haxe 4.3.7 specializes @:generic methods before promoting local statics. Their copies
@@ -21835,7 +22064,7 @@ static TExpr *default_value(Compiler *c, FunArg *a, Type *t) {
             constant = NULL;
     }
     if (!constant || uses_null(e))
-        FAIL(c, "INVALID_VALUE", a->value->pos, "Default argument value should be constant");
+        FAIL(c, ERR_INVALID_VALUE, a->value->pos, "Default argument value should be constant");
     return constant;
 }
 
@@ -22110,15 +22339,14 @@ static bool uses_var(TExpr *e, Var *v) {
 static TParams *open_local_type_params(Compiler *c, Expr *e, WithType w) {
     Func *f = e->fn;
     if (e->flag != FK_NAMED)
-        FAIL(c, "INVALID_DECLARATION", e->pos,
+        FAIL(c, ERR_INVALID_DECLARATION, e->pos,
              "Type parameters not supported in unnamed local functions");
     if (w.k != W_NOVALUE)
-        FAIL(c, "INVALID_DECLARATION", e->pos,
+        FAIL(c, ERR_INVALID_DECLARATION, e->pos,
              "Type parameters are not supported for rvalue functions");
     for (int i = 0; i < f->params.n; i++) {
         if (f->params.v[i].def)
-            FAIL(c, "INVALID_DECLARATION", f->params.v[i].def->pos,
-                 "Default type parameters are only supported on types");
+            FAIL(c, ERR_INVALID_DECLARATION, f->params.v[i].def->pos, MSG_TYPE_PARAM_DEFAULT);
     }
     TParams *params = ANEW(CA(c), TParams);
     load_type_params(c, c->sc, &f->params, params, e->name->s, e->pos);
@@ -22142,13 +22370,11 @@ static TArg *load_local_args(Compiler *c, Func *f) {
         if (!is_rest_type_typer(c, args[i].t))
             continue;
         if (a->opt)
-            FAIL(c, "INVALID_DECLARATION", a->pos, "Rest argument cannot be optional");
+            FAIL(c, ERR_INVALID_DECLARATION, a->pos, MSG_REST_OPTIONAL);
         if (a->value)
-            FAIL(c, "INVALID_DECLARATION", a->value->pos,
-                 "Rest argument cannot have default value");
+            FAIL(c, ERR_INVALID_DECLARATION, a->value->pos, MSG_REST_DEFAULT);
         if (i != n - 1)
-            FAIL(c, "INVALID_DECLARATION", a->pos,
-                 "Rest should only be used for the last function argument");
+            FAIL(c, ERR_INVALID_DECLARATION, a->pos, MSG_REST_NOT_LAST);
     }
     return args;
 }
@@ -22173,7 +22399,7 @@ static TExpr *type_local_function(Compiler *c, Expr *e, WithType w) {
     if (w.k == W_TYPE)
         infer_from(c, w.t, args, n, ret, e->flag == FK_ARROW, p, 0);
     else if (w.k == W_NOVALUE && !named && !c->fn_value_ok)
-        FAIL(c, "INVALID_DECLARATION", p, "Unnamed lvalue functions are not supported");
+        FAIL(c, ERR_INVALID_DECLARATION, p, "Unnamed lvalue functions are not supported");
     Type *ft = ty_fun(c, args, n, ret);
     Var *v = NULL;
     if (named) {
@@ -22207,7 +22433,7 @@ static TExpr *type_local_function(Compiler *c, Expr *e, WithType w) {
         v->inl = tf;
     if (uses_var(tf->body, v)) {
         if (is_inline)
-            FAIL(c, "INLINE", e->pos, "Inline function cannot be recursive");
+            FAIL(c, ERR_INLINE, e->pos, "Inline function cannot be recursive");
         v->mutated = true; /* reached through its own cell */
         v->self_rec = true;
     }
@@ -22385,12 +22611,12 @@ static TExpr *type_map_decl(Compiler *c, Expr *e, WithType w) {
         if (entry->k == E_META && entry->meta && !strcmp(entry->meta->name->s, ":inline"))
             type_expr(c, entry, WVAL);
         if (entry->k != E_BINOP || entry->op != OP_ARROW)
-            FAIL(c, "PARSE_UNEXPECTED", entry->pos, "Expected a => b");
+            FAIL(c, ERR_PARSE_UNEXPECTED, entry->pos, "Expected a => b");
         keys[i] = type_expr(c, entry->a, expected ? WTYPE(tk) : WVAL);
         for (int j = 0; j < i; j++) {
             if (is_literal_key(entry->a) && is_literal_key(e->args.v[j]->a) &&
                 same_const(keys[j], keys[i]))
-                FAIL(c, "DUPLICATE_NAME", keys[i]->pos, "Duplicate key\nPreviously defined here");
+                FAIL(c, ERR_DUPLICATE_NAME, keys[i]->pos, "Duplicate key\nPreviously defined here");
         }
         if (expected)
             keys[i] = coerce(c, keys[i], tk, entry->a->pos);
@@ -22403,7 +22629,7 @@ static TExpr *type_map_decl(Compiler *c, Expr *e, WithType w) {
         tv = min_type_from_last(c, values, n, e->pos);
     }
     if (is_void(c, tv) || is_void(c, tk))
-        FAIL(c, "INVALID_VALUE", e->pos, "Cannot use Void as value");
+        FAIL(c, ERR_INVALID_VALUE, e->pos, MSG_VOID_AS_VALUE);
 
     Decl *d = std_type(c, "haxe.ds.Map");
     ensure(c, d, PH_FIELDS);
@@ -22759,7 +22985,7 @@ static void require_object_fields(Compiler *c, ObjKind kind, Type *hint, Type *c
     }
     char *names = arena_strndup(CA(c), b.s, b.n);
     buf_free(&b);
-    FAIL(c, "MISSING_FIELD", p,
+    FAIL(c, ERR_MISSING_FIELD, p,
          missing.n == 1 ? "Object requires field %s%s" : "Object requires fields: %s%s", names,
          arg_note(c));
 }
@@ -22807,7 +23033,7 @@ static TExpr *type_object(Compiler *c, Expr *e, WithType w) {
         Type *owner = NULL;
         ctor = find_ctor(c, hint, &owner);
         if (!ctor)
-            FAIL(c, "CONSTRUCTOR", e->pos, "%s does not have a constructor", decl_str(hint->i.d));
+            FAIL(c, ERR_CONSTRUCTOR, e->pos, MSG_NO_CONSTRUCTOR, decl_str(hint->i.d));
         ctor_type = ty_follow(c, field_type_in(c, ctor, owner));
     }
     const bool names_known = kind == OK_ANON || kind == OK_CLASS;
@@ -22825,7 +23051,7 @@ static TExpr *type_object(Compiler *c, Expr *e, WithType w) {
         ObjField *f = &e->fields.v[i];
         for (int j = 0; j < i; j++) {
             if (r->names[j] == f->name)
-                FAIL(c, "DUPLICATE_FIELD", f->pos, "Duplicate field in object declaration : %s",
+                FAIL(c, ERR_DUPLICATE_FIELD, f->pos, "Duplicate field in object declaration : %s",
                      f->name->s);
         }
         /* a quoted name that is no identifier exists at run time only */
@@ -22837,8 +23063,7 @@ static TExpr *type_object(Compiler *c, Expr *e, WithType w) {
             x = coerce_object_field(c, x, want);
         } else {
             if (is_void(c, x->t))
-                FAIL(c, "INVALID_VALUE", x->pos,
-                     "Fields of type Void are not allowed in structures");
+                FAIL(c, ERR_INVALID_VALUE, x->pos, MSG_STRUCTURE_FIELD_VOID);
             if (valid && names_known)
                 extra = i;
         }
@@ -22857,8 +23082,8 @@ static TExpr *type_object(Compiler *c, Expr *e, WithType w) {
         require_object_fields(c, kind, hint, ctor_type, t, e->pos);
         if (extra >= 0) {
             c->pr_monos.n = 0;
-            FAIL(c, "EXTRA_FIELD", e->fields.v[extra].pos, "%s has extra field %s%s", ty_str(c, t),
-                 r->names[extra]->s, arg_note(c));
+            FAIL(c, ERR_EXTRA_FIELD, e->fields.v[extra].pos, "%s has extra field %s%s",
+                 ty_str(c, t), r->names[extra]->s, arg_note(c));
         }
     }
     return kind == OK_CLASS ? object_to_new(c, r, hint, ctor, ctor_type, e->pos) : r;
@@ -22919,8 +23144,8 @@ static TExpr *type_new_param(Compiler *c, Expr *e, Type *t) {
         return new_param(c, t, args, n, p);
     }
     if (!is_generic_param(c, d))
-        FAIL(c, "CONSTRUCTOR", p, "Only generic type parameters can be constructed");
-    FAIL(c, "CONSTRUCTOR", p, "%s does not have a constructor", ty_str(c, t));
+        FAIL(c, ERR_CONSTRUCTOR, p, "Only generic type parameters can be constructed");
+    FAIL(c, ERR_CONSTRUCTOR, p, MSG_NO_CONSTRUCTOR, ty_str(c, t));
 }
 
 static TExpr *type_new(Compiler *c, Expr *e, WithType w) {
@@ -22935,9 +23160,9 @@ static TExpr *type_new(Compiler *c, Expr *e, WithType w) {
     if (e->path->params.n == 0 && named && t->k == TY_INST && t->i.d == named && named->params.n)
         t = inst_params(c, &named->params, named->self, NULL);
     if (t->k == TY_INST && t->i.d->k == D_INTERFACE)
-        FAIL(c, "CONSTRUCTOR", p, "%s does not have a constructor", ty_str(c, t));
+        FAIL(c, ERR_CONSTRUCTOR, p, MSG_NO_CONSTRUCTOR, ty_str(c, t));
     if (t->k != TY_INST || t->i.d->k == D_ENUM)
-        FAIL(c, "CONSTRUCTOR", p, "%s cannot be constructed",
+        FAIL(c, ERR_CONSTRUCTOR, p, MSG_NOT_CONSTRUCTIBLE,
              t == c->t_dyn ? "Dynamic<Unknown<0>>" : ty_str(c, t));
 
     Decl *d = t->i.d;
@@ -22952,10 +23177,10 @@ static TExpr *type_new(Compiler *c, Expr *e, WithType w) {
         }
         if (!find_abstract_ctor(c, d)) {
             if (d->flags & DF_CORE)
-                FAIL(c, "CONSTRUCTOR", p, "%s cannot be constructed", ty_str(c, t));
+                FAIL(c, ERR_CONSTRUCTOR, p, MSG_NOT_CONSTRUCTIBLE, ty_str(c, t));
             if (same_type_path(d, "haxe.Constructible"))
-                FAIL(c, "CONSTRUCTOR", p, "Cannot construct %s", ty_str(c, t));
-            FAIL(c, "CONSTRUCTOR", p, "%s does not have a constructor", decl_str(d));
+                FAIL(c, ERR_CONSTRUCTOR, p, MSG_CANNOT_CONSTRUCT, ty_str(c, t));
+            FAIL(c, ERR_CONSTRUCTOR, p, MSG_NO_CONSTRUCTOR, decl_str(d));
         }
     }
     TExpr *r = construct(c, t, &e->args, p);
@@ -22998,14 +23223,14 @@ static TExpr *construct(Compiler *c, Type *t, ExprVec *args, Pos p) {
     Type *owner = t;
     Field *f = d->k == D_ABSTRACT ? find_abstract_ctor(c, d) : find_ctor(c, t, &owner);
     if (!f)
-        FAIL(c, "CONSTRUCTOR", p, "%s does not have a constructor", decl_str(d));
+        FAIL(c, ERR_CONSTRUCTOR, p, MSG_NO_CONSTRUCTOR, decl_str(d));
     if (d->flags & DF_ABSTRACT)
-        FAIL(c, "CONSTRUCTOR", p, "%s is abstract and cannot be constructed", decl_str(d));
+        FAIL(c, ERR_CONSTRUCTOR, p, MSG_ABSTRACT_NOT_CONSTRUCTIBLE, decl_str(d));
     if (owner->i.d == d && !can_access(c, owner->i.d, f, t) &&
         !(c->sc->cls && ty_super(c, c->sc->cls->self, d)))
-        FAIL(c, "PRIVATE_ACCESS", p, "Cannot access private constructor of %s", decl_str(d));
+        FAIL(c, ERR_PRIVATE_ACCESS, p, MSG_PRIVATE_CONSTRUCTOR, decl_str(d));
     if (f->flags & FF_EXTERN && d->flags & DF_EXTERN && f->meth == M_INLINE && !f->ast->fn->body)
-        FAIL(c, "INLINE", p, "Extern constructor could not be inlined");
+        FAIL(c, ERR_INLINE, p, MSG_INLINE_EXTERN_CONSTRUCTOR);
 
     int n = 0;
     TExpr **typed_args;
@@ -23040,7 +23265,7 @@ static TExpr *ctor_closure(Compiler *c, Decl *d, Pos p) {
     ensure(c, d, PH_FIELDS);
     Type *t = inst_params(c, &d->params, d->self, NULL), *owner = t;
     if (d->flags & DF_ABSTRACT)
-        FAIL(c, "CONSTRUCTOR", p, "%s is abstract and cannot be constructed", decl_str(d));
+        FAIL(c, ERR_CONSTRUCTOR, p, MSG_ABSTRACT_NOT_CONSTRUCTIBLE, decl_str(d));
     if (forwards_new(d) && ty_follow(c, d->under)->k == TY_INST) {
         TExpr *under = ctor_closure(c, ty_follow(c, d->under)->i.d, p);
         Type *ut = ty_follow(c, under->t);
@@ -23049,9 +23274,9 @@ static TExpr *ctor_closure(Compiler *c, Decl *d, Pos p) {
     Field *f = d->k == D_ABSTRACT ? find_abstract_ctor(c, d) : find_ctor(c, t, &owner);
     /* one that struct_init_ctor() made, at the name of the class, does not count */
     if (!f || (d->ctor == f && meta_has(d->meta, ":structInit") && f->ast->pos.lo == d->npos.lo))
-        FAIL(c, "CONSTRUCTOR", p, "%s does not have a constructor", decl_str(d));
+        FAIL(c, ERR_CONSTRUCTOR, p, MSG_NO_CONSTRUCTOR, decl_str(d));
     if (owner->i.d == d && !can_access(c, owner->i.d, f, t))
-        FAIL(c, "PRIVATE_ACCESS", p, "Cannot access private constructor of %s", decl_str(d));
+        FAIL(c, ERR_PRIVATE_ACCESS, p, MSG_PRIVATE_CONSTRUCTOR, decl_str(d));
 
     Type *ft = ty_follow(c, inst_method(c, f, f->flags & FF_STATIC ? NULL : owner));
     int n = ft->fn.n;
@@ -23145,7 +23370,7 @@ static void capture_callee(Compiler *c, TExpr *callee, TFunc *fn) {
 static TExpr *type_bind(Compiler *c, TExpr *e, Type *ft, ExprVec *args, Pos p) {
     int n = ft->fn.n;
     if (args->n > n)
-        FAIL(c, "CALL_ARITY", p, "Too many callback arguments");
+        FAIL(c, ERR_CALL_ARITY, p, "Too many callback arguments");
     VEC(TExpr *) block = {0}; /* declarations of what is evaluated now, the closure at the end */
     TExpr *decl;
     TExpr *callee = keep_callee(c, e, &decl, p);
@@ -23252,14 +23477,14 @@ static TExpr *type_trace(Compiler *c, Expr *e) {
 static TExpr *type_super_call(Compiler *c, Expr *e) {
     Pos p = e->pos;
     if (!c->fn || !c->fn->is_ctor || c->fn->up || c->sc->cls->k == D_ABSTRACT)
-        FAIL(c, "INVALID_ACCESS", p, "Cannot call super constructor outside class constructor");
+        FAIL(c, ERR_INVALID_ACCESS, p, "Cannot call super constructor outside class constructor");
     Decl *d = c->sc->cls;
     if (!d->super)
-        FAIL(c, "INVALID_ACCESS", p, "Current class does not have a super");
+        FAIL(c, ERR_INVALID_ACCESS, p, "Current class does not have a super");
     Type *owner = NULL;
     Field *f = find_ctor(c, d->super, &owner);
     if (!f)
-        FAIL(c, "CONSTRUCTOR", p, "%s does not have a constructor", decl_str(d->super->i.d));
+        FAIL(c, ERR_CONSTRUCTOR, p, MSG_NO_CONSTRUCTOR, decl_str(d->super->i.d));
     int n = 0;
     TExpr **args;
     if (f->overloads.n)
@@ -23359,7 +23584,7 @@ static TExpr *type_builtin_call(Compiler *c, Expr *e) {
     if (!strcmp(name, "$type") && e->args.n == 1) {
         TExpr *x = type_expr(c, e->args.v[0], WVAL);
         c->pr_monos.n = 0;
-        warn(c, c->sc, "WInfo", x->pos, "%s", ty_str(c, x->t));
+        warn(c, c->sc, WARN_INFO, x->pos, "%s", ty_str(c, x->t));
         return x;
     }
     if (!strcmp(name, "__unprotect__") && e->args.n == 1)
@@ -23402,16 +23627,16 @@ static TExpr *type_call(Compiler *c, Expr *e, WithType w, const Pos *inline_at) 
     /* A bare null is rejected, but (null) and (null:Dynamic) are ordinary expressions. Their
      * call fails at run time and can be caught. */
     if (f->k == E_IDENT && !strcmp(f->name->s, "null"))
-        FAIL(c, "NOT_CALLABLE", f->pos, "This expression cannot be called");
+        FAIL(c, ERR_NOT_CALLABLE, f->pos, "This expression cannot be called");
     Acc a;
     if (!expected_ctor(c, f, w, &a))
         a = type_access(c, f, MODE_CALL, f->k == E_IDENT ? w : WVAL);
     if (inline_at) {
         p.lo = inline_at->lo;
         if (a.k == A_EXPR && a.e->k == X_LOCAL && !a.e->v->is_inline)
-            FAIL(c, "INLINE", p, "Cannot force inline on local functions");
+            FAIL(c, ERR_INLINE, p, "Cannot force inline on local functions");
         if (a.f && a.f->flags & FF_ABSTRACT)
-            FAIL(c, "INLINE", p, "Cannot force inline on abstract method");
+            FAIL(c, ERR_INLINE, p, "Cannot force inline on abstract method");
         if (a.f && a.k == A_FIELD && a.f->kind == F_METHOD)
             check_inlinable(c, a.f, a.owner, p);
     }
@@ -23472,7 +23697,7 @@ static void try_method0(Compiler *c, void *ud) {
     Acc a;
     if (!try_field(c, t->host, ATOM(c, t->name), p, p, MODE_CALL, &a) || a.k == A_RESOLVE ||
         a.k == A_DYNFIELD)
-        FAIL(c, "NOT_ITERABLE", p, "no field");
+        FAIL(c, ERR_NOT_ITERABLE, p, "no field");
     ExprVec none = {0};
     t->out = acc_call(c, &a, &none, WVAL, p);
 }
@@ -23515,10 +23740,9 @@ static TExpr *get_iterator(Compiler *c, TExpr *e, const char *name, Type **elem)
         return NULL;
     Type *made = ty_follow(c, call.out->t);
     if (made->k == TY_DYN || made->k == TY_MONO)
-        FAIL(c, "NOT_ITERABLE", e->pos,
-             "You can't iterate on a Dynamic value, please specify Iterator or Iterable");
+        FAIL(c, ERR_NOT_ITERABLE, e->pos, MSG_DYNAMIC_ITERATION);
     if (!ty_unify(c, call.out->t, iterator))
-        FAIL(c, "NOT_ITERABLE", e->pos, "Field iterator has an invalid type");
+        FAIL(c, ERR_NOT_ITERABLE, e->pos, "Field iterator has an invalid type");
     *elem = el;
     return call.out;
 }
@@ -23672,11 +23896,11 @@ static TExpr *loop_over_pairs(Compiler *c, const ForLoop *f) {
     TExpr *iter = get_iterator(c, subject, "keyValueIterator", &elem);
     if (!iter) {
         if (ty_under(c, f->t)->k == TY_DYN || f->t->k == TY_MONO)
-            FAIL(c, "NOT_ITERABLE", subject->pos,
+            FAIL(c, ERR_NOT_ITERABLE, subject->pos,
                  "You can't iterate on a Dynamic value, please specify KeyValueIterator or "
                  "KeyValueIterable");
         report_bad_iterator(c, subject, "keyValueIterator");
-        FAIL(c, "FIELD_NOT_FOUND", subject->pos, "%s has no field keyValueIterator",
+        FAIL(c, ERR_FIELD_NOT_FOUND, subject->pos, "%s has no field keyValueIterator",
              ty_str(c, subject->t));
     }
     Type *pair = ty_follow(c, elem);
@@ -23693,8 +23917,7 @@ static TExpr *loop_over_pairs(Compiler *c, const ForLoop *f) {
                 missing = pair->i.d->k == D_ENUM || pair->i.d->flags & DF_CORE ||
                           !class_field(c, pair, name, &owner);
             if (missing)
-                FAIL(c, "FIELD_NOT_FOUND", subject->pos, "%s has no field %s", ty_str(c, elem),
-                     names[i]);
+                FAIL(c, ERR_FIELD_NOT_FOUND, subject->pos, MSG_NO_FIELD, ty_str(c, elem), names[i]);
         }
     }
     unify_or_fail(c, elem, want, subject->pos);
@@ -23728,7 +23951,7 @@ static TExpr *loop_over_range(Compiler *c, const ForLoop *f) {
     TExpr *from = f->subject->args[0], *to = f->subject->args[1];
     const bool constant = from->k == X_INT && to->k == X_INT;
     if (constant && from->i > to->i)
-        FAIL(c, "NOT_ITERABLE", p, "Cannot iterate backwards");
+        FAIL(c, ERR_NOT_ITERABLE, p, "Cannot iterate backwards");
     TExpr **out = arena_alloc(CA(c), sizeof *out * 3);
     int n = 0;
     Var *i = new_var(c, ATOM(c, "`i"), c->t_int, p), *limit = NULL;
@@ -23893,18 +24116,17 @@ static TExpr *loop_over_values(Compiler *c, const ForLoop *f) {
     }
 
     if (ty_under(c, t)->k == TY_DYN || t->k == TY_MONO)
-        FAIL(c, "NOT_ITERABLE", subject->pos,
-             "You can't iterate on a Dynamic value, please specify Iterator or Iterable");
+        FAIL(c, ERR_NOT_ITERABLE, subject->pos, MSG_DYNAMIC_ITERATION);
     report_bad_iterator(c, subject, "iterator");
     if (ty_follow(c, subject->t)->k == TY_ANON)
         field_access(c, subject, ATOM(c, "iterator"), subject->pos, subject->pos, MODE_GET);
-    FAIL(c, "FIELD_NOT_FOUND", subject->pos, "%s has no field iterator", ty_str(c, subject->t));
+    FAIL(c, ERR_FIELD_NOT_FOUND, subject->pos, "%s has no field iterator", ty_str(c, subject->t));
 }
 
 static void check_loop_name(Compiler *c, const Expr *name) {
     const char *s = name->name->s;
     if (!strcmp(s, "true") || !strcmp(s, "false") || !strcmp(s, "null") || !strcmp(s, "abstract"))
-        FAIL(c, "PARSE_IDENTIFIER", name->pos, "\"%s\" is not a valid for variable name.", s);
+        FAIL(c, ERR_PARSE_IDENTIFIER, name->pos, "\"%s\" is not a valid for variable name.", s);
 }
 
 /* for (v in e) and for (k => v in e). Every form becomes a while loop here; the code generator
@@ -23913,11 +24135,11 @@ static TExpr *type_for(Compiler *c, Expr *e) {
     ForLoop f = {.p = e->pos, .body = e->b};
     Expr *subject;
     if (!split_loop_head(e->a, &f.key, &f.value, &subject))
-        FAIL(c, "PARSE_EXPR", e->a->pos, "For expression should be 'v in expr'");
+        FAIL(c, ERR_PARSE_EXPR, e->a->pos, "For expression should be 'v in expr'");
     if (f.value->k != E_IDENT)
-        FAIL(c, "PARSE_IDENTIFIER", f.value->pos, "Identifier expected");
+        FAIL(c, ERR_PARSE_IDENTIFIER, f.value->pos, MSG_IDENTIFIER_EXPECTED);
     if (f.key && f.key->k != E_IDENT)
-        FAIL(c, "PARSE_IDENTIFIER", f.key->pos, "Identifier expected");
+        FAIL(c, ERR_PARSE_IDENTIFIER, f.key->pos, MSG_IDENTIFIER_EXPECTED);
     if (f.key)
         check_loop_name(c, f.key);
     check_loop_name(c, f.value);
@@ -23980,7 +24202,7 @@ static TExpr *type_if(Compiler *c, Expr *e, WithType w) {
     Pos p = e->pos;
     TExpr *test = type_expr(c, e->a, WVAL);
     if (e->k == E_TERNARY && e->a->k == E_IDENT && test->k == X_NULL)
-        FAIL(c, "TYPE_MISMATCH", test->pos, "Cannot use null as ternary condition");
+        FAIL(c, ERR_TYPE_MISMATCH, test->pos, "Cannot use null as ternary condition");
     test = coerce(c, test, c->t_bool, p);
     TExpr *r = tx(c, X_IF, c->t_void, p);
     r->a = test;
@@ -24028,21 +24250,21 @@ static Type *load_catch_type(Compiler *c, Expr *e, const Catch *clause, Type *t,
         f = ty_follow(c, ty_apply(c, &f->i.d->params, f->i.p, f->i.d->under));
     }
     if (f->k == TY_INST && f->i.d->k == D_PARAM && !is_generic_param(c, f->i.d))
-        FAIL(c, "INVALID_DECLARATION", e->pos, "Cannot catch non-generic type parameter");
+        FAIL(c, ERR_INVALID_DECLARATION, e->pos, "Cannot catch non-generic type parameter");
     for (int i = 0; f->k == TY_INST && i < f->i.d->params.n; i++) {
         if (!ty_is_dyn(c, ty_under(c, f->i.p[i])))
-            FAIL(c, "INVALID_DECLARATION", clause->type ? clause->type->pos : clause->pos,
+            FAIL(c, ERR_INVALID_DECLARATION, clause->type ? clause->type->pos : clause->pos,
                  "Catch class parameter must be Dynamic");
     }
     bool testable = f->k == TY_DYN ||
                     (f->k == TY_INST && (f->i.d->k != D_ABSTRACT || is_testable_core(c, f->i.d)));
     if (!testable)
-        FAIL(c, "INVALID_DECLARATION", clause->body->pos,
+        FAIL(c, ERR_INVALID_DECLARATION, clause->body->pos,
              "Catch type must be a class, an enum or Dynamic");
     for (int i = 0; i < nbefore; i++) {
         Type *earlier = before[i].t;
         if (earlier->k == TY_DYN || (f->k != TY_DYN && ty_unify_quiet(c, f, earlier)))
-            FAIL(c, "INVALID_DECLARATION", clause->body->pos, "This block is unreachable");
+            FAIL(c, ERR_INVALID_DECLARATION, clause->body->pos, "This block is unreachable");
     }
     return f;
 }
@@ -24112,7 +24334,7 @@ static void type_return_value(Compiler *c, void *ud) {
     c->fn_value_ok = true;
     TExpr *x = type_expr(c, r->e, want);
     if (x->k == X_SUPER)
-        FAIL(c, "INVALID_VALUE", x->pos, "Cannot use super as value");
+        FAIL(c, ERR_INVALID_VALUE, x->pos, MSG_SUPER_AS_VALUE);
     r->out = r->implicit && is_void(c, ret) ? x : coerce(c, x, ret, r->p);
 }
 
@@ -24121,12 +24343,12 @@ static TExpr *type_return(Compiler *c, Expr *e, WithType w, bool implicit) {
     Pos p = e->pos;
     FnCtx *f = c->fn;
     if (!f || f->in_init)
-        FAIL(c, "RETURN_OUTSIDE", p, "Return outside function");
+        FAIL(c, ERR_RETURN_OUTSIDE, p, "Return outside function");
     TExpr *r = tx(c, X_RETURN, any_type_typer(c, w), p);
     if (f->is_impl && f->is_ctor && !f->up) {
         /* the constructor of an abstract returns the value it has made */
         if (e->a)
-            FAIL(c, "INVALID_VALUE", p, "Cannot return a value from constructor");
+            FAIL(c, ERR_INVALID_VALUE, p, "Cannot return a value from constructor");
         r->a = tx_local(c, c->this_var, p);
         return r;
     }
@@ -24154,7 +24376,7 @@ static TExpr *type_return(Compiler *c, Expr *e, WithType w, bool implicit) {
     if (is_void(c, x->t) && is_void(c, f->ret)) {
         /* "return f();" of a Void call: {f(); return;} */
         if (x->k == X_NULL)
-            FAIL(c, "INVALID_VALUE", p, "Cannot return `null` from Void-function");
+            FAIL(c, ERR_INVALID_VALUE, p, "Cannot return `null` from Void-function");
         TExpr **block = arena_alloc(CA(c), sizeof *block * 2);
         block[0] = x;
         block[1] = r;
@@ -24182,15 +24404,15 @@ static Type *load_cast_type(Compiler *c, Type *t, Pos p) {
         f = ty_follow(c, ty_apply(c, &f->i.d->params, f->i.p, f->i.d->under));
     }
     if (f->k == TY_INST && f->i.d->k == D_PARAM)
-        FAIL(c, "INVALID_VALUE", p, "Can't cast to a type parameter");
+        FAIL(c, ERR_INVALID_VALUE, p, "Can't cast to a type parameter");
     /* others with @:runtimeValue have a meaning for generators only */
     if (f->k != TY_INST || (f->i.d->k == D_ABSTRACT && !is_testable_core(c, f->i.d) &&
                             !(c->cross && meta_has(f->i.d->meta, ":runtimeValue"))))
-        FAIL(c, "INVALID_VALUE", p, "Cast type must be a class or an enum");
+        FAIL(c, ERR_INVALID_VALUE, p, "Cast type must be a class or an enum");
     for (int i = 0; i < f->i.d->params.n; i++) {
         Type *param = ty_follow(c, f->i.p[i]);
         if (param->k != TY_MONO && !ty_is_dyn(c, param))
-            FAIL(c, "INVALID_VALUE", p, "Cast type parameters must be Dynamic");
+            FAIL(c, ERR_INVALID_VALUE, p, "Cast type parameters must be Dynamic");
     }
     return f;
 }
@@ -24222,22 +24444,22 @@ static void note_type_value(Compiler *c, Decl *d, Pos p) {
 static TExpr *type_is(Compiler *c, Expr *e) {
     Pos tp = e->t->pos;
     if (e->t->k != CT_PATH)
-        FAIL(c, "INVALID_VALUE", tp, "Unsupported type for `is` operator");
+        FAIL(c, ERR_INVALID_VALUE, tp, "Unsupported type for `is` operator");
     if (e->t->path.params.n)
-        FAIL(c, "INVALID_VALUE", tp, "Type parameters are not supported for the `is` operator");
+        FAIL(c, ERR_INVALID_VALUE, tp, "Type parameters are not supported for the `is` operator");
     TExpr *x = type_expr(c, e->a, WVAL);
     check_value(c, x);
     Decl *d = resolve_path(c, c->sc, &e->t->path, tp);
     if (!d || (d->k == D_PARAM && !meta_has(d->meta, ":const")))
-        FAIL(c, "TYPE_NOT_FOUND", tp, "Type not found : %s", e->t->path.name->s);
+        FAIL(c, ERR_TYPE_NOT_FOUND, tp, MSG_TYPE_NOT_FOUND, e->t->path.name->s);
     if (d->k == D_TYPEDEF) {
         Type *t = ty_follow(c, ty_inst_monos(c, d));
         if (t->k != TY_INST)
-            FAIL(c, "INVALID_VALUE", tp, "%s is not a value", decl_str(d));
+            FAIL(c, ERR_INVALID_VALUE, tp, MSG_NOT_A_VALUE, decl_str(d));
         d = t->i.d;
     }
     if (d == c->d_void || d == c->d_null)
-        FAIL(c, "INVALID_VALUE", tp, "%s is not a value", decl_str(d));
+        FAIL(c, ERR_INVALID_VALUE, tp, MSG_NOT_A_VALUE, decl_str(d));
     check_type_value(c, d, tp);
     TExpr *r = tx(c, X_ISTYPE, c->t_bool, e->pos);
     r->a = x;
@@ -24249,10 +24471,9 @@ static TExpr *type_is(Compiler *c, Expr *e) {
 static void check_type_value(Compiler *c, Decl *d, Pos p) {
     if (d->k == D_ABSTRACT && !meta_has(d->meta, ":runtimeValue") &&
         !(d->flags & DF_STD && d->flags & DF_CORE))
-        FAIL(c, "ABSTRACT_TYPE", p, "Cannot use abstract as value");
+        FAIL(c, ERR_ABSTRACT_TYPE, p, "Cannot use abstract as value");
     if (d->k == D_PARAM && !(meta_has(d->meta, ":const") && is_generic_param(c, d)))
-        FAIL(c, "INVALID_VALUE", p,
-             "Only @:const type parameters on @:generic classes can be used as value");
+        FAIL(c, ERR_INVALID_VALUE, p, MSG_GENERIC_CONST_VALUE);
 }
 
 /* "inline f()" and "inline new T()" */
@@ -24265,7 +24486,7 @@ static TExpr *type_forced_inline(Compiler *c, Expr *e, WithType w) {
         return r;
     }
     if (in->k != E_NEW)
-        FAIL(c, "INLINE", e->pos, "Call or function expected after inline keyword");
+        FAIL(c, ERR_INLINE, e->pos, "Call or function expected after inline keyword");
     Expr *moved = ANEW(CA(c), Expr);
     *moved = *in;
     moved->pos = e->pos;
@@ -24290,7 +24511,7 @@ static TExpr *type_meta(Compiler *c, Expr *e, WithType w) {
     if (!strcmp(name, ":toString"))
         return own_string(c, type_expr(c, in, w));
     if (!strcmp(name, ":markup"))
-        FAIL(c, "MACRO_CONTEXT", e->pos, "Markup literals must be processed by a macro");
+        FAIL(c, ERR_MACRO_CONTEXT, e->pos, "Markup literals must be processed by a macro");
     if (!strcmp(name, ":inline"))
         return type_forced_inline(c, e, w);
     if (!strcmp(name, ":privateAccess") || !strcmp(name, ":noPrivateAccess")) {
@@ -24319,7 +24540,7 @@ static TExpr *type_meta(Compiler *c, Expr *e, WithType w) {
         return unchecked;
     }
     if (name[0] == '$')
-        FAIL(c, "MACRO_CONTEXT", e->pos,
+        FAIL(c, ERR_MACRO_CONTEXT, e->pos,
              "Reification %s is not allowed outside of `macro` expression", name);
     if (!strcmp(name, ":mergeBlock") && in->k == E_BLOCK) {
         /* the variables stay visible: they belong to the block around this one */
@@ -24390,7 +24611,7 @@ static TExpr *type_regex(Compiler *c, Expr *e) {
 static TExpr *type_read(Compiler *c, Expr *e, WithType w) {
     Acc a = type_access(c, e, MODE_GET, w);
     if (e->k == E_IDENT && a.k == A_EXPR && a.e->k == X_SUPER && w.k != W_NOVALUE)
-        FAIL(c, "INVALID_VALUE", e->pos, "Cannot use super as value");
+        FAIL(c, ERR_INVALID_VALUE, e->pos, MSG_SUPER_AS_VALUE);
     TExpr *r = acc_get(c, &a, w);
     if (r->k == X_TYPE)
         note_type_value(c, r->d, e->pos);
@@ -24399,9 +24620,9 @@ static TExpr *type_read(Compiler *c, Expr *e, WithType w) {
 
 static TExpr *type_ident(Compiler *c, Expr *e, WithType w) {
     if (e->name->s[0] == '$')
-        FAIL(c, "MACRO_CONTEXT", e->pos, "Unknown identifier : %s", e->name->s);
+        FAIL(c, ERR_MACRO_CONTEXT, e->pos, MSG_UNKNOWN_IDENTIFIER, e->name->s);
     if (w.k != W_NOVALUE && !strcmp(e->name->s, "super") && (!c->sc->cls || !c->sc->cls->super))
-        FAIL(c, "INVALID_VALUE", e->pos, "Cannot use super as value");
+        FAIL(c, ERR_INVALID_VALUE, e->pos, MSG_SUPER_AS_VALUE);
     return type_read(c, e, w);
 }
 
@@ -24414,7 +24635,7 @@ static TExpr *type_char_code(Compiler *c, Expr *e) {
     const Atom *s = e->a->name;
     uint32_t cp = 0;
     if (utf8_count(s->s, s->len) != 1)
-        FAIL(c, "INVALID_VALUE", e->a->pos, "String must be a single UTF8 char");
+        FAIL(c, ERR_INVALID_VALUE, e->a->pos, "String must be a single UTF8 char");
     utf8_decode(s->s, s->len, &cp);
     return tx_int(c, (int32_t)cp, e->pos);
 }
@@ -24425,7 +24646,7 @@ static void refuse_safe_target(Compiler *c, Expr *e) {
     if (!has_safe_access(c, e->a))
         return;
     type_safe(c, e->a, WVAL);
-    FAIL(c, "ASSIGN_TARGET", e->pos, "Invalid operation");
+    FAIL(c, ERR_ASSIGN_TARGET, e->pos, MSG_INVALID_OPERATION);
 }
 
 /* Parentheses around a plain literal only change its position, unless a macro wants to see them. */
@@ -24472,7 +24693,8 @@ static TExpr *type_jump(Compiler *c, Expr *e, WithType w) {
     if (c->fn && !c->fn->in_loop && c->fn->loop_around)
         c->fn->fn->jumps = true;
     else if (!c->fn || !c->fn->in_loop)
-        FAIL(c, "LOOP_CONTROL", e->pos, "%s outside loop", e->k == E_BREAK ? "Break" : "Continue");
+        FAIL(c, ERR_LOOP_CONTROL, e->pos, "%s outside loop",
+             e->k == E_BREAK ? "Break" : "Continue");
     return tx(c, e->k == E_BREAK ? X_BREAK : X_CONTINUE, any_type_typer(c, w), e->pos);
 }
 
@@ -24555,7 +24777,7 @@ static TExpr *type_expr(Compiler *c, Expr *e, WithType w) {
             break;
         }
         if (e->name->s[0] == '$')
-            FAIL(c, "MACRO_CONTEXT", e->pos, "Field names starting with $ are not allowed");
+            FAIL(c, ERR_MACRO_CONTEXT, e->pos, "Field names starting with $ are not allowed");
         /* fall through */
     case E_ARRAY:
         r = has_safe_access(c, e) ? type_safe(c, e, w) : type_read(c, e, w);
@@ -24668,7 +24890,7 @@ static TExpr *type_expr(Compiler *c, Expr *e, WithType w) {
         }
         break;
     default:
-        FAIL(c, "UNSUPPORTED", e->pos, "Unsupported expression");
+        FAIL(c, ERR_UNSUPPORTED, e->pos, "Unsupported expression");
     }
     c->fn_value_ok = fn_value_ok;
     c->arg_shown = arg_shown;
@@ -24737,7 +24959,7 @@ static BodyState enter_field_body(Compiler *c, Field *f) {
     c->k->depth = 0;
     c->bypass = 0;
     if (++c->depth_typing > 180)
-        FAIL(c, "LIMIT", f->pos, "Too many nested declarations");
+        FAIL(c, ERR_LIMIT, f->pos, MSG_NESTED_TOO_DEEP);
     return outer;
 }
 
@@ -24788,11 +25010,11 @@ static void check_may_have_init(Compiler *c, Field *f) {
         return;
     if (f->owner->flags & DF_EXTERN || fd->flags & AC_EXTERN) {
         if (!(f->flags & FF_STATIC))
-            FAIL(c, "INVALID_DECLARATION", fd->pos, "on extern non-static variable");
+            FAIL(c, ERR_INVALID_DECLARATION, fd->pos, "on extern non-static variable");
         if (f->read != ACC_INLINE)
-            FAIL(c, "INVALID_DECLARATION", fd->pos, "on extern non-inline variable");
+            FAIL(c, ERR_INVALID_DECLARATION, fd->pos, "on extern non-inline variable");
     } else if (!field_is_physical(f)) {
-        FAIL(c, "INVALID_DECLARATION", fd->pos, "on field that is not a real variable");
+        FAIL(c, ERR_INVALID_DECLARATION, fd->pos, "on field that is not a real variable");
     }
 }
 
@@ -24841,16 +25063,16 @@ static void type_field_init(Compiler *c, Field *f) {
                 e = cast_expr(c, e, want, e->pos); /* null keeps the type it was given */
         }
         if (f->read == ACC_INLINE && c->k->errors.n == nerrors && !fold_value(c, e))
-            FAIL(c, "INLINE", fd->pos, "Inline variable initialization must be a constant value");
+            FAIL(c, ERR_INLINE, fd->pos, MSG_INLINE_NOT_CONSTANT);
         if (fd->type)
             unify_or_fail(c, f->type, ty_inst_monos(c, d), fd->pos);
     }
     e = coerce(c, e, want, is_enum_value ? fd->init->pos : fd->pos);
     if (fc.this_at.f)
-        FAIL(c, "INVALID_ACCESS", fc.this_at,
+        FAIL(c, ERR_INVALID_ACCESS, fc.this_at,
              "Cannot access this or other member field in variable initialization");
     if (is_void(c, f->type))
-        FAIL(c, "INVALID_VALUE", fd->pos, "Fields of type Void are not allowed");
+        FAIL(c, ERR_INVALID_VALUE, fd->pos, MSG_FIELD_VOID);
     if (!is_enum_value && fd->init->k != E_PAREN)
         e = float_constant(c, e, f->type);
     f->expr = e;
@@ -24862,7 +25084,7 @@ static void type_field_init(Compiler *c, Field *f) {
     if (f->read == ACC_INLINE) {
         f->constant = fold_value(c, e);
         if (!f->constant)
-            FAIL(c, "INLINE", fd->pos, "Inline variable initialization must be a constant value");
+            FAIL(c, ERR_INLINE, fd->pos, MSG_INLINE_NOT_CONSTANT);
         if (!is_enum_value)
             f->constant = float_constant(c, f->constant, f->type);
     }
@@ -24930,7 +25152,7 @@ static void type_method_body(Compiler *c, Field *f, const BodyState *outer) {
     } else if (is_ctor) {
         Type *owner;
         if (d->super && find_ctor(c, d->super, &owner) && !has_super_call(tf->body))
-            FAIL_LATER(c, "CONSTRUCTOR", fd->fn->body->pos, "Missing super constructor call");
+            FAIL_LATER(c, ERR_CONSTRUCTOR, fd->fn->body->pos, "Missing super constructor call");
     }
     f->expr = tx(c, X_FUNC, f->type, f->pos);
     f->expr->fn = tf;
@@ -24943,7 +25165,7 @@ static void type_method_body(Compiler *c, Field *f, const BodyState *outer) {
         /* a conversion into the abstract has to give exactly the abstract */
         Type *made = ty_inst_monos(c, d), *ft = ty_follow(c, f->type);
         if (ft->k == TY_FUN && !ty_eq(c, ft->fn.ret, made, EQ_STRICT))
-            FAIL(c, "TYPE_MISMATCH", fd->pos, "%s should be %s", ty_str(c, ft->fn.ret),
+            FAIL(c, ERR_TYPE_MISMATCH, fd->pos, MSG_TYPE_SHOULD_BE, ty_str(c, ft->fn.ret),
                  ty_str(c, made));
     }
     close_literals(c, outer->literals);
@@ -24966,7 +25188,7 @@ static void type_field_body(Compiler *c, Field *f) {
     Decl *d = f->owner;
     const BodyState outer = enter_field_body(c, f);
     if (lacks_body(c, f))
-        FAIL(c, "INVALID_DECLARATION", f->pos,
+        FAIL(c, ERR_INVALID_DECLARATION, f->pos,
              d->flags & DF_ABSTRACT && !(fd->flags & AC_STATIC)
                  ? "Function body or abstract modifier required"
                  : "Function body required");
@@ -24994,7 +25216,7 @@ static void type_field_body(Compiler *c, Field *f) {
     for (int i = outer.open_vars; i < c->open_vars.n; i++) {
         const Var *v = c->open_vars.v[i];
         if (is_void(c, v->type))
-            FAIL(c, "INVALID_VALUE", v->pos, "Variables of type Void are not allowed");
+            FAIL(c, ERR_INVALID_VALUE, v->pos, MSG_VOID_VARIABLE);
     }
     c->open_vars.n = outer.open_vars;
 }
@@ -25004,7 +25226,7 @@ static TExpr *const_of(Compiler *c, Field *f, Pos p) {
     if (f->body == BODY_TYPING) {
         if (f->flags & FF_ENUM_VALUE)
             return NULL;
-        FAIL(c, "INLINE", p, "Recursive inline is not supported");
+        FAIL(c, ERR_INLINE, p, "Recursive inline is not supported");
     }
     type_field_body(c, f);
     return f->constant;
@@ -25713,7 +25935,7 @@ static Pat *new_const_pattern(Compiler *c, TExpr *value, Pos p) {
 }
 
 static _Noreturn void reject_pattern(Compiler *c, Expr *e) {
-    FAIL(c, "PATTERN", e->pos, "Unrecognized pattern: %s", expr_text(c, e));
+    FAIL(c, ERR_PATTERN, e->pos, MSG_PATTERN_UNKNOWN, expr_text(c, e));
 }
 
 static PatternLocal *find_pattern_local(PatternLocals *locals, Atom *name) {
@@ -25730,17 +25952,16 @@ static PatternLocal *find_pattern_local(PatternLocals *locals, Atom *name) {
 static Var *bind_name(PCtx *x, Atom *name, Type *t, Pos p, bool is_final) {
     Compiler *c = x->c;
     if (x->postfix)
-        FAIL(c, "PATTERN", p, "Pattern variables are not allowed in .match patterns");
+        FAIL(c, ERR_PATTERN, p, "Pattern variables are not allowed in .match patterns");
     const PatternLocal *earlier = find_pattern_local(x->bound, name);
     if (earlier)
-        FAIL(c, "PATTERN", earlier->pos, "Variable %s is bound multiple times", name->s);
+        FAIL(c, ERR_PATTERN, earlier->pos, MSG_PATTERN_BOUND_TWICE, name->s);
 
     Var *v;
     if (x->first_bound) {
         const PatternLocal *first = find_pattern_local(x->first_bound, name);
         if (!first)
-            FAIL(c, "PATTERN", p, "Variable %s must appear exactly once in each sub-pattern",
-                 name->s);
+            FAIL(c, ERR_PATTERN, p, MSG_PATTERN_NOT_BOUND, name->s);
         v = first->v;
         unify_pattern(c, t, v->type, first->pos);
     } else {
@@ -25831,7 +26052,7 @@ static void try_static_match(Compiler *c, void *ud) {
     TypeTry *q = ud;
     Type *t = ty_follow(c, q->t);
     if (t->k != TY_INST)
-        FAIL(c, "NAME_UNKNOWN", q->e->pos, "no type");
+        FAIL(c, ERR_NAME_UNKNOWN, q->e->pos, "no type");
     TExpr *host = type_type(c, t->i.d, q->e->pos);
     q->typed = type_field_access(c, host, q->name, q->e->pos);
 }
@@ -25875,7 +26096,7 @@ static Pat *type_constant_pattern(PCtx *x, Expr *e, Type *t, bool *mutable, bool
     if (p->ck == C_TYPE) {
         found = type_of_declaration(c, p->e->d);
         if (!found)
-            FAIL(c, "PATTERN", e->pos, "Cannot use this type as a value");
+            FAIL(c, ERR_PATTERN, e->pos, "Cannot use this type as a value");
     }
     unify_pattern(c, found, t, e->pos);
     p->pos = e->pos;
@@ -25922,10 +26143,10 @@ static void warn_typo(Compiler *c, const char *s, Type *t, Pos p, bool field) {
     if (!n)
         return;
     if (field)
-        warn(c, c->sc, "WTyper", p, "Potential typo detected (expected similar values are %s)",
+        warn(c, c->sc, WARN_TYPER, p, "Potential typo detected (expected similar values are %s)",
              near);
     else
-        warn(c, c->sc, "WTyper", p,
+        warn(c, c->sc, WARN_TYPER, p,
              "Potential typo detected (expected similar values are %s). "
              "Consider using `var %s` instead",
              near, s);
@@ -25939,7 +26160,7 @@ static void drop_lookup_warnings(Compiler *c, int mark, Pos p) {
     for (int i = mark; i < k->notes.n; i++) {
         Note q = k->notes.v[i];
         bool same_place = q.pos.f == p.f && q.pos.lo == p.lo && q.pos.hi == p.hi;
-        if (!same_place || !q.warning || strcmp(q.code, "WDeprecated"))
+        if (!same_place || !q.warning || strcmp(q.code, WARN_DEPRECATED))
             k->notes.v[kept++] = q;
     }
     k->notes.n = kept;
@@ -25953,7 +26174,7 @@ static Pat *type_ident_pattern(PCtx *x, Expr *e, Type *t) {
     Type *tuple = is_tuple(t) ? t : ty_follow(c, t);
     if (is_tuple(tuple)) {
         if (strcmp(s, "_"))
-            FAIL(c, "PATTERN", e->pos, "Cannot bind matched tuple to variable, use _ instead");
+            FAIL(c, ERR_PATTERN, e->pos, "Cannot bind matched tuple to variable, use _ instead");
         Pat *p = new_pattern(c, P_TUPLE, e->pos);
         p->n = tuple->fn.n;
         p->sub = new_subpatterns(c, p->n);
@@ -25981,9 +26202,9 @@ static Pat *type_ident_pattern(PCtx *x, Expr *e, Type *t) {
     if (!strcmp(s, "this") || !strcmp(s, "super") || !strcmp(s, "abstract"))
         type_expr(c, e, WTYPE(t));
     if (!strcmp(s, "super"))
-        FAIL(c, "INVALID_VALUE", e->pos, "Cannot use super as value");
+        FAIL(c, ERR_INVALID_VALUE, e->pos, MSG_SUPER_AS_VALUE);
     if (*s != '_' && !starts_lower_case(s))
-        FAIL(c, "NAME_UNKNOWN", e->pos,
+        FAIL(c, ERR_NAME_UNKNOWN, e->pos,
              "Unknown identifier : %s, pattern variables must be lower-case or with `var ` prefix",
              s);
     warn_typo(c, s, t, e->pos, false);
@@ -26036,7 +26257,7 @@ static void collect_known_fields(Compiler *c, KnownFields *known, Type *t, Atom 
     }
     if (t->k != TY_INST || t->i.d->k == D_ENUM || t->i.d->k == D_PARAM ||
         (t->i.d->k == D_ABSTRACT && t->i.d->flags & DF_CORE))
-        FAIL(c, "PATTERN", p, "Cannot field-match against %s", ty_str(c, whole));
+        FAIL(c, ERR_PATTERN, p, "Cannot field-match against %s", ty_str(c, whole));
 
     Decl *d = t->i.d;
     ensure(c, d, PH_FIELDS);
@@ -26075,11 +26296,11 @@ static Pat *type_array_pattern(PCtx *x, Expr *e, Type *t, int depth) {
         p->sub = new_subpatterns(c, p->n);
         for (int i = 0; i < p->n; i++) {
             if (i >= e->args.n)
-                FAIL(c, "PATTERN", e->pos, "Not enough arguments");
+                FAIL(c, ERR_PATTERN, e->pos, MSG_NOT_ENOUGH_ARGUMENTS);
             p->sub[i] = type_pattern(x, e->args.v[i], t->fn.a[i].t);
         }
         if (e->args.n > p->n)
-            FAIL(c, "PATTERN", e->args.v[p->n]->pos, "Too many arguments");
+            FAIL(c, ERR_PATTERN, e->args.v[p->n]->pos, MSG_TOO_MANY_ARGUMENTS);
         return p;
     }
     if (t->k == TY_DYN || (t->k == TY_INST && t->i.d == c->d_array)) {
@@ -26139,7 +26360,7 @@ static Pat *type_call_pattern(PCtx *x, Expr *e, Type *t) {
     for (int i = 0; i < p->n; i++) {
         if (used >= given) {
             if (!ft->fn.a[i].opt)
-                FAIL(c, "PATTERN", e->pos, "Not enough arguments");
+                FAIL(c, ERR_PATTERN, e->pos, MSG_NOT_ENOUGH_ARGUMENTS);
             p->sub[i] = new_pattern(c, P_ANY_match, e->pos);
             continue;
         }
@@ -26156,7 +26377,7 @@ static Pat *type_call_pattern(PCtx *x, Expr *e, Type *t) {
     }
     bool only_wild_left = used == given - 1 && is_wild_ident(e->args.v[used]) && p->n;
     if (used < given && !only_wild_left)
-        FAIL(c, "PATTERN", e->pos, "Too many arguments");
+        FAIL(c, ERR_PATTERN, e->pos, MSG_TOO_MANY_ARGUMENTS);
     return p;
 }
 
@@ -26194,7 +26415,7 @@ static Pat *type_literal_pattern(PCtx *x, Expr *e, Type *t) {
     Compiler *c = x->c;
     Pos p = e->pos;
     if (e->k == E_STRING && e->flag && format_string(c, e)->k != E_STRING)
-        FAIL(c, "PATTERN", ((Pos){p.f, p.lo + 1, p.hi - 1}),
+        FAIL(c, ERR_PATTERN, ((Pos){p.f, p.lo + 1, p.hi - 1}),
              "String interpolation is not allowed in case patterns");
     TExpr *value = type_expr(c, e, WVAL);
     if (!is_any_type(c, t))
@@ -26222,7 +26443,7 @@ static Pat *type_field_pattern(PCtx *x, Expr *e, Type *t) {
     if (!mutable)
         reject_pattern(c, e);
     warn_typo(c, e->name->s, t, e->pos, true);
-    FAIL(c, "INVALID_DECLARATION", e->pos,
+    FAIL(c, ERR_INVALID_DECLARATION, e->pos,
          "Only inline or read-only (default, never) fields can be used as a pattern");
 }
 
@@ -26254,7 +26475,7 @@ static Pat *type_structure_pattern(PCtx *x, Expr *e, Type *t) {
                 hit = &known.v[j];
         }
         if (!hit)
-            FAIL(c, "FIELD_NOT_FOUND", f->e->pos, "%s has no field %s", ty_str(c, t), f->name->s);
+            FAIL(c, ERR_FIELD_NOT_FOUND, f->e->pos, MSG_NO_FIELD, ty_str(c, t), f->name->s);
         if (x->reif && is_position_field(f->name))
             continue;
         p->names[p->n] = f->name;
@@ -26297,10 +26518,9 @@ static Pat *type_or_pattern(PCtx *x, Expr *e, Type *t) {
     for (int i = 0; i < left_bound.n; i++) {
         PatternLocal local = left_bound.v[i];
         if (!find_pattern_local(&right_bound, local.name))
-            FAIL(c, "PATTERN", local.pos,
-                 "Variable %s must appear exactly once in each sub-pattern", local.name->s);
+            FAIL(c, ERR_PATTERN, local.pos, MSG_PATTERN_NOT_BOUND, local.name->s);
         if (find_pattern_local(x->bound, local.name))
-            FAIL(c, "PATTERN", local.pos, "Variable %s is bound multiple times", local.name->s);
+            FAIL(c, ERR_PATTERN, local.pos, MSG_PATTERN_BOUND_TWICE, local.name->s);
         VPUSH(CA(c), x->bound, local);
     }
     return p;
@@ -26417,13 +26637,13 @@ static Pat *type_pattern(PCtx *x, Expr *e, Type *t) {
         break;
     case E_ARRAYDECL:
         if (is_any_type(c, t))
-            FAIL(c, "PATTERN", x->subject.f ? x->subject : p, "Incompatible pattern");
+            FAIL(c, ERR_PATTERN, x->subject.f ? x->subject : p, MSG_PATTERN_TYPE);
         r = type_array_pattern(x, e, t, 0);
         break;
     case E_BLOCK:
         if (e->args.n)
             reject_pattern(c, e);
-        FAIL(c, "PATTERN", p, "Unrecognized pattern: { }");
+        FAIL(c, ERR_PATTERN, p, "Unrecognized pattern: { }");
     case E_OBJECT:
         r = type_structure_pattern(x, e, t);
         break;
@@ -26442,7 +26662,7 @@ static Pat *type_pattern(PCtx *x, Expr *e, Type *t) {
     }
     hx_leave(c->k);
     if (r->k == P_CON && r->ck == C_ENUM && is_any_type(c, t))
-        FAIL(c, "PATTERN", x->subject.f ? x->subject : p, "Incompatible pattern");
+        FAIL(c, ERR_PATTERN, x->subject.f ? x->subject : p, MSG_PATTERN_TYPE);
     return r;
 }
 
@@ -26687,7 +26907,7 @@ static TExpr *make_constructor_test(Compiler *c, Pat *p, Subject *s) {
     switch (p->ck) {
     case C_CONST:
         if (p->e->k == X_THIS)
-            FAIL(c, "PATTERN", p->pos, "Unsupported constant");
+            FAIL(c, ERR_PATTERN, p->pos, "Unsupported constant");
         if (!c->has_catch_all && p->e->k == X_BOOL && !p->e->i && ty_is_null(c, s->e->t)) {
             /* The other half of a complete Bool switch takes null as well: !(value == true) */
             TExpr *negation = tx(c, X_UNOP, c->t_bool, p->pos);
@@ -28166,10 +28386,10 @@ static void check_same_kind(Cover *v, Subject *s, const Node_match *x) {
         const Pat *q = row->p[0];
         for (int j = 0; j < q->n; j++) {
             if (!is_wild(q->sub[j]))
-                FAIL(c, "PATTERN", q->ck == C_ENUM ? q->sub[j]->pos : s->e->pos,
-                     "Incompatible pattern");
+                FAIL(c, ERR_PATTERN, q->ck == C_ENUM ? q->sub[j]->pos : s->e->pos,
+                     MSG_PATTERN_TYPE);
         }
-        FAIL(c, "PATTERN", row->at, "Incompatible pattern");
+        FAIL(c, ERR_PATTERN, row->at, MSG_PATTERN_TYPE);
     }
 }
 
@@ -28192,7 +28412,7 @@ static void check_constructor_kind(Cover *v, const Subject *s, Pat *p) {
     else if (p->ck == C_ARRAY)
         ok = is_array;
     if (!ok && !is_null_pattern(p))
-        FAIL(c, "PATTERN", p->pos, "Incompatible pattern");
+        FAIL(c, ERR_PATTERN, p->pos, MSG_PATTERN_TYPE);
 }
 
 /* The order in which the branches of a switch are walked. Of several gaps the first one is
@@ -29102,7 +29322,7 @@ static void check_tuple_variables(Switch *s) {
     for (; i < s->ncases; i++) {
         const TypedCase *k = &s->cases[i];
         if (k->pat->k == P_VAR)
-            FAIL(c, "PATTERN", s->values.v[n - 1]->pos, "Invalid match: Not enough patterns");
+            FAIL(c, ERR_PATTERN, s->values.v[n - 1]->pos, "Invalid match: Not enough patterns");
         if (!k->guard && takes_everything(k->pat))
             break;
     }
@@ -29197,9 +29417,9 @@ static void warn_unused_patterns(Switch *s) {
         Use use = find_use(&u, above, none, none, row, (PatList){0}, (PatList){0});
         Pos pos = i < s->e->cases.n ? s->e->cases.v[i].pos : s->e->npos;
         if (use.k == UNUSED_match)
-            warn(c, c->sc, "WUnusedPattern", pos, "This case is unused");
+            warn(c, c->sc, WARN_UNUSED_PATTERN, pos, "This case is unused");
         else if (use.k == UNUSED_AT)
-            warn(c, c->sc, "WUnusedPattern", use.at, "This pattern is unused");
+            warn(c, c->sc, WARN_UNUSED_PATTERN, use.at, "This pattern is unused");
         if (!s->cases[i].guard)
             VPUSH(CA(c), &above, row); /* a guard may let everything past */
     }
@@ -29225,8 +29445,8 @@ static void check_coverage(Switch *s, Node_match *root) {
     Cover v = {.c = c, .is_statement = s->is_statement, .pos = p, .run = 1};
     Coverage r = check_node(&v, root, AT_TOP);
     if (r == GAP_NOTED || (r == FALLS_THROUGH && !s->is_statement))
-        FAIL(c, "MATCH_INCOMPLETE", v.missing ? v.pos : s->values.v[0]->pos,
-             "Unmatched patterns: %s", v.missing ? v.missing : "_");
+        FAIL(c, ERR_MATCH_INCOMPLETE, v.missing ? v.pos : s->values.v[0]->pos,
+             MSG_PATTERNS_UNMATCHED, v.missing ? v.missing : "_");
     if (!s->is_statement) {
         s->out->flag = 1;
         return;
@@ -29242,13 +29462,13 @@ static void check_empty_switch(Switch *s) {
     Compiler *c = s->c;
     Pos p = s->e->pos;
     if (!s->values.n)
-        FAIL(c, "MATCH_INCOMPLETE", p, "Unmatched patterns: _");
+        FAIL(c, ERR_MATCH_INCOMPLETE, p, "Unmatched patterns: _");
     Cover v = {.c = c, .is_statement = s->is_statement, .pos = p, .run = 1};
     PatVec all = {0};
     if (list_constructors(&v, s->subjects[0], NULL, &all) != LIST_OPEN && !all.n)
         return;
     note_missing(&v, s->subjects[0], all.v, all.n);
-    FAIL(c, "MATCH_INCOMPLETE", v.pos, "Unmatched patterns: %s", v.missing);
+    FAIL(c, ERR_MATCH_INCOMPLETE, v.pos, MSG_PATTERNS_UNMATCHED, v.missing);
 }
 
 /* Can the ordered tests do something else than the tree? build_node() has found some reasons
@@ -29748,7 +29968,7 @@ static bool dead_end(Compiler *c, TExpr *e) {
 
 static _Noreturn void fail_missing_return(Compiler *c, TExpr *e, Type *ret) {
     c->pr_monos.n = 0;
-    FAIL(c, "MISSING_RETURN", e->pos, "Missing return: %s", ty_str(c, ret));
+    FAIL(c, ERR_MISSING_RETURN, e->pos, "Missing return: %s", ty_str(c, ret));
 }
 
 /* Fails unless every path through e, the body of a function that returns ret, gives a value or
@@ -29890,14 +30110,14 @@ static void check_use(Assign *a, TExpr *e) {
         return;
     if (i >= a->outside) {
         if (e->v == a->self)
-            FAIL(c, "ABSTRACT_TYPE", e->pos, "Missing this = value");
+            FAIL(c, ERR_ABSTRACT_TYPE, e->pos, "Missing this = value");
         if (c->is_macro)
             return;         /* null, a macro is not checked for it */
-        FAIL(c, "UNINITIALIZED", e->pos, "Local variable %s used without being initialized",
+        FAIL(c, ERR_UNINITIALIZED, e->pos, "Local variable %s used without being initialized",
              e->v->name->s);
     }
     if (!c->is_macro)
-        warn(c, c->sc, "WVarInit", e->pos,
+        warn(c, c->sc, WARN_VAR_INIT, e->pos,
              e->v == a->self ? "this might be used before assigning a value to it"
                              : "Local variable %s might be used before being initialized",
              e->v->name->s);
@@ -30172,22 +30392,22 @@ static void check_ctor_inlinable(Compiler *c, TExpr *e) {
     if (!ctor || (ctor->meth != M_INLINE && !is_forced_new(e)))
         return;
     if (e->owner && ctor->owner != e->owner && ctor->meth != M_INLINE)
-        FAIL(c, "INLINE", e->owner->pos, "Cannot inline function containing super");
+        FAIL(c, ERR_INLINE, e->owner->pos, MSG_INLINE_SUPER);
     if (!ctor->expr || ctor->expr->k != X_FUNC)
         return;
 
     TExpr *body = ctor->expr->fn->body;
     TExpr *local_static = is_extern_new(e) ? find_static_local(body) : NULL;
     if (local_static)
-        FAIL(c, "INLINE", local_static->v->pos, "Inline functions cannot have static locals");
+        FAIL(c, ERR_INLINE, local_static->v->pos, MSG_INLINE_STATIC_LOCAL);
     TExpr *early = find_early_return(body, true);
     if (!early)
         return;
     if (early->k == X_SUPER)
-        FAIL(c, "INLINE", early->pos, "Cannot inline function containing super");
+        FAIL(c, ERR_INLINE, early->pos, MSG_INLINE_SUPER);
     if (ctor->meth == M_INLINE)
-        FAIL(c, "INLINE", early->pos, "Cannot inline a not final return");
-    FAIL(c, "INLINE", e->pos, "Function new cannot be inlined because of a not final return");
+        FAIL(c, ERR_INLINE, early->pos, MSG_INLINE_RETURN);
+    FAIL(c, ERR_INLINE, e->pos, "Function new cannot be inlined because of a not final return");
 }
 
 /* Fails when a plain member variable of the object is read before anything has written it. */
@@ -30202,10 +30422,10 @@ static void check_field_read(Escape *x, TExpr *source, Field *f, Pos pos) {
             return;
     }
     Compiler *c = x->c;
-    warn(c, c->sc, "WConstructorInliningCancelled", pos,
+    warn(c, c->sc, WARN_CONSTRUCTOR_INLINING_CANCELLED, pos,
          "Constructor inlining cancelled because of use of uninitialized member field %s",
          f->name->s);
-    FAIL(c, "INLINE", source->pos, "Forced inline constructor could not be inlined");
+    FAIL(c, ERR_INLINE, source->pos, MSG_INLINE_FORCED_CONSTRUCTOR);
 }
 
 /* Follows the reads and writes of this.field in an inlined body, without revisiting nested
@@ -30286,7 +30506,7 @@ static void check_escape(Escape *x, TExpr *e, bool ok) {
     switch (e->k) {
     case X_NEW:
         if (is_extern_new(e) && !ok)
-            FAIL(c, "INLINE", e->pos, "Extern constructor could not be inlined");
+            FAIL(c, ERR_INLINE, e->pos, MSG_INLINE_EXTERN_CONSTRUCTOR);
         if (ok)
             check_ctor_inlinable(c, e);
         for (int i = 0; i < e->nargs; i++)
@@ -30298,7 +30518,7 @@ static void check_escape(Escape *x, TExpr *e, bool ok) {
     case X_LOCAL: {
         Held *held = find_held(x, e->v);
         if (held && held->source && !ok)
-            FAIL(c, "INLINE", held->source->pos, "Forced inline constructor could not be inlined");
+            FAIL(c, ERR_INLINE, held->source->pos, MSG_INLINE_FORCED_CONSTRUCTOR);
         break;
     }
     case X_PAREN:
@@ -30322,8 +30542,7 @@ static void check_escape(Escape *x, TExpr *e, bool ok) {
         if (e->op == OP_ASSIGN && e->a->k == X_LOCAL) {
             Held *held = find_held(x, e->a->v);
             if (held && held->source)
-                FAIL(c, "INLINE", held->source->pos,
-                     "Forced inline constructor could not be inlined");
+                FAIL(c, ERR_INLINE, held->source->pos, MSG_INLINE_FORCED_CONSTRUCTOR);
             check_escape(x, e->b, held != NULL);
             held = find_held(x, e->a->v);       /* the walk may have moved the list */
             if (held)
@@ -30504,7 +30723,7 @@ static bool find_void_in_body(Compiler *c, TExpr *body, Pos *at) {
     if (body->k == X_THROW)
         return false;
     if (body->k == X_VAR || body->k == X_WHILE)
-        FAIL(c, "INVALID_VALUE", body->pos, "Cannot use this expression as value");
+        FAIL(c, ERR_INVALID_VALUE, body->pos, MSG_EXPRESSION_AS_VALUE);
     *at = body->pos;
     return true;
 }
@@ -30534,7 +30753,7 @@ static void check_void_params(Compiler *c, TExpr *call) {
         Pos p = call->pos;
         if (arg && arg->k == X_FUNC && !find_void_in_body(c, arg->fn->body, &p))
             continue;
-        FAIL(c, "INVALID_VALUE", p, "Cannot use Void as value");
+        FAIL(c, ERR_INVALID_VALUE, p, MSG_VOID_AS_VALUE);
     }
 }
 
@@ -30633,12 +30852,12 @@ static void check_inlined_body(Compiler *c, TExpr *call) {
     }
     TExpr *local_static = find_static_local(body);
     if (local_static)
-        FAIL(c, "INLINE", local_static->v->pos, "Inline functions cannot have static locals");
+        FAIL(c, ERR_INLINE, local_static->v->pos, MSG_INLINE_STATIC_LOCAL);
     TExpr *early = find_early_return(body, true);
     if (early)
-        FAIL(c, "INLINE", early->pos,
-             early->k == X_SUPER ? "Cannot inline function containing super"
-                                 : "Cannot inline a not final return");
+        FAIL(c, ERR_INLINE, early->pos,
+             early->k == X_SUPER ? MSG_INLINE_SUPER
+                                 : MSG_INLINE_RETURN);
 }
 
 /* An untyped cast hides the operand's type. Check it after inference,
@@ -30655,7 +30874,7 @@ static void report_void_operand(Compiler *c, Pos p, ValueUse use, TFunc *local) 
     if (use == DISCARDED || c->k->caught)
         return;
     if (!local)
-        FAIL(c, "INVALID_VALUE", p, "Cannot use Void as value");
+        FAIL(c, ERR_INVALID_VALUE, p, MSG_VOID_AS_VALUE);
     if (use == RETURNED)
         local->void_in_result = true;
     else
@@ -30696,7 +30915,7 @@ static void check_enum_comparison(Compiler *c, TExpr *e) {
         return;
     TExpr *other = strip_parens_flow(makes_enum(e->b) ? e->a : e->b);
     if (other->k != X_NULL)
-        FAIL(c, "OPERATOR_TYPE", e->pos,
+        FAIL(c, ERR_OPERATOR_TYPE, e->pos,
              "You cannot directly compare enums with arguments. Use either `switch`, `match` or "
              "`Type.enumEq`");
 }
@@ -30887,7 +31106,7 @@ static void report(Compiler *c, Pos p, const char *fmt, ...) {
     buf_free(&b);
 
     if (!macro_listens(c, MACRO_NULL_SAFETY))
-        FAIL(c, "NULL_SAFETY", p, "%s", msg);
+        FAIL(c, ERR_NULL_SAFETY, p, "%s", msg);
     for (int i = 0; i < c->ns_errors.n; i++) {
         NsError *q = &c->ns_errors.v[i];
         if (q->p.f == p.f && q->p.lo == p.lo && !strcmp(q->msg, msg))
@@ -32047,7 +32266,7 @@ static void check_switched_places(Ns *s, const TExpr *e, const TExpr *test) {
     if (all.some.n < 2)
         return;
     if (all.some.v[0]->k == X_BOOL)
-        REPORT(s, test->a->pos, "Cannot use nullable value as condition in \"if\".");
+        REPORT(s, test->a->pos, MSG_NULLABLE_CONDITION);
     else
         REPORT(s, test->a->pos, "Cannot switch on nullable value.");
 }
@@ -32195,7 +32414,7 @@ static void visit_call(Ns *s, TExpr *e) {
             SelfUse use = {0};
             find_self_uses(inlined->body, &use, 0);
             if (use.name && !use.compared)
-                REPORT(s, e->pos, "Cannot access \"%s\" of a nullable value.", use.name->s);
+                REPORT(s, e->pos, MSG_NULLABLE_ACCESS, use.name->s);
         }
     } else
         visit(s, callee);
@@ -32272,7 +32491,7 @@ static void visit(Ns *s, TExpr *e) {
         visit(s, e->a);
         if (nullable(s, e->a)) {
             Atom *name = e->fld ? e->fld->name : e->s;
-            REPORT(s, e->pos, "Cannot access \"%s\" of a nullable value.", name ? name->s : "");
+            REPORT(s, e->pos, MSG_NULLABLE_ACCESS, name ? name->s : "");
         }
         return;
     case X_ARRAYDECL: {
@@ -32318,7 +32537,7 @@ static void visit(Ns *s, TExpr *e) {
         return;
     case X_IF: {
         if (nullable(s, e->a))
-            REPORT(s, e->a->pos, "Cannot use nullable value as condition in \"if\".");
+            REPORT(s, e->a->pos, MSG_NULLABLE_CONDITION);
         visit(s, e->a);
         Branch_nullsafe b = {.look = true};
         take_fork(s, e->a, e->b, e->c, &b);
@@ -32739,17 +32958,17 @@ static void read_warning_options(Compiler *c, const Expr *literal, const char *c
         if (!*s)
             break;
         if (*s != '+' && *s != '-')
-            FAIL(c, "INVALID_WARNING", char_pos(literal, s), "Expected + or -");
+            FAIL(c, ERR_INVALID_WARNING, char_pos(literal, s), "Expected + or -");
         bool enabled = *s++ == '+';
         s += strspn(s, " \r\t\n");
         const char *name = s;
         while (is_name_char(*s, s == name))
             s++;
         if (s == name)
-            FAIL(c, "INVALID_WARNING", char_pos(literal, s), "Expected identifier");
+            FAIL(c, ERR_INVALID_WARNING, char_pos(literal, s), "Expected identifier");
         int group = find_warning(name, (size_t)(s - name));
         if (group < 0)
-            FAIL(c, "INVALID_WARNING", char_pos(literal, name), "Unknown warning: %.*s",
+            FAIL(c, ERR_INVALID_WARNING, char_pos(literal, name), "Unknown warning: %.*s",
                  (int)(s - name), name);
         if (*mode < 0 && is_in_group(code, group))
             *mode = enabled;
@@ -32767,7 +32986,7 @@ static int find_warning_mode(Compiler *c, const Meta *meta, const char *code) {
         for (int i = 0; i < m->params.n; i++) {
             const Expr *arg = m->params.v[i];
             if (arg->k != E_STRING)
-                FAIL(c, "INVALID_WARNING", arg->pos, "String expected");
+                FAIL(c, ERR_INVALID_WARNING, arg->pos, MSG_STRING_EXPECTED);
             read_warning_options(c, arg, code, &mode);
         }
     }
@@ -32950,7 +33169,7 @@ static void check_deprecated_meta(DeprecatedScan *x, const Meta *meta, const cha
     bool has_text = m->params.n == 1 && m->params.v[0]->k == E_STRING;
     const char *text = has_text ? m->params.v[0]->name->s
                                 : hx_sprintf(x->c->k, "Usage of this %s is deprecated", what);
-    warn_in(x->c, x->d, x->f, "WDeprecated", p, text);
+    warn_in(x->c, x->d, x->f, WARN_DEPRECATED, p, text);
 }
 
 static void check_deprecated_decl(DeprecatedScan *x, const Decl *d, Pos p) {
@@ -33354,7 +33573,7 @@ static Atom *read_native_name(Compiler *c, Meta *list) {
     if (!m || !m->params.n)
         return NULL;
     if (m->params.n > 1 || m->params.v[0]->k != E_STRING)
-        FAIL(c, "METADATA", m->pos, "String expected");
+        FAIL(c, ERR_METADATA, m->pos, MSG_STRING_EXPECTED);
     return m->params.v[0]->name;
 }
 
@@ -33382,7 +33601,7 @@ static Field *find_overridden_overload(Compiler *c, Decl *d, Field *f, Type **ow
         if (!g)
             continue;
         if (g->kind == F_VAR)
-            FAIL(c, "OVERRIDE", f->pos,
+            FAIL(c, ERR_OVERRIDE, f->pos,
                  "A variable named '%s' was already declared in a superclass", f->name->s);
         Field *found = find_same_overload(c, f, field_type(c, f), g, t);
         if (found) {
@@ -33409,7 +33628,7 @@ static _Noreturn void fail_nothing_to_override(Compiler *c, Decl *d, Field *f) {
         }
     }
     const char *s = suggest_name(c, f->name->s, names.v, names.n);
-    FAIL(c, "OVERRIDE", f->npos,
+    FAIL(c, ERR_OVERRIDE, f->npos,
          "Field %s is declared 'override' but doesn't override any field%s", f->name->s,
          s ? s : "");
 }
@@ -33427,7 +33646,7 @@ static void check_override(Compiler *c, Decl *d, Field *f) {
     if (g && f->flags & FF_OVERLOAD) {
         g = find_overridden_overload(c, d, f, &owner);
         if (!g && f->flags & FF_OVERRIDE)
-            FAIL(c, "OVERRIDE", p,
+            FAIL(c, ERR_OVERRIDE, p,
                  "Field %s is declared 'override' but no compatible overload was found", name);
     }
     if (!g) {
@@ -33437,45 +33656,45 @@ static void check_override(Compiler *c, Decl *d, Field *f) {
     }
 
     if (f->kind == F_VAR && !(d->flags & DF_EXTERN))
-        FAIL(c, "OVERRIDE", p,
+        FAIL(c, ERR_OVERRIDE, p,
              "Redefinition of variable %s in subclass is not allowed. Previously declared at %s",
              name, g->owner->path->s);
     Atom *native = read_native_name(c, f->meta);
     if (native && native != read_native_name(c, g->meta))
-        FAIL(c, "INVALID_DECLARATION", meta_find(f->meta, ":native")->params.v[0]->pos,
+        FAIL(c, ERR_INVALID_DECLARATION, meta_find(f->meta, ":native")->params.v[0]->pos,
              "Field %s has different @:native value than in superclass", name);
     if (g->flags & FF_ABSTRACT) {
         if (f->flags & FF_OVERRIDE)
-            FAIL(c, "OVERRIDE", p,
+            FAIL(c, ERR_OVERRIDE, p,
                  "Field %s is declared 'override' but parent field %s is 'abstract' and does not "
                  "provide any implementation to override",
                  name, name);
         f->flags |= FF_OVERRIDE;
     }
     if (g->flags & FF_OVERLOAD && !(f->flags & FF_OVERLOAD))
-        FAIL(c, "OVERLOAD", p,
+        FAIL(c, ERR_OVERLOAD, p,
              "Field %s should be declared with overload since it was already declared as overload "
              "in superclass",
              name);
     if (!(f->flags & FF_OVERRIDE)) {
         if (!(d->flags & DF_EXTERN))
-            FAIL(c, "OVERRIDE", p,
+            FAIL(c, ERR_OVERRIDE, p,
                  "Field %s should be declared with 'override' since it is inherited from "
                  "superclass %s",
                  name, d->super->i.d->path->s);
         f->flags |= FF_OVERRIDE;
     } else if (!(f->flags & FF_PUBLIC) && g->flags & FF_PUBLIC) {
-        FAIL(c, "INVALID_MODIFIER", p,
+        FAIL(c, ERR_INVALID_MODIFIER, p,
              "Field %s has less visibility (public/private) than superclass one", name);
     } else if (g->kind == F_METHOD && g->meth == M_INLINE) {
-        FAIL(c, "OVERRIDE", p, "Field %s is inlined and cannot be overridden", name);
+        FAIL(c, ERR_OVERRIDE, p, "Field %s is inlined and cannot be overridden", name);
     } else if (!can_override_kind(f, g)) {
-        FAIL(c, "OVERRIDE", p, "Field %s has different property access than in superclass", name);
+        FAIL(c, ERR_OVERRIDE, p, "Field %s has different property access than in superclass", name);
     }
     if (g->flags & FF_FINAL)
-        FAIL(c, "OVERRIDE", p, "Cannot override final method %s", name);
+        FAIL(c, ERR_OVERRIDE, p, "Cannot override final method %s", name);
     if (!is_valid_redefinition(c, f, field_type(c, f), NULL, g, field_type_in(c, g, owner), owner))
-        FAIL(c, "TYPE_MISMATCH", p,
+        FAIL(c, ERR_TYPE_MISMATCH, p,
              "Field %s overrides parent class with different or incomplete type%s", name,
              redefinition_note(c, "Base"));
 }
@@ -33554,13 +33773,13 @@ static void check_requested_field(Compiler *c, const LateCheck *q) {
     Type *requested = field_type_in(c, f, q->t);
     Type *declared = field_type_in(c, g, q->own);
     if (f->flags & FF_PUBLIC && !(g->flags & FF_PUBLIC))
-        FAIL(c, "INVALID_MODIFIER", p, "Field %s should be public as requested by %s", name, in);
+        FAIL(c, ERR_INVALID_MODIFIER, p, "Field %s should be public as requested by %s", name, in);
     if (!kind_satisfies(g, f))
-        FAIL(c, "TYPE_MISMATCH", p,
+        FAIL(c, ERR_TYPE_MISMATCH, p,
              "Field %s has different property access than in %s (%s should be %s)", name, in,
              describe_kind_check(c, g), describe_kind_check(c, f));
     if (!is_valid_redefinition(c, g, declared, q->own, f, requested, q->t))
-        FAIL(c, "TYPE_MISMATCH", p, "Field %s has different type than in %s%s", name, in,
+        FAIL(c, ERR_TYPE_MISMATCH, p, "Field %s has different type than in %s%s", name, in,
              redefinition_note(c, "Interface"));
 }
 
@@ -33596,7 +33815,7 @@ static void add_abstract_method(Compiler *c, Decl *d, const Field *f, Type *t) {
 }
 
 static _Noreturn void fail_missing_member_check(Compiler *c, Decl *d, const char *name, Decl *in) {
-    FAIL(c, "MISSING_FIELD", d->npos, "Field %s needed by %s is missing", name, in->path->s);
+    FAIL(c, ERR_MISSING_FIELD, d->npos, "Field %s needed by %s is missing", name, in->path->s);
 }
 
 /* The accessors of a property belong to the interface as well. */
@@ -33745,7 +33964,7 @@ static _Noreturn void fail_unimplemented(Compiler *c, Decl *d, const MissingMeth
     }
     for (int i = 0; i < list->n && !k->classic; i++)
         more = hx_join(k, more, "\n", show_method(c, list->v[i].f));
-    hx_describe(k, "MISSING_FIELD", d->npos,
+    hx_describe(k, ERR_MISSING_FIELD, d->npos,
                 "This class extends abstract class %s but doesn't implement the following method%s%s",
                 d->super->i.d->path->s, one ? "" : "s", more);
     if (k->classic) {
@@ -33833,14 +34052,14 @@ static void check_final_vars(Compiler *c, Decl *d) {
     if (!d->ctor) {
         if (d->flags & DF_ABSTRACT)
             return;
-        FAIL(c, "UNINITIALIZED", d->pos,
+        FAIL(c, ERR_UNINITIALIZED, d->pos,
              "This class has uninitialized final vars, which requires a constructor");
     }
     if (!d->ctor->expr)
         return;
     remove_assigned(d->ctor->expr->fn->body, &left);
     if (left.n)
-        FAIL(c, "UNINITIALIZED", d->npos, "Some final fields are uninitialized in this class");
+        FAIL(c, ERR_UNINITIALIZED, d->npos, "Some final fields are uninitialized in this class");
 }
 
 /* ---- properties ---- */
@@ -33850,14 +34069,14 @@ static _Noreturn void fail_missing_accessor(Compiler *c, Decl *d, Field *f, Atom
     bool is_static = f->flags & FF_STATIC;
     Field *other = is_static ? decl_member(c, d, name) : decl_static(c, d, name);
     if (other && d->k == D_ABSTRACT)
-        FAIL(c, "INVALID_DECLARATION", other->pos,
+        FAIL(c, ERR_INVALID_DECLARATION, other->pos,
              "Mixing abstract implementation and static properties/accessors is not allowed");
     if (other)
-        FAIL(c, "INVALID_DECLARATION", other->pos,
+        FAIL(c, ERR_INVALID_DECLARATION, other->pos,
              "Method %s is no valid accessor for %s because it is %sstatic", name->s, f->name->s,
              is_static ? "not " : "");
     VPUSH(CA(c), &c->lost_names, name);
-    FAIL(c, "MISSING_FIELD", f->pos, "Method %s required by property %s is missing", name->s,
+    FAIL(c, ERR_MISSING_FIELD, f->pos, "Method %s required by property %s is missing", name->s,
          f->name->s);
 }
 
@@ -33884,7 +34103,7 @@ static void check_accessor_check(Compiler *c, Decl *d, Field *f, bool set, bool 
     }
 
     if (g->meth == M_MACRO)
-        FAIL(c, "INVALID_DECLARATION", f->pos,
+        FAIL(c, ERR_INVALID_DECLARATION, f->pos,
              "%s: Macro methods cannot be used as property accessor", name->s);
     /* () -> T or (value:T) -> T */
     TArg *arg = arena_alloc(CA(c), sizeof *arg);
@@ -33894,7 +34113,7 @@ static void check_accessor_check(Compiler *c, Decl *d, Field *f, bool set, bool 
         return;
     if (!ty_unify(c, owner ? field_type_in(c, g, owner) : field_type(c, g), want)) {
         const char *code, *why = unify_message(c, &code);
-        FAIL(c, "TYPE_MISMATCH", g->pos, "In method %s required by property %s\n%s", name->s,
+        FAIL(c, ERR_TYPE_MISMATCH, g->pos, "In method %s required by property %s\n%s", name->s,
              f->name->s, why);
     }
 }
@@ -33973,7 +34192,7 @@ static void check_unary_operator(Compiler *c, Decl *d, const FieldDecl *fd, Type
     bool is_static = fd->flags & AC_STATIC;
     if (ft->fn.n == 1 - own) {
         if (is_static && !may_be(c, ft->fn.a[0].t, d))
-            FAIL(c, "OPERATOR_TYPE", fd->pos, "%s should be %s", ty_str(c, ft->fn.a[0].t), self);
+            FAIL(c, ERR_OPERATOR_TYPE, fd->pos, MSG_TYPE_SHOULD_BE, ty_str(c, ft->fn.a[0].t), self);
         return;
     }
     const char *args = own ? hx_sprintf(c->k, "this : %s", under) : "";
@@ -33982,7 +34201,7 @@ static void check_unary_operator(Compiler *c, Decl *d, const FieldDecl *fd, Type
         args = hx_sprintf(c->k, "%s%s%s%s : %s", args, *args ? ", " : "", a->opt ? "?" : "",
                           a->name->s, ty_str(c, a->t));
     }
-    FAIL(c, "OPERATOR_TYPE", fd->pos, "(%s) -> %s should be %s -> Unknown<0>", args,
+    FAIL(c, ERR_OPERATOR_TYPE, fd->pos, "(%s) -> %s should be %s -> Unknown<0>", args,
          ty_str(c, ft->fn.ret), is_static ? self : under);
 }
 
@@ -34004,17 +34223,17 @@ static void check_operator(Compiler *c, Decl *d, const AbsOp *o, const char *sel
         return;
     }
     if (!takes_only(c, ft, 2 - own))
-        FAIL(c, "OPERATOR_TYPE", fd->pos,
+        FAIL(c, ERR_OPERATOR_TYPE, fd->pos,
              is_static ? "Static @:op functions must accept exactly two arguments"
                        : "Member @:op functions must accept exactly one argument");
     if (!is_static)
         return;
     if (o->commutative && ty_is(c, ft->fn.a[1].t, d))
-        FAIL(c, "METADATA", fd->pos,
+        FAIL(c, ERR_METADATA, fd->pos,
              "Invalid metadata: @:commutative is only allowed if the right argument is not %s",
              self);
     if (!may_be(c, ft->fn.a[0].t, d) && !may_be(c, ft->fn.a[1].t, d))
-        FAIL(c, "OPERATOR_TYPE", fd->pos, "The left or right argument type must be %s", self);
+        FAIL(c, ERR_OPERATOR_TYPE, fd->pos, "The left or right argument type must be %s", self);
 }
 
 static bool is_written_method(const Field *f) {
@@ -34028,8 +34247,8 @@ static void check_resolvers(Compiler *c, Decl *d, const char *self, const char *
         Type *ft = ty_follow(c, field_type(c, write));
         bool is_static = write->ast->flags & AC_STATIC;
         if (ft->k == TY_FUN && !takes_only(c, ft, is_static ? 3 : 2))
-            FAIL(c, "OPERATOR_TYPE", write->ast->pos,
-                 "Field type of resolve must be %s -> String -> T", is_static ? self : under);
+            FAIL(c, ERR_OPERATOR_TYPE, write->ast->pos, MSG_ABSTRACT_RESOLVE_TYPE,
+                 is_static ? self : under);
     }
     Field *read = d->res_read;
     if (is_written_method(read)) {
@@ -34040,12 +34259,11 @@ static void check_resolvers(Compiler *c, Decl *d, const char *self, const char *
         /* a static one takes `this` before the name */
         int name_index = read->ast->flags & AC_STATIC ? 1 : 0;
         if (ft->fn.n <= name_index)
-            FAIL(c, "OPERATOR_TYPE", p, "Field type of resolve must be %s -> String -> T",
-                 name_index ? self : under);
+            FAIL(c, ERR_OPERATOR_TYPE, p, MSG_ABSTRACT_RESOLVE_TYPE, name_index ? self : under);
         if (name_index && !read->ast->fn->was_macro && !may_be(c, ft->fn.a[0].t, d))
-            FAIL(c, "OPERATOR_TYPE", p, "First argument type must be %s", self);
+            FAIL(c, ERR_OPERATOR_TYPE, p, "First argument type must be %s", self);
         if (!may_be(c, ft->fn.a[name_index].t, c->t_string->i.d))
-            FAIL(c, "OPERATOR_TYPE", p, "Second argument type must be String");
+            FAIL(c, ERR_OPERATOR_TYPE, p, "Second argument type must be String");
     }
 }
 
@@ -34065,7 +34283,7 @@ static void check_overloads(Compiler *c, Field **fields, int n) {
                 Field *later = get_overload(f, a), *earlier = get_overload(f, b);
                 if (same_overload_args(c, earlier, field_type(c, earlier), later,
                                        field_type(c, later)))
-                    FAIL(c, "OVERLOAD", earlier->pos,
+                    FAIL(c, ERR_OVERLOAD, earlier->pos,
                          "Another overloaded field of same signature was already declared : %s",
                          f->name->s);
             }
@@ -34179,8 +34397,8 @@ static void check_overridden_vars(Compiler *c, Decl *d) {
                 if (f->kind == F_VAR)
                     recover(c, check_override_in_scope, f);
             } else if (f->flags & FF_OVERRIDE) {
-                FAIL_LATER(c, "OVERRIDE", f->pos,
-                       "Invalid modifier: override on field of class that has no parent");
+                FAIL_LATER(c, ERR_OVERRIDE, f->pos,
+                       MSG_OVERRIDE_WITHOUT_PARENT);
             }
         }
     }
@@ -34233,12 +34451,12 @@ static void check_receivers(Compiler *c) {
             if (!(m->callee->flags & FF_MOD_THIS))
                 continue;
             if (!m->v || m->v->is_final)
-                FAIL(c, "READ_ONLY", m->p, "Cannot modify abstract value of final field");
+                FAIL(c, ERR_READ_ONLY, m->p, MSG_FINAL_ABSTRACT_VALUE);
             m->v->mutated = true;
             if (!m->self || !m->caller || m->caller->flags & FF_MOD_THIS)
                 continue;
             if (m->caller->meth != M_INLINE && strcmp(m->caller->name->s, "new"))
-                FAIL(c, "ABSTRACT_TYPE", m->p,
+                FAIL(c, ERR_ABSTRACT_TYPE, m->p,
                      "Abstract 'this' value can only be modified inside an inline function. '%s' "
                      "modifies 'this'",
                      m->callee->name->s);
@@ -34359,7 +34577,7 @@ static void check_not_overridden(Compiler *c, const InlineCheck *q) {
         for (Decl *u = d; u->super && !is_subclass; u = u->super->i.d)
             is_subclass = u->super->i.d == q->f->owner;
         if (is_subclass && decl_member(c, d, q->f->name))
-            FAIL(c, "INLINE", q->p, "Cannot force inline-call to %s because it is overridden",
+            FAIL(c, ERR_INLINE, q->p, "Cannot force inline-call to %s because it is overridden",
                  q->f->name->s);
     }
 }
@@ -34371,13 +34589,13 @@ static void check_inline_request(Compiler *c, void *ud) {
         TExpr *r = find_early_return(f->expr->fn->body, true);
         if (r && r->k == X_SUPER) {
             if (strcmp(f->name->s, "new"))
-                FAIL(c, "INLINE", r->pos, "Cannot inline function containing super");
+                FAIL(c, ERR_INLINE, r->pos, MSG_INLINE_SUPER);
             return;
         }
         if (r && f->meth == M_INLINE)
-            FAIL(c, "INLINE", r->pos, "Cannot inline a not final return");
+            FAIL(c, ERR_INLINE, r->pos, MSG_INLINE_RETURN);
         if (r)
-            FAIL(c, "INLINE", q->p,
+            FAIL(c, ERR_INLINE, q->p,
                  "Function %s cannot be inlined because of a not final return", f->name->s);
     }
     if (q->virt)
@@ -34391,7 +34609,7 @@ static void check_types_done(Compiler *c) {
     for (int i = 0; i < c->type_values.n; i++)
         check_type_value(c, c->type_values.v[i].d, c->type_values.v[i].p);
     if (c->abs_cycles.n)
-        FAIL(c, "RECURSIVE_TYPE", c->abs_cycles.v[0]->pos,
+        FAIL(c, ERR_RECURSIVE_TYPE, c->abs_cycles.v[0]->pos,
              "Abstract underlying type cannot be recursive");
     for (int i = 0; i < c->inline_checks.n; i++)
         recover(c, check_inline_request, &c->inline_checks.v[i]);
@@ -34415,7 +34633,7 @@ static void check_types_done(Compiler *c) {
 #define NEED_BYTES(i)                                                                              \
     do {                                                                                           \
         if (!is_obj(a[i], O_BYTES) || BYTES(i)->regex)                                             \
-            return vm_throw(vm, "Null Access");                                                    \
+            return vm_throw(vm, MSG_NULL_ACCESS);                                                  \
     } while (0)
 #define NEED_INT(i)                                                                                \
     do {                                                                                           \
@@ -34545,7 +34763,7 @@ FN(b_alloc) {
     NEED_INT(0);
     int length = as_int_natives_io(a[0]);
     if (length < 0)
-        return vm_throw(vm, "Invalid length");
+        return vm_throw(vm, MSG_INVALID_LENGTH);
     vm_room(vm, (size_t)length + 256);
     *ret = OBJV(bytes_new(vm, length));
     return true;
@@ -34750,10 +34968,10 @@ FN(b_part) {
     NEED_INT(1);
     if (a[1].t == V_NULL || !is_bytes(a[0]) || !vm_get_field(vm, a[0], atom(vm->at, "b"), &block) ||
         !is_obj(block, O_BYTES))
-        return vm_throw(vm, "Null Access");
+        return vm_throw(vm, MSG_NULL_ACCESS);
     const int length = as_int_natives_io(a[1]);
     if (length < 0)
-        return vm_throw(vm, "Invalid length");
+        return vm_throw(vm, MSG_INVALID_LENGTH);
     vm_room(vm, (size_t)length + 256);
     BytesO *source = AS(BytesO, block), *copy = bytes_new(vm, length);
     if (length && source->n)
@@ -34914,10 +35132,10 @@ static bool calendar_time(VM *vm, double s, bool utc, struct tm *out) {
     int64_t seconds = (int64_t)s; /* truncate fractional seconds even before 1970 */
     time_t t = (time_t)seconds;
     if ((double)t != (double)seconds)
-        return vm_throw(vm, "Invalid date");
+        return vm_throw(vm, MSG_INVALID_DATE);
     struct tm *p = utc ? gmtime(&t) : localtime(&t);
     if (!p || p->tm_year > INT_MAX - 1900)
-        return vm_throw(vm, "Invalid date");
+        return vm_throw(vm, MSG_INVALID_DATE);
     *out = *p; /* the next UTC or local conversion may reuse this storage */
     return true;
 }
@@ -34963,7 +35181,7 @@ FN(d_offset) {
     time_t here = mktime(&local);
     time_t there = mktime(&utc);
     if (here == (time_t)-1 || there == (time_t)-1)
-        return vm_throw(vm, "Result too large(mktime, )");
+        return vm_throw(vm, MSG_DATE_TOO_LARGE);
     *ret = INTV((int)(difftime(there, here) / 60));
     return true;
 }
@@ -34973,7 +35191,7 @@ FN(d_make) {
     UNUSED;
     NOT_NULL(ARG(0) | ARG(1) | ARG(2) | ARG(3) | ARG(4) | ARG(5));
     if (as_int_natives_io(a[0]) < INT_MIN + 1900)
-        return vm_throw(vm, "Result too large(mktime, )");
+        return vm_throw(vm, MSG_DATE_TOO_LARGE);
     struct tm t = {
         .tm_year = as_int_natives_io(a[0]) - 1900,
         .tm_mon = as_int_natives_io(a[1]),
@@ -34985,7 +35203,7 @@ FN(d_make) {
     };
     time_t seconds = mktime(&t);
     if (seconds == (time_t)-1)
-        return vm_throw(vm, "Result too large(mktime, )");
+        return vm_throw(vm, MSG_DATE_TOO_LARGE);
     *ret = FLOATV((double)seconds);
     return true;
 }
@@ -34998,7 +35216,7 @@ FN(d_make) {
 FN(re_byte_length) {
     UNUSED;
     if (!is_obj(a[0], O_STR))
-        return vm_throw(vm, "Null Access");
+        return vm_throw(vm, MSG_NULL_ACCESS);
     *ret = INTV((int32_t)AS(Str, a[0])->len);
     return true;
 }
@@ -35006,7 +35224,7 @@ FN(re_byte_length) {
 FN(re_boundary) {
     UNUSED;
     if (!is_obj(a[0], O_STR))
-        return vm_throw(vm, "Null Access");
+        return vm_throw(vm, MSG_NULL_ACCESS);
     Str *s = AS(Str, a[0]);
     uint32_t at = (uint32_t)a[1].u.i; /* a negative one is beyond the end this way */
     *ret = BOOLV(at == s->len || (at < s->len && ((unsigned char)s->s[at] & 0xc0) != 0x80));
@@ -35016,11 +35234,11 @@ FN(re_boundary) {
 FN(re_char_pos) {
     UNUSED;
     if (!is_obj(a[0], O_STR))
-        return vm_throw(vm, "Null Access");
+        return vm_throw(vm, MSG_NULL_ACCESS);
     Str *s = AS(Str, a[0]);
     int offset = a[1].u.i;
     if (offset < 0 || (uint32_t)offset > s->len)
-        return vm_throw(vm, "Invalid position");
+        return vm_throw(vm, MSG_INVALID_POSITION);
     int chars = offset;
     if (s->cps != s->len) {
         for (int i = 0; i < offset; i++)
@@ -35033,11 +35251,11 @@ FN(re_char_pos) {
 FN(re_byte_slice) {
     UNUSED;
     if (!is_obj(a[0], O_STR))
-        return vm_throw(vm, "Null Access");
+        return vm_throw(vm, MSG_NULL_ACCESS);
     Str *s = AS(Str, a[0]);
     int start = a[1].u.i, stop = a[2].u.i;
     if (start < 0 || stop < start || (uint32_t)stop > s->len)
-        return vm_throw(vm, "Invalid range");
+        return vm_throw(vm, MSG_INVALID_RANGE);
     if (!start && (uint32_t)stop == s->len) {
         *ret = a[0];
         return true;
@@ -35160,7 +35378,7 @@ static Native io_native(const char *name) {
 #define NEED_REGEX(i)                                                                              \
     do {                                                                                           \
         if (!is_obj(a[i], O_BYTES) || !REGEX_BYTES(i)->regex)                                      \
-            return vm_throw(vm, "Null Access");                                                    \
+            return vm_throw(vm, MSG_NULL_ACCESS);                                                  \
     } while (0)
 
 /* ---- program ---- */
@@ -35683,14 +35901,14 @@ static void class_range(Build *c) {
     uint32_t lo, hi;
     if (!class_char(c, &lo)) {
         if (at_range(c))
-            fail(c, c->i, "invalid range in character class");
+            fail(c, c->i, MSG_REGEX_CLASS_RANGE);
         return;
     }
     hi = lo;
     if (at_range(c)) {
         c->i++;
         if (!class_char(c, &hi)) {
-            fail(c, c->i, "invalid range in character class");
+            fail(c, c->i, MSG_REGEX_CLASS_RANGE);
             return;
         }
     }
@@ -35874,7 +36092,7 @@ static void quantify(Build *c, int from) {
     }
     skip_space(c);
     if (at_regex(c) == '*' || at_regex(c) == '+' || at_regex(c) == '?')
-        fail(c, c->i, "quantifier does not follow a repeatable item");
+        fail(c, c->i, MSG_REGEX_QUANTIFIER);
 }
 
 /* ---- groups ---- */
@@ -35903,7 +36121,7 @@ static int group_name(Build *c, char close, bool define) {
         return known->group;
     }
     if (!define) {
-        fail(c, from, "reference to non-existent subpattern");
+        fail(c, from, MSG_REGEX_NO_SUBPATTERN);
         return 0;
     }
     if (c->nnames == 64) {
@@ -36138,7 +36356,7 @@ static void general_reference(Build *c, int start) {
         if (braced)
             accept_regex(c, '}');
         if (group <= 0)
-            fail(c, start + 2, "reference to non-existent subpattern");
+            fail(c, start + 2, MSG_REGEX_NO_SUBPATTERN);
         back_reference(c, group, start + 1);
     } else if (braced) {
         back_reference(c, group_name(c, '}', false), start + 1);
@@ -36242,7 +36460,7 @@ static bool item(Build *c) {
     case '*':
     case '+':
     case '?':
-        fail(c, c->i, "quantifier does not follow a repeatable item");
+        fail(c, c->i, MSG_REGEX_QUANTIFIER);
         return false;
     case '(':
         return group(c);
@@ -36876,7 +37094,7 @@ static void free_program(VM *vm, Regex *re) {
 FN(re_new) {
     UNUSED;
     if (!is_obj(a[0], O_STR) || !is_obj(a[1], O_STR))
-        return vm_throw(vm, "Null Access");
+        return vm_throw(vm, MSG_NULL_ACCESS);
     Regex re = {0};
     for (const char *option = AS(Str, a[1])->s; *option; option++) {
         switch (*option) {
@@ -36904,7 +37122,7 @@ FN(re_new) {
     if (!c.err && c.i < c.n)
         fail(&c, c.i, "unmatched closing parenthesis");
     if (c.max_ref > re.groups)
-        fail(&c, c.ref_at, "reference to non-existent subpattern");
+        fail(&c, c.ref_at, MSG_REGEX_NO_SUBPATTERN);
     if (!c.err)
         emit_regex(&c, R_MATCH, 0, 0);
     if (!c.err) {
@@ -36930,7 +37148,7 @@ FN(re_template) {
     UNUSED;
     NEED_REGEX(0);
     if (!is_obj(a[1], O_STR))
-        return vm_throw(vm, "Null Access");
+        return vm_throw(vm, MSG_NULL_ACCESS);
     const Regex re = load_header(REGEX_BYTES(0));
     const unsigned groups = (unsigned)re.groups;
     const Str *by = AS(Str, a[1]);
@@ -37008,7 +37226,7 @@ FN(re_exec) {
     UNUSED;
     NEED_REGEX(0);
     if (!is_obj(a[1], O_STR))
-        return vm_throw(vm, "Null Access");
+        return vm_throw(vm, MSG_NULL_ACCESS);
     const Str *text = AS(Str, a[1]);
     const int from = index_of_regex(a[2]);
     const int length = index_of_regex(a[3]);
@@ -37992,7 +38210,7 @@ static bool uni_in_script(uint32_t c, int script) {
 #define NEED_S(i)                                                                                  \
     do {                                                                                           \
         if (!is_obj(a[i], O_STR))                                                                  \
-            return vm_throw(vm, "Null Access");                                                    \
+            return vm_throw(vm, MSG_NULL_ACCESS);                                                  \
     } while (0)
 #define S(i) (AS(Str, a[i])->s)
 
@@ -38046,10 +38264,10 @@ static bool allow_stream(VM *vm, Value handle, unsigned direction) {
     if (fd == STDIN_FD) {
         REQUIRE_PERMISSION(vm, HXL_STDIN, "Sys.stdin");
         if (direction == HXL_FILE_WRITE)
-            return vm_throw(vm, "Bad file descriptor");
+            return vm_throw(vm, MSG_BAD_FILE);
     } else if (fd == STDOUT_FD || fd == STDERR_FD) {
         if (direction == HXL_FILE_READ)
-            return vm_throw(vm, "Bad file descriptor");
+            return vm_throw(vm, MSG_BAD_FILE);
     } else if (fd >= FIRST_FILE_FD && fd - FIRST_FILE_FD < vm->nfiles) {
         HxlFile *slot = file_slot(vm, fd);
         if (slot->stream)
@@ -38157,12 +38375,12 @@ FN(f_write) {
     if (!allow_stream(vm, a[0], HXL_FILE_WRITE))
         return false;
     if (!is_obj(a[1], O_BYTES) || AS(BytesO, a[1])->regex)
-        return vm_throw(vm, "Null Access");
+        return vm_throw(vm, MSG_NULL_ACCESS);
     NOT_NULL(1 << 2 | 1 << 3);
     BytesO *bytes = AS(BytesO, a[1]);
     int fd = a[0].u.i, offset = a[2].u.i, count = a[3].u.i;
     if (offset < 0 || count < 0 || offset > bytes->n - count)
-        return vm_throw(vm, "Invalid range");
+        return vm_throw(vm, MSG_INVALID_RANGE);
     const char *from = (const char *)bytes->b + offset;
     size_t length = (size_t)count;
 
@@ -38172,7 +38390,7 @@ FN(f_write) {
     }
     FILE *f = find_stream(vm, a[0]);
     if (!f)
-        return vm_throw(vm, "Bad file descriptor");
+        return vm_throw(vm, MSG_BAD_FILE);
     if (fd == STDERR_FD) {
         /* waits for flush, a full buffer or the end of the program, as in the reference */
         if (vm->errs.n + length > STDERR_ROOM)
@@ -38273,12 +38491,12 @@ FN(f_read) {
     if (!allow_stream(vm, a[0], HXL_FILE_READ))
         return false;
     if (!is_obj(a[1], O_BYTES) || AS(BytesO, a[1])->regex)
-        return vm_throw(vm, "Null Access");
+        return vm_throw(vm, MSG_NULL_ACCESS);
     NOT_NULL(1 << 2 | 1 << 3);
     BytesO *bytes = AS(BytesO, a[1]);
     int offset = a[2].u.i, count = a[3].u.i;
     if (offset < 0 || count < 0 || offset > bytes->n - count)
-        return vm_throw(vm, "Invalid range");
+        return vm_throw(vm, MSG_INVALID_RANGE);
     FILE *f = find_stream(vm, a[0]);
     int got = 0;
     if (f == stdin)
@@ -38315,10 +38533,10 @@ static bool seek_input(VM *vm, HxlFile *slot, long current, long offset, int fro
     long size = -1; /* only needed, and only measured, where the target depends on it */
     if (from == FROM_END || offset < 0) {
         if (fseek(f, 0, SEEK_END))
-            return vm_throw(vm, "%s", system_reason("Invalid position"));
+            return vm_throw(vm, "%s", system_reason(MSG_INVALID_POSITION));
         size = ftell(f);
         if (fseek(f, current, SEEK_SET) || size < 0)
-            return vm_throw(vm, "Invalid position");
+            return vm_throw(vm, MSG_INVALID_POSITION);
     }
     int64_t base = 0;
     if (from == FROM_CURRENT)
@@ -38326,7 +38544,7 @@ static bool seek_input(VM *vm, HxlFile *slot, long current, long offset, int fro
     else if (from == FROM_END)
         base = size;
     if (offset > 0 && base > LONG_MAX - offset)
-        return vm_throw(vm, "Invalid position");
+        return vm_throw(vm, MSG_INVALID_POSITION);
 
     int64_t target = base + offset;
     if (target < -1)
@@ -38338,13 +38556,13 @@ static bool seek_input(VM *vm, HxlFile *slot, long current, long offset, int fro
         if (end < current)
             end = current;
         if (fseek(f, end, SEEK_SET))
-            return vm_throw(vm, "Invalid position");
+            return vm_throw(vm, MSG_INVALID_POSITION);
         slot->bias = -1 - end;
         slot->read_at = slot->read_end = end;
         return true;
     }
     if (fseek(f, (long)target, SEEK_SET))
-        return vm_throw(vm, "%s", system_reason("Invalid position"));
+        return vm_throw(vm, "%s", system_reason(MSG_INVALID_POSITION));
     slot->bias = 0;
     slot->read_at = (long)target;
     /* a target among the prefetched bytes keeps them */
@@ -38363,9 +38581,9 @@ FN(f_seek) {
     int fd = a[0].u.i, from = a[2].u.i;
     long offset = a[1].u.i;
     if (!f)
-        return vm_throw(vm, "Bad file descriptor");
+        return vm_throw(vm, MSG_BAD_FILE);
     if (from < FROM_BEGIN || from > FROM_END)
-        return vm_throw(vm, "Invalid position");
+        return vm_throw(vm, MSG_INVALID_POSITION);
 
     /* Programs of the command line follow the reference to the letter; hosts and macros do not. */
     if (fd >= FIRST_FILE_FD && file_slot(vm, fd)->input && vm->invocation && !vm->mac) {
@@ -38377,7 +38595,7 @@ FN(f_seek) {
         const HxlFile *slot = file_slot(vm, fd);
         if (slot->pending >= 0 && slot->extent >= 0) {
             if (offset > LONG_MAX - slot->extent)
-                return vm_throw(vm, "Invalid position");
+                return vm_throw(vm, MSG_INVALID_POSITION);
             offset += slot->extent;
             from = FROM_BEGIN;
         }
@@ -38391,7 +38609,7 @@ FN(f_seek) {
     bool moved = f == stdin ? os_hear_at(offset, whence[from]) >= 0
                             : fseek(f, offset, whence[from]) == 0;
     if (!moved)
-        return vm_throw(vm, "%s", system_reason("Invalid position"));
+        return vm_throw(vm, "%s", system_reason(MSG_INVALID_POSITION));
     commit_extent(vm, fd); /* moving a stream writes what was pending */
     return true;
 }
@@ -38599,7 +38817,7 @@ extern char **environ;
 #define NEED_S(i)                                                                                  \
     do {                                                                                           \
         if (!is_obj(a[i], O_STR))                                                                  \
-            return vm_throw(vm, "Null Access");                                                    \
+            return vm_throw(vm, MSG_NULL_ACCESS);                                                  \
     } while (0)
 #define S(i) (AS(Str, a[i])->s)
 
@@ -39823,7 +40041,7 @@ static bool transfer_bytes(VM *vm, Value *a, Value *ret, bool writing) {
     BytesO *bytes = AS(BytesO, a[1]);
     int pos = a[2].u.i, len = a[3].u.i;
     if (pos < 0 || len < 0 || pos > bytes->n - len)
-        return vm_throw(vm, "Invalid range");
+        return vm_throw(vm, MSG_INVALID_RANGE);
     int count = -1;
     if (child->open) {
         if (!len)
@@ -39905,7 +40123,7 @@ FN(os_key) {
     UNUSED;
     REQUIRE_PERMISSION(vm, HXL_STDIN, "Sys.getChar");
     if (a[0].t != V_BOOL)
-        return vm_throw(vm, "Null Access");
+        return vm_throw(vm, MSG_NULL_ACCESS);
     if (!vm->out)
         os_say_flush(vm);
     flockfile(stdin);
@@ -40450,7 +40668,7 @@ static bool thread_wait(VM *vm, double until, bool deaf) {
     if (me != vm->threads && me->base == vm->depth)
         return vm->leaving = true;
     if (vm->depth > 170)
-        return vm_throw(vm, "Stack overflow");
+        return vm_throw(vm, MSG_STACK_OVERFLOW);
 
     Thread *last = me;
     for (;;) {
@@ -40485,7 +40703,7 @@ static bool thread_wait(VM *vm, double until, bool deaf) {
 FN(t_start) {
     UNUSED;
     if (!is_obj(a[1], O_FUNC))
-        return vm_throw(vm, "Null Access");
+        return vm_throw(vm, MSG_NULL_ACCESS);
     if (!vm->threads) {
         Thread *first = mem_alloc(&vm->mem, sizeof *first);
         *first = (Thread){
@@ -40644,7 +40862,7 @@ static TExpr *bind_constructor(Compiler *c, TExpr *e) {
     if (t->k == TY_INST && t->i.d->k == D_PARAM)
         return e;
     if (t->k != TY_INST)
-        FAIL(c, "CONSTRUCTOR", e->pos, "Cannot construct %s", ty_str(c, t));
+        FAIL(c, ERR_CONSTRUCTOR, e->pos, MSG_CANNOT_CONSTRUCT, ty_str(c, t));
     Decl *d = t->i.d;
     ensure(c, d, d->flags & DF_CORE ? PH_HEADER : PH_FIELDS);
     Type *owner = t;
@@ -40655,7 +40873,7 @@ static TExpr *bind_constructor(Compiler *c, TExpr *e) {
         ctor = d->ctor;
     if (!ctor) {
         check_bounds(c); /* a broken constraint is the better explanation */
-        FAIL(c, "CONSTRUCTOR", e->pos, "Cannot construct %s", ty_str(c, t));
+        FAIL(c, ERR_CONSTRUCTOR, e->pos, MSG_CANNOT_CONSTRUCT, ty_str(c, t));
     }
     type_field_body(c, ctor);
     if (d->k == D_ABSTRACT)
@@ -40862,7 +41080,7 @@ static void check_no_statics(Compiler *c, const Decl *d, Pos p) {
         const Field *f = d->statics.v[i];
         if (f->ast && f->ast->flags & AC_MACRO && !c->is_macro && p.f != f->pos.f)
             continue;
-        FAIL(c, "GENERIC", f->pos, "A generic class can't have static fields");
+        FAIL(c, ERR_GENERIC, f->pos, "A generic class can't have static fields");
     }
 }
 
@@ -40874,7 +41092,7 @@ static void settle_args(Compiler *c, const TParams *ps, Type **args, Pos p) {
         if (arg->k != TY_MONO)
             continue;
         if (!param->cons.n)
-            FAIL(c, "GENERIC", p, "Could not determine type for parameter %s", param->name->s);
+            FAIL(c, ERR_GENERIC, p, MSG_TYPE_PARAM_UNKNOWN, param->name->s);
         ty_bind(c, arg, ty_apply(c, ps, args, param->cons.v[0]));
     }
 }
@@ -40907,7 +41125,7 @@ static void generic_constructor(Compiler *c, TExpr *e, Type *expected) {
          * A constraint limits the choice but does not specify a concrete type. */
         Type *wanted = expected ? ty_follow(c, expected) : NULL;
         if (!wanted || wanted->k != TY_INST || wanted->i.d != d)
-            FAIL(c, "GENERIC", e->pos, "Could not determine type for parameter %s", param->name->s);
+            FAIL(c, ERR_GENERIC, e->pos, MSG_TYPE_PARAM_UNKNOWN, param->name->s);
         unify_or_fail(c, t, wanted, e->pos);
         e->t = wanted;
         e->flag2 = 1;
@@ -40940,7 +41158,7 @@ static void check_specialization(Compiler *c, Type *source, Type *target, Pos p)
     if (!b->i.open_generic)
         instance_name(c, d->name->s, &d->params, b->i.p, false, &right);
     if (left != right)
-        FAIL(c, "TYPE_MISMATCH", p, "%s should be %s", left ? left->s : ty_str(c, a),
+        FAIL(c, ERR_TYPE_MISMATCH, p, MSG_TYPE_SHOULD_BE, left ? left->s : ty_str(c, a),
              right ? right->s : ty_str(c, b));
 }
 
@@ -40950,7 +41168,7 @@ static void use_super_as_is(Compiler *c, Decl *d);
 
 static void enter_instance(Compiler *c, Pos p, const Atom *name) {
     if (++c->generic_depth > MAX_NESTED_INSTANCES)
-        FAIL(c, "GENERIC", p, "Too many nested specializations of %s", name->s);
+        FAIL(c, ERR_GENERIC, p, "Too many nested specializations of %s", name->s);
 }
 
 /* A field for an instance, with its type but still the body of the template. */
@@ -41003,7 +41221,7 @@ static Decl *find_instance(Compiler *c, const Decl *d, const Atom *path, Pos p) 
             continue;
         if (q->generic_of == d)
             return q;
-        FAIL(c, "GENERIC", p,
+        FAIL(c, ERR_GENERIC, p,
              "Cannot specialize @:generic because the generated type name is already used: %s",
              path->s);
     }
@@ -41332,8 +41550,8 @@ static void copy_for_call(Compiler *c, TExpr *call) {
             return;
         Type *t = ty_follow(c, ty_apply(c, &ps, args, choice->t));
         c->pr_monos.n = 0;
-        FAIL(c, "ABSTRACT_TYPE", call->pos, "Abstract %s has no @:to function that accepts %s",
-             decl_str(t->i.d), ty_str(c, ty_apply(c, &t->i.d->params, t->i.p, t->i.d->under)));
+        FAIL(c, ERR_ABSTRACT_TYPE, call->pos, MSG_NO_ABSTRACT_TO, decl_str(t->i.d),
+             ty_str(c, ty_apply(c, &t->i.d->params, t->i.p, t->i.d->under)));
     }
     Field *g = instance_for_call(c, f, &ps, args, name, call->pos);
     TExpr *target = ANEW(CA(c), TExpr);
@@ -41519,7 +41737,7 @@ static Decl *macro_decl(Compiler *c, const char *mod, const char *name) {
         if (m->types.v[i]->name == a)
             return m->types.v[i];
     }
-    FAIL(c, "INTERNAL", (Pos){0}, "Missing type %s.%s", mod, name);
+    FAIL(c, ERR_INTERNAL, (Pos){0}, "Missing type %s.%s", mod, name);
 }
 
 /* See mk_enum() for the spelling of type. */
@@ -41560,7 +41778,7 @@ static Value mk_enum(Mac *m, const char *type, const char *name, Value *a, int n
             e->a[j] = j < n ? a[j] : NULLV;
         return OBJV(e);
     }
-    FAIL(m->mc, "INTERNAL", (Pos){0}, "Missing constructor %s.%s", type, name);
+    FAIL(m->mc, ERR_INTERNAL, (Pos){0}, "Missing constructor %s.%s", type, name);
 }
 
 static Value mk_handle(Mac *m, HandleTag tag, void *p) {
@@ -41857,7 +42075,7 @@ static Nd cv_ctype(Cv *x, CType *t) {
     default:
         break;
     }
-    FAIL(x->c, "UNSUPPORTED", p, "This type cannot be quoted yet");
+    FAIL(x->c, ERR_UNSUPPORTED, p, "This type cannot be quoted yet");
 }
 
 static Nd ctype_or_null(Cv *x, CType *t, Pos p) {
@@ -42261,7 +42479,7 @@ static Nd reify_node(Cv *x, Expr *e, bool *hit) {
     }
     if (!strcmp(s, "$v") || !strcmp(s, "$p")) {
         if (x->mode == CV_PAT)
-            FAIL(x->c, "PATTERN", p, "Unrecognized pattern: %s", s);
+            FAIL(x->c, ERR_PATTERN, p, MSG_PATTERN_UNKNOWN, s);
         Expr *a[2] = {e->a, pos_node(x, p).e};
         return (Nd){NULLV, reify_call(x, s[1] == 'v' ? "value" : "path", a, 2, p)};
     }
@@ -42379,7 +42597,7 @@ static Nd catches_node(Cv *x, Expr *e, Pos p) {
  * Name that field by its whole path. */
 static Expr *static_field_path(Cv *x, const TExpr *t, Pos p) {
     if (t->k != X_FIELD || !t->fld || !t->fld->owner)
-        FAIL(x->c, "MACRO_CONTEXT", p, "Typed expressions cannot be quoted");
+        FAIL(x->c, ERR_MACRO_CONTEXT, p, "Typed expressions cannot be quoted");
     Decl *owner = t->fld->owner;
     Expr *path = NULL;
     const char *s = owner->mod->path->s;
@@ -42568,7 +42786,7 @@ static Nd cv_expr(Cv *x, Expr *e) {
             d = cv_expr(x, static_field_path(x, e->typed, p));
         goto whole;
     default:
-        FAIL(c, "UNSUPPORTED", p, "This expression cannot be quoted yet");
+        FAIL(c, ERR_UNSUPPORTED, p, "This expression cannot be quoted yet");
     }
     hx_leave(c->k);
     return expr_node(x, d, p);
@@ -42646,10 +42864,10 @@ static _Noreturn void reject(Mac *m, Pos p, const char *what) {
     const char *want = m->want;
     m->want = NULL;
     if (!want)
-        FAIL(m->cur->c, "THROW", p, "Invalid expression");
+        FAIL(m->cur->c, ERR_THROW, p, MSG_INVALID_EXPRESSION);
 
     Str *text;
-    FAIL(m->cur->c, "MACRO_CONTEXT", m->cur->pos, "Expected %s but got %s", want,
+    FAIL(m->cur->c, ERR_MACRO_CONTEXT, m->cur->pos, "Expected %s but got %s", want,
          to_str(m->vm, m->whole, &text) ? text->s : "?");
 }
 
@@ -42755,7 +42973,7 @@ static Atom *need_name(Mac *m, Value v, Pos p, const char *kind) {
     if (!strcmp(a->s, "new") && strcmp(kind, "field"))
         ok = false;
     if (!ok)
-        FAIL(m->cur->c, "PARSE_IDENTIFIER", p, "\"%s\" is not a valid %s name.", a->s, kind);
+        FAIL(m->cur->c, ERR_PARSE_IDENTIFIER, p, MSG_INVALID_NAME, a->s, kind);
     return a;
 }
 
@@ -43155,7 +43373,7 @@ static Expr *un_const(Mac *m, Value v, Pos p) {
         e->k = E_REGEX;
         e->suffix = need_str_unquote(m, A(1), p, "options");
     } else if (!e->name->len) {
-        FAIL(m->cur->c, "PARSE_IDENTIFIER", p, "Identifier name must not be empty");
+        FAIL(m->cur->c, ERR_PARSE_IDENTIFIER, p, "Identifier name must not be empty");
     }
     return e;
 }
@@ -43544,7 +43762,7 @@ static _Noreturn void raise_exc(Mac *m, Compiler *c, Pos p) {
         Pos at = un_pos(fget(m, e, "pos"), p);
         /* forwarding the text of a caught compiler error keeps its category */
         const bool forwarded = m->last.msg && !strcmp(m->last.msg, msg);
-        const char *code = forwarded ? hx_sprintf(c->k, "%s", m->last.code) : "MACRO_CONTEXT";
+        const char *code = forwarded ? hx_sprintf(c->k, "%s", m->last.code) : ERR_MACRO_CONTEXT;
         vm->gc_off = gc;
         FAIL(c, code, at, "%s", msg);
     }
@@ -43552,7 +43770,7 @@ static _Noreturn void raise_exc(Mac *m, Compiler *c, Pos p) {
         m->main->vm->exiting = true;
         m->main->vm->exit_code = vm->exit_code;
         vm->gc_off = gc;
-        FAIL(c, "EXIT", p, "Compilation ended by Sys.exit(%d)", vm->exit_code);
+        FAIL(c, ERR_EXIT, p, "Compilation ended by Sys.exit(%d)", vm->exit_code);
     }
 
     /* to_str() may run code of the script, which changes where the last exception was */
@@ -43561,7 +43779,7 @@ static _Noreturn void raise_exc(Mac *m, Compiler *c, Pos p) {
     bool ok = to_str(vm, e, &text);
     vm->exc = NULLV;
     vm->gc_off = gc;
-    FAIL(c, "MACRO_CONTEXT", p, "Uncaught exception %s", ok ? text->s : "?");
+    FAIL(c, ERR_MACRO_CONTEXT, p, "Uncaught exception %s", ok ? text->s : "?");
 }
 
 /* new haxe.macro.Error(message, pos). False when the constructor has thrown. */
@@ -43594,12 +43812,12 @@ static void run_service(Compiler *c, void *ud) {
 /* Error codes "THROW" and "THROW:X" mark what is not a matter of the program but of the call. The
  * script gets a plain exception; X is the category should the text be reported after all. */
 static bool is_plain_exception(const Diag *d) {
-    return !strncmp(d->code, "THROW", 5);
+    return !strncmp(d->code, ERR_THROW, 5);
 }
 
 static void drop_throw_prefix(Diag *d) {
     char category[sizeof d->code];
-    snprintf(category, sizeof category, "%s", d->code[5] ? d->code + 6 : "MACRO_CONTEXT");
+    snprintf(category, sizeof category, "%s", d->code[5] ? d->code + 6 : ERR_MACRO_CONTEXT);
     memcpy(d->code, category, sizeof category);
 }
 
@@ -43626,7 +43844,7 @@ static void throw_last_error(Mac *m) {
 static bool guard_service(VM *vm, Service fn, Value *a, int n, Value *ret) {
     Mac *m = vm->mac;
     if (!m)
-        return vm_throw(vm, "The compiler can only be asked while a macro runs");
+        return vm_throw(vm, MSG_MACRO_NOT_RUNNING);
     Compiler *c = m->cur->c;
     ServiceCall call = {.m = m, .fn = fn, .n = n < 8 ? n : 8};
     memcpy(call.a, a, sizeof *a * (size_t)call.n);
@@ -43889,7 +44107,7 @@ API(meta_add) {
     USE;
     Meta **list = meta_place(a[0]), *q = ANEW(CA(C), Meta);
     if (!is_obj(a[1], O_STR))
-        FAIL(C, "MACRO_CONTEXT", m->cur->pos, "Invalid metadata name");
+        FAIL(C, ERR_MACRO_CONTEXT, m->cur->pos, "Invalid metadata name");
     q->name = str_to_atom(m->vm, AS(Str, a[1]));
     q->pos = un_pos(a[3], m->cur->pos);
     if (is_obj(a[2], O_ARR)) {
@@ -45888,7 +46106,7 @@ API(field_expr_val) {
  * in it, or made the value itself. */
 static TExpr *tx_origin(Mac *m, Value v) {
     if (!is_obj(v, O_ANON))
-        FAIL(C, "MACRO_CONTEXT", m->cur->pos, "Invalid expression");
+        FAIL(C, ERR_MACRO_CONTEXT, m->cur->pos, MSG_INVALID_EXPRESSION);
     Value pos = fget(m, v, "pos"), def = fget(m, v, "expr");
     if (!is_obj(pos, O_HANDLE) || !is_obj(def, O_ENUM))
         return NULL;
@@ -45905,14 +46123,14 @@ static Handle *ref_handle(Mac *m, Value v) {
     Value get = fget(m, v, "get");
     if (is_obj(get, O_FUNC) && AS(FuncO, get)->bound && is_obj(AS(FuncO, get)->self, O_HANDLE))
         return AS(Handle, AS(FuncO, get)->self);
-    FAIL(C, "MACRO_CONTEXT", m->cur->pos, "Invalid type reference");
+    FAIL(C, ERR_MACRO_CONTEXT, m->cur->pos, "Invalid type reference");
 }
 
 /* haxe.macro.Type back to a type of the compiler, the inverse of type_val(). */
 static Type *un_type(Mac *m, Value v) {
     Compiler *c = C;
     if (!is_obj(v, O_ENUM))
-        FAIL(c, "THROW", m->cur->pos, "Null Access");
+        FAIL(c, ERR_THROW, m->cur->pos, MSG_NULL_ACCESS);
     EnumV *e = AS(EnumV, v);
     const char *kind = e->c->name->s;
     if (!strcmp(kind, "TMono") || !strcmp(kind, "TAnonymous"))
@@ -45957,7 +46175,7 @@ static Type *un_type(Mac *m, Value v) {
         return t;
     }
     if (n != d->params.n)
-        FAIL(c, "TYPE_PARAMS", m->cur->pos, "Invalid number of type parameters for %s",
+        FAIL(c, ERR_TYPE_PARAMS, m->cur->pos, "Invalid number of type parameters for %s",
              decl_str(d));
     Type **args = arena_alloc(CA(c), sizeof *args * (size_t)(n + 1));
     for (int i = 0; i < n; i++)
@@ -45969,13 +46187,13 @@ static Type *un_type(Mac *m, Value v) {
 
 static Atom *need_str_context(Mac *m, Value v) {
     if (!is_obj(v, O_STR))
-        FAIL(C, "THROW", m->cur->pos, "Null Access");
+        FAIL(C, ERR_THROW, m->cur->pos, MSG_NULL_ACCESS);
     return str_to_atom(m->vm, AS(Str, v));
 }
 
 static Pos need_pos_context(Mac *m, Value v) {
     if (!is_obj(v, O_HANDLE) || AS(Handle, v)->tag != H_POS)
-        FAIL(C, "THROW", m->cur->pos, "Invalid expression");
+        FAIL(C, ERR_THROW, m->cur->pos, MSG_INVALID_EXPRESSION);
     return un_pos(v, m->cur->pos);
 }
 
@@ -45986,11 +46204,11 @@ static bool ctx_error(VM *vm, Value *a, int n, Value *r) {
     (void)r;
     Mac *m = vm->mac;
     if (!m)
-        return vm_throw(vm, "The compiler can only be asked while a macro runs");
+        return vm_throw(vm, MSG_MACRO_NOT_RUNNING);
     if (a[0].t == V_NULL)
-        return vm_throw(vm, "Null Access");
+        return vm_throw(vm, MSG_NULL_ACCESS);
     if (n > 1 && a[1].t == V_NULL)
-        return vm_throw(vm, "Invalid expression");
+        return vm_throw(vm, MSG_INVALID_EXPRESSION);
     vm->hard = true;
     bool gc = vm->gc_off;
     vm->gc_off = true;
@@ -46010,7 +46228,7 @@ static bool ctx_report_error(VM *vm, Value *a, int n, Value *r) {
     Core *k = m->cur->c->k;
     Str *s = is_obj(a[0], O_STR) ? AS(Str, a[0]) : NULL;
     const Diag error = {.set = true,
-                        .code = "MACRO_CONTEXT",
+                        .code = ERR_MACRO_CONTEXT,
                         .pos = n > 1 ? un_pos(a[1], m->cur->pos) : m->cur->pos,
                         .msg = s ? arena_strndup(&k->arena, s->s, s->len) : (char *)""};
     add_errors(k, &k->errors, &error);
@@ -46352,11 +46570,11 @@ static void check_module_name(Mac *m, Atom *path, Pos p) {
     const char *dot = strrchr(path->s, '.');
     const char *name = dot ? dot + 1 : path->s;
     if (!*name)
-        FAIL(C, "PARSE_IDENTIFIER", p,
+        FAIL(C, ERR_PARSE_IDENTIFIER, p,
              "Module \"%s\" does not have a valid name. Module name must not be empty.", path->s);
     for (const char *t = path->s; t < name; t++) {
         if (*t != '.' && *t != '_' && !is_letter(*t) && !is_digit_context(*t))
-            FAIL(C, "PARSE_IDENTIFIER", p,
+            FAIL(C, ERR_PARSE_IDENTIFIER, p,
                  "\"%.*s\" is not a valid package name:\nInvalid character: %c",
                  (int)(name - path->s - 1), path->s, *t);
     }
@@ -46365,11 +46583,11 @@ static void check_module_name(Mac *m, Atom *path, Pos p) {
     for (const char *t = name; *t; t++)
         ok = ok && (*t == '_' || is_letter(*t) || is_digit_context(*t));
     if (!ok)
-        FAIL(C, "PARSE_IDENTIFIER", p,
+        FAIL(C, ERR_PARSE_IDENTIFIER, p,
              "Module \"%s\" does not have a valid name. \"%s\" is not a valid module name.",
              path->s, name);
     if (*name >= 'a' && *name <= 'z')
-        FAIL(C, "PARSE_IDENTIFIER", p,
+        FAIL(C, ERR_PARSE_IDENTIFIER, p,
              "Module \"%s\" does not have a valid name. "
              "Module name should start with an uppercase letter: \"%s\"",
              path->s, name);
@@ -46430,7 +46648,7 @@ API(ctx_get_type) {
         before--;
     bool sub = before && *before >= 'A' && *before <= 'Z';
     if (!full->len || (dot && !dot[1] && !sub))
-        FAIL(c, "THROW:PARSE_IDENTIFIER", p, "Empty module name is not allowed");
+        FAIL(c, ERR_THROW_AS(ERR_PARSE_IDENTIFIER), p, "Empty module name is not allowed");
     Atom *path = sub ? atom_n(c->at, full->s, (size_t)(dot - full->s)) : full;
     Atom *name = dot ? ATOM(c, dot + 1) : full;
     const bool in_module = c->sc && c->sc->mod;
@@ -46455,9 +46673,8 @@ API(ctx_get_type) {
     }
     if (!d) {
         if (mod)
-            FAIL(c, "TYPE_NOT_FOUND", p, "Module %s does not define type %s", mod->path->s,
-                 name->s);
-        FAIL(c, "THROW:TYPE_NOT_FOUND", p, "Type not found '%s'", full->s);
+            FAIL(c, ERR_TYPE_NOT_FOUND, p, MSG_MODULE_LACKS_TYPE, mod->path->s, name->s);
+        FAIL(c, ERR_THROW_AS(ERR_TYPE_NOT_FOUND), p, "Type not found '%s'", full->s);
     }
     ensure(c, d, PH_HEADER);
     *r = type_val(m, inst_params(c, &d->params, d->self, NULL));
@@ -46495,7 +46712,7 @@ API(type_module) {
         return;
     }
     if (t->k != TY_INST || t->i.d->k == D_PARAM)
-        FAIL(C, "MACRO_CONTEXT", m->cur->pos, "Cannot convert this type to a module type");
+        FAIL(C, ERR_MACRO_CONTEXT, m->cur->pos, "Cannot convert this type to a module type");
     *r = module_type(m, t->i.d);
 }
 
@@ -46532,7 +46749,7 @@ static Value parse_text(Mac *m, Value *a, bool within) {
     Atom *text = need_str_context(m, a[0]);
     Pos p = need_pos_context(m, a[1]);
     if (!text->len)
-        FAIL(C, "THROW", p, "Invalid expression");
+        FAIL(C, ERR_THROW, p, MSG_INVALID_EXPRESSION);
     SrcFile *f = src_new(CA(C), p.f ? p.f->path : "?", text->s, text->len);
     if (within && p.f && p.f->blank) {
         /* the lines of an unknown file are those read here: fill its text up to them */
@@ -46682,7 +46899,7 @@ API(ctx_declares_final) {
 API(type_var_name) {
     USE;
     if (!is_obj(a[0], O_ANON))
-        FAIL(C, "THROW", m->cur->pos, "Null Access");
+        FAIL(C, ERR_THROW, m->cur->pos, MSG_NULL_ACCESS);
     /* the metadata lies in the variable itself, so its place leads there */
     Handle *h = ref_handle(m, fget(m, a[0], "meta"));
     Var *v = (void *)((char *)h->p - offsetof(Var, meta));
@@ -46792,7 +47009,7 @@ API(ctx_end_imports) {
 API(ctx_resolve) {
     USE;
     if (a[0].t == V_NULL)
-        FAIL(C, "THROW", m->cur->pos, "Null Access");
+        FAIL(C, ERR_THROW, m->cur->pos, MSG_NULL_ACCESS);
     Pos p = need_pos_context(m, a[1]);
     CType *t = un_ctype(m, a[0], p);
     Scope *s = C->sc;
@@ -46895,7 +47112,7 @@ API(ctx_apply) {
     Arr *from = is_obj(a[1], O_ARR) ? AS(Arr, a[1]) : NULL;
     Arr *to = is_obj(a[2], O_ARR) ? AS(Arr, a[2]) : NULL;
     if (!from || !to || from->n != to->n)
-        FAIL(c, "MACRO_CONTEXT", m->cur->pos, "%s is not applicable", "Type parameters");
+        FAIL(c, ERR_MACRO_CONTEXT, m->cur->pos, "%s is not applicable", "Type parameters");
     Type **types = arena_alloc(CA(c), sizeof *types * (size_t)(from->n + 1));
     for (int i = 0; i < from->n; i++) {
         TParam param = {0};
@@ -47050,7 +47267,7 @@ API(ctx_resolve_path) {
         *r = str(m, C->found_at ? C->found_at : name->s);
         return;
     }
-    FAIL(C, "THROW", m->cur->pos, "File not found '%s'", name->s);
+    FAIL(C, ERR_THROW, m->cur->pos, "File not found '%s'", name->s);
 }
 
 /* The folders searched for modules, the one searched first at the front. */
@@ -47181,7 +47398,7 @@ API(ctx_add_resource) {
     Atom *name = need_str_context(m, a[0]);
     BytesO *data = is_obj(a[1], O_BYTES) ? AS(BytesO, a[1]) : NULL;
     if (!data)
-        FAIL(C, "MACRO_CONTEXT", m->cur->pos, "Invalid resource data");
+        FAIL(C, ERR_MACRO_CONTEXT, m->cur->pos, "Invalid resource data");
     resource_store(m->main->vm, name->s, data->b, data->n);
 }
 
@@ -47733,8 +47950,9 @@ static Value convert_constant(Mac *m, Compiler *c, const TArg *param, Expr *e) {
     if (!constant_value(m, e, &v)) {
         if (expected->k == TY_INST && expected->i.d == mc->d_any)
             return NULLV; /* as in Haxe */
-        FAIL(c, "TYPE_MISMATCH", e->pos, "haxe.macro.Expr should be %s\nFor function argument '%s'",
-             ty_str(mc, param->t), param->name ? param->name->s : "");
+        FAIL(c, ERR_TYPE_MISMATCH, e->pos,
+             "haxe.macro.Expr should be %s\nFor function argument '%s'", ty_str(mc, param->t),
+             param->name ? param->name->s : "");
     }
     check_constant(mc, e, param->t);
     return v;
@@ -47796,8 +48014,8 @@ static Value convert_argument(Mac *m, Compiler *c, const TArg *param, Expr *e, b
         if (may_name || constant_value(m, plain_literal(c, e), &v))
             return convert_constant(m, c, param, e);
         if (e->k == E_IDENT)
-            FAIL(c, "NAME_UNKNOWN", e->pos, "Unknown identifier : %s", e->name->s);
-        FAIL(c, "MACRO_CONTEXT", e->pos, "Argument should be a constant");
+            FAIL(c, ERR_NAME_UNKNOWN, e->pos, MSG_UNKNOWN_IDENTIFIER, e->name->s);
+        FAIL(c, ERR_MACRO_CONTEXT, e->pos, "Argument should be a constant");
     }
     if (is_expr_type(m->mc, param->t))
         return convert_syntax(m, c, param, e, p);
@@ -47869,7 +48087,7 @@ static Value *convert_arguments(Mac *m, Compiler *c, Field *f, ExprVec *args, TE
         }
         const bool wants_syntax = !data && is_expr_type(mc, param->t);
         if (!param->opt)
-            FAIL(c, "CALL_ARITY", p, "Not enough arguments, expected %s:%s",
+            FAIL(c, ERR_CALL_ARITY, p, "Not enough arguments, expected %s:%s",
                  param->name ? param->name->s : "",
                  wants_syntax ? "Dynamic" : ty_str(mc, param->t));
         if (wants_syntax)
@@ -47878,7 +48096,7 @@ static Value *convert_arguments(Mac *m, Compiler *c, Field *f, ExprVec *args, TE
             v[i] = NULLV;
     }
     if (next < all.n)
-        FAIL(c, "CALL_ARITY", all.v[next]->pos, "Too many arguments");
+        FAIL(c, ERR_CALL_ARITY, all.v[next]->pos, MSG_TOO_MANY_ARGUMENTS);
     *count = n;
     return v;
 }
@@ -47901,7 +48119,7 @@ static void leave_macro(Mac *m, MacCtx *x, bool gc) {
 static Value enter_macro(Mac *m, MacCtx *x, Field *f, Value *a, int n) {
     VM *vm = m->vm;
     if (m->depth > MAX_RUNNING)
-        FAIL(x->c, "LIMIT", x->pos, "Too many nested macro calls");
+        FAIL(x->c, ERR_LIMIT, x->pos, MSG_MACRO_TOO_DEEP);
     /* the module of the macro is complete before anything in it runs */
     if (f->owner && !(f->owner->flags & DF_STD)) {
         for (int i = 0; i < f->owner->mod->types.n; i++)
@@ -48053,10 +48271,10 @@ static Expr *macro_expand(Compiler *c, Field *f, ExprVec *args, TExpr *this_e, W
         ensure(m->mc, d, PH_FIELDS);
     Field *g = d ? decl_static(m->mc, d, f->name) : NULL; /* the twin of f */
     if (!g)
-        FAIL(c, "MACRO_CONTEXT", p, "%s.%s is not available to macros", f->owner->path->s,
+        FAIL(c, ERR_MACRO_CONTEXT, p, "%s.%s is not available to macros", f->owner->path->s,
              f->name->s);
     if (!g->ast->fn->body)
-        FAIL(c, "MACRO_CONTEXT", p, "Macro function %s has no body", f->name->s);
+        FAIL(c, ERR_MACRO_CONTEXT, p, "Macro function %s has no body", f->name->s);
     type_class(m->mc, d);
 
     bool gc = m->vm->gc_off;
@@ -48075,7 +48293,7 @@ static Expr *macro_expand(Compiler *c, Field *f, ExprVec *args, TExpr *this_e, W
 /* The answer is typed in place of the call, which may expand further macros. */
 static TExpr *macro_call(Compiler *c, Field *f, ExprVec *args, TExpr *this_e, WithType w, Pos p) {
     if (++c->macro_depth > 200)
-        FAIL(c, "LIMIT", p, "Too many nested macro calls");
+        FAIL(c, ERR_LIMIT, p, MSG_MACRO_TOO_DEEP);
     if (c->mac)
         before_typing(c->mac);
     TExpr *r = type_expr(c, macro_expand(c, f, args, this_e, w, p), w);
@@ -48093,8 +48311,8 @@ static int split_call_path(Compiler *c, Expr *call, const MacCtx *x, Pos at, Exp
     for (Expr *q = call->a;; q = q->a) {
         if ((q->k != E_FIELD && q->k != E_IDENT) || n == MAX_CALL_PATH) {
             if (x->build)
-                FAIL(c, "MACRO_CONTEXT", q->pos, "Build call parameter must be a class path");
-            FAIL(c, "MACRO_CONTEXT", at, "Invalid macro call");
+                FAIL(c, ERR_MACRO_CONTEXT, q->pos, "Build call parameter must be a class path");
+            FAIL(c, ERR_MACRO_CONTEXT, at, MSG_MACRO_CALL);
         }
         parts[n++] = q;
         if (q->k == E_IDENT)
@@ -48149,7 +48367,7 @@ static Decl *load_call_host(Mac *m, Compiler *c, Expr *const *parts, int n, Pos 
     }
     Module *mod = load_module(mc, path, at, false);
     if (!mod)
-        FAIL(c, "TYPE_NOT_FOUND", at, "Type not found : %s", path->s);
+        FAIL(c, ERR_TYPE_NOT_FOUND, at, MSG_TYPE_NOT_FOUND, path->s);
 
     if (!sub && path == whole && mod->statics) {
         ensure(mc, mod->statics, PH_FIELDS);
@@ -48158,9 +48376,9 @@ static Decl *load_call_host(Mac *m, Compiler *c, Expr *const *parts, int n, Pos 
     }
     Decl *d = find_module_type(mod, name);
     if (!d || d->flags & DF_PRIVATE)
-        FAIL(c, "TYPE_NOT_FOUND", at, "Module %s does not define type %s", mod->path->s, name->s);
+        FAIL(c, ERR_TYPE_NOT_FOUND, at, MSG_MODULE_LACKS_TYPE, mod->path->s, name->s);
     if (d->k != D_CLASS && d->k != D_INTERFACE)
-        FAIL(c, "MACRO_CONTEXT", at, "Macro should be called on a class");
+        FAIL(c, ERR_MACRO_CONTEXT, at, "Macro should be called on a class");
     return d;
 }
 
@@ -48169,7 +48387,7 @@ static Decl *load_call_host(Mac *m, Compiler *c, Expr *const *parts, int n, Pos 
 static Value build_call(Mac *m, Compiler *c, Expr *e, MacCtx *x, Pos at) {
     Compiler *mc = m->mc;
     if (e->k != E_CALL)
-        FAIL(c, "MACRO_CONTEXT", at, "Invalid build parameters");
+        FAIL(c, ERR_MACRO_CONTEXT, at, MSG_MACRO_BUILD_PARAMS);
     Expr *parts[MAX_CALL_PATH];
     int n = split_call_path(c, e, x, at, parts);
 
@@ -48178,7 +48396,7 @@ static Value build_call(Mac *m, Compiler *c, Expr *e, MacCtx *x, Pos at) {
     if (n == 1) {
         Field *visible = find_visible_static(c, x, e->a->name);
         if (!visible || !visible->owner)
-            FAIL(c, "MACRO_CONTEXT", at, x->used ? "Invalid macro call" : "Invalid macro path");
+            FAIL(c, ERR_MACRO_CONTEXT, at, x->used ? MSG_MACRO_CALL : MSG_MACRO_PATH);
         whole = ATOM(mc, visible->owner->path->s);
         host = load_macro_twin(m, visible->owner, at);
     } else {
@@ -48186,13 +48404,13 @@ static Value build_call(Mac *m, Compiler *c, Expr *e, MacCtx *x, Pos at) {
         host = load_call_host(m, c, parts, n, at);
     }
     if (!host)
-        FAIL(c, "MACRO_CONTEXT", at, "Invalid macro path");
+        FAIL(c, ERR_MACRO_CONTEXT, at, MSG_MACRO_PATH);
     if (host->mod)
         module_want(mc, host->mod);
     ensure(mc, host, PH_FIELDS);
     Field *f = decl_static(mc, host, parts[0]->name);
     if (!f || f->kind != F_METHOD)
-        FAIL(c, "FIELD_NOT_FOUND", at, "Method %s not found on class %s", parts[0]->name->s,
+        FAIL(c, ERR_FIELD_NOT_FOUND, at, "Method %s not found on class %s", parts[0]->name->s,
              whole->s);
 
     /* what is not announced as fields is refused before anything runs */
@@ -48244,9 +48462,9 @@ static TypeDecl *built_decl(Mac *m, Compiler *c, Decl *d, Value answer, Pos p) {
  * variables of the code whose typing led here. An answer of null changes nothing. */
 static void run_build(Compiler *c, Decl *d, Meta *b, Scope *s) {
     if (b->params.n != 1 || b->params.v[0]->k != E_CALL)
-        FAIL(c, "MACRO_CONTEXT", b->pos, "Invalid build parameters");
+        FAIL(c, ERR_MACRO_CONTEXT, b->pos, MSG_MACRO_BUILD_PARAMS);
     if (c->is_macro)
-        FAIL(c, "MACRO_CONTEXT", b->pos,
+        FAIL(c, ERR_MACRO_CONTEXT, b->pos,
              "You cannot use @:build inside a macro : "
              "make sure that your type is not used in macro");
     Mac *m = mac_get(c);
@@ -48297,7 +48515,7 @@ static void macro_init(Compiler *c, const char *call) {
     Pos p = {f, 0, 0};
     Expr *e = parse_expr_string(c->k, f, c->defs, 0, false);
     if (e->k != E_CALL || (e->a->k != E_IDENT && e->a->k != E_FIELD))
-        FAIL(c, "MACRO_CONTEXT", p, "Invalid macro call");
+        FAIL(c, ERR_MACRO_CONTEXT, p, MSG_MACRO_CALL);
     Mac *m = mac_get(c);
     if (e->a->k == E_IDENT)
         e->a = compiler_function(c, e->a->name, p);
@@ -48401,7 +48619,7 @@ static Type *run_type_macro(Compiler *c, Expr *call, MacCtx *x, Scope *s) {
 /* MacroType<[Builder.make(...)]> uses the scope of the call. */
 static Type *macro_type_call(Compiler *c, Decl *d, Expr *arg, Scope *s, Pos p) {
     if (!arg || arg->k != E_ARRAYDECL || arg->args.n != 1 || arg->args.v[0]->k != E_CALL)
-        FAIL(c, "MACRO_CONTEXT", p, "MacroType requires a single expression call parameter");
+        FAIL(c, ERR_MACRO_CONTEXT, p, "MacroType requires a single expression call parameter");
     MacCtx x = {.c = c, .pos = p, .used = d, .nrest = -1, .args = c->new_args};
     return run_type_macro(c, arg->args.v[0], &x, s);
 }
@@ -48409,10 +48627,10 @@ static Type *macro_type_call(Compiler *c, Decl *d, Expr *arg, Scope *s, Pos p) {
 static Type *macro_generic(Compiler *c, Decl *d, Type *t, Type **rest, int nrest, Scope *s, Pos p) {
     Meta *b = meta_find(d->meta, ":genericBuild");
     if (!b)
-        FAIL(c, "MACRO_CONTEXT", p, "%s is missing @:genericBuild meta. Was it removed by a macro?",
-             d->name->s);
+        FAIL(c, ERR_MACRO_CONTEXT, p,
+             "%s is missing @:genericBuild meta. Was it removed by a macro?", d->name->s);
     if (b->params.n != 1 || b->params.v[0]->k != E_CALL)
-        FAIL(c, "MACRO_CONTEXT", p, "genericBuild requires a single expression call parameter");
+        FAIL(c, ERR_MACRO_CONTEXT, p, "genericBuild requires a single expression call parameter");
     MacCtx x = {
         .c = c,
         .pos = p,
@@ -49670,7 +49888,7 @@ static int alloc_reg(Fs *f) {
     if (f->top > f->max)
         f->max = f->top;
     if (f->top > 60000)
-        FAIL(CC(f), "LIMIT", f->at, "Function needs too many registers");
+        FAIL(CC(f), ERR_LIMIT, f->at, "Function needs too many registers");
     return r;
 }
 
@@ -49685,7 +49903,7 @@ static void reserve_regs(Fs *f, int top) {
 /* Indices of tables have 16 bits in an instruction. */
 static int require_u16(Gen *g, int n, Pos p) {
     if (n > 65535)
-        FAIL(g->c, "LIMIT", p, "Program is too large");
+        FAIL(g->c, ERR_LIMIT, p, "Program is too large");
     return n;
 }
 
@@ -50131,8 +50349,7 @@ static void bind_native(Gen *g, Proto *p, const Field *f) {
             continue;
         const char *provided = host->one ? "(Int) -> Int" : host->sig;
         if (provided && p->sig && !same_signature(provided, p->sig))
-            FAIL(g->c, "HOST_SIGNATURE", f->npos, "%s is declared as %s, the host provides %s",
-                 name, p->sig, provided);
+            FAIL(g->c, ERR_HOST_SIGNATURE, f->npos, MSG_HOST_SIGNATURE, name, p->sig, provided);
     }
 }
 
@@ -51269,7 +51486,7 @@ static int upvalue_index_for(Fs *f, Var *v, bool is_this) {
             return i;
     }
     if (!f->up)
-        FAIL(CC(f), "INTERNAL", f->at, "Variable %s is not reachable", v ? v->name->s : "this");
+        FAIL(CC(f), ERR_INTERNAL, f->at, "Variable %s is not reachable", v ? v->name->s : "this");
     CapDesc capture = {0};
     if (is_this ? f->up->has_this : is_own_var(f->up, v)) {
         capture.idx = (uint16_t)(is_this ? 0 : v->reg);
@@ -51693,7 +51910,7 @@ static Place_code eval_place(Fs *f, TExpr *e, TExpr *later, bool assign) {
             f->sites.v[p.site].nul = NUL_FIELD;
         return p;
     }
-    FAIL(CC(f), "ASSIGN_TARGET", e->pos, "Invalid assign");
+    FAIL(CC(f), ERR_ASSIGN_TARGET, e->pos, MSG_INVALID_ASSIGN);
 }
 
 /* Register holding the value of the place, for a variable maybe its own. */
@@ -52242,10 +52459,9 @@ static Decl *resolve_multitype_class(Gen *g, Type *t, Pos p, Field **via) {
     Type *under = ty_apply(c, &d->params, t->i.p, d->under);
     c->pr_monos.n = 0;
     if (d->params.n && ty_follow(c, t->i.p[0])->k == TY_MONO)
-        FAIL(c, "ABSTRACT_TYPE", p,
+        FAIL(c, ERR_ABSTRACT_TYPE, p,
              "Type parameters of multi type abstracts must be known (for %s)", ty_str(c, under));
-    FAIL(c, "ABSTRACT_TYPE", p, "Abstract %s has no @:to function that accepts %s", decl_str(d),
-         ty_str(c, under));
+    FAIL(c, ERR_ABSTRACT_TYPE, p, MSG_NO_ABSTRACT_TO, decl_str(d), ty_str(c, under));
 }
 
 /* Returns the register of the object, the next free one. */
@@ -52254,7 +52470,7 @@ static int emit_new(Fs *f, TExpr *e) {
     Compiler *c = g->c;
     Decl *d = e->owner;
     if (!d)
-        FAIL(c, "UNSUPPORTED", e->pos, "Cannot construct an unspecialized type parameter");
+        FAIL(c, ERR_UNSUPPORTED, e->pos, "Cannot construct an unspecialized type parameter");
     int base = alloc_reg(f);
     if (d->flags & DF_MULTITYPE) {
         Field *via = NULL;
@@ -53302,9 +53518,9 @@ static void emit_expr_into(Fs *f, TExpr *e, int dst) {
         emit_code(f, I_NULL, dst, 0, 0);
         break;
     case X_IDENT:
-        FAIL(c, "NAME_UNKNOWN", e->pos, "Unknown identifier: %s", e->s->s);
+        FAIL(c, ERR_NAME_UNKNOWN, e->pos, "Unknown identifier: %s", e->s->s);
     default:
-        FAIL(c, "UNSUPPORTED", e->pos, "Code generation for this expression is not implemented");
+        FAIL(c, ERR_UNSUPPORTED, e->pos, "Code generation for this expression is not implemented");
     }
     f->top = saved_top;
     f->at = saved_at;
@@ -53583,7 +53799,7 @@ static void emit_stmt(Fs *f, TExpr *e) {
     case X_BREAK:
     case X_CONTINUE:
         if (!f->loop)
-            FAIL(c, "UNSUPPORTED", e->pos,
+            FAIL(c, ERR_UNSUPPORTED, e->pos,
                  "Leaving a loop from a function inside it is not implemented");
         emit_jump(f, I_JMP, 0, e->k == X_BREAK ? &f->loop->brk : &f->loop->cont);
         break;
@@ -53969,7 +54185,7 @@ static Value eval_meta_value(Gen *g, Expr *e) {
             return BOOLV(false);
         if (!strcmp(e->name->s, "null"))
             return NULLV;
-        FAIL(c, "METADATA", e->pos, "Invalid constant :  %s", e->name->s);
+        FAIL(c, ERR_METADATA, e->pos, "Invalid constant :  %s", e->name->s);
     case E_UNOP: {
         const TExpr *value = fold_const(c, type_expr(c, e, WVAL));
         if (value)
@@ -53991,14 +54207,14 @@ static Value eval_meta_value(Gen *g, Expr *e) {
     default:
         break;
     }
-    FAIL(c, "METADATA", e->pos, "Constant value expected");
+    FAIL(c, ERR_METADATA, e->pos, "Constant value expected");
 }
 
 static void check_duplicate_meta(Compiler *c, const Meta *list) {
     for (const Meta *m = list; m; m = m->next) {
         for (const Meta *before = list; before != m; before = before->next) {
             if (before->name == m->name && m->name->s[0] != ':' && m->pos.f && before->pos.f)
-                FAIL(c, "METADATA", m->pos, "Duplicate metadata '%s'", m->name->s);
+                FAIL(c, ERR_METADATA, m->pos, "Duplicate metadata '%s'", m->name->s);
         }
     }
 }
@@ -54028,7 +54244,7 @@ static AnonO *build_meta_object(Gen *g, Meta *list) {
 static void check_native_meta(Compiler *c, Meta *list) {
     const Meta *native = meta_find(list, ":native");
     if (native && native->params.n && native->params.v[0]->k != E_STRING)
-        FAIL(c, "METADATA", native->pos, "String expected");
+        FAIL(c, ERR_METADATA, native->pos, MSG_STRING_EXPECTED);
 }
 
 /* Notes the metadata of a member in *members, which is created with the first one. */
@@ -54446,7 +54662,7 @@ static void grow_globals(Gen *g) {
 static void verify_or_fail(Gen *g, Proto *p) {
     const char *fault = verify_proto(g->p, p, g->ca);
     if (fault)
-        FAIL(g->c, "INTERNAL", (Pos){0}, "%s", fault);
+        FAIL(g->c, ERR_INTERNAL, (Pos){0}, "%s", fault);
 }
 
 /* Emits everything reachable and runs new static initializers: those of the library, inner ones
@@ -54523,7 +54739,7 @@ static Class *code_class(Compiler *c, VM *vm, Decl *d) {
         }
     }
     if (!settle_program(g))
-        FAIL(c, "MACRO_CONTEXT", d->pos, "Uncaught exception in a static initializer");
+        FAIL(c, ERR_MACRO_CONTEXT, d->pos, "Uncaught exception in a static initializer");
     vm->gc_off = saved_gc_off;
     return class;
 }
@@ -56749,13 +56965,13 @@ static const char *verify_proto(Program *p, Proto *f, Arena *arena) {
         case I_EQNF: case I_NEQNF: case I_LTNF: case I_LTENF: case I_GTNF: case I_GTENF:
             CHECK_REG(in.a);
             if (!is_followed_by(f, pc, in.op < I_EQF ? I_JT : I_JF))
-                REJECT("comparison without a jump");
+                REJECT(MSG_LONE_COMPARISON);
             break;
         case I_ENUMT: case I_ENUMF:
             CHECK_REG(in.u.r.b);
             CHECK_INDEX(in.u.r.c, p->ctors.n);
             if (!is_followed_by(f, pc, in.op == I_ENUMT ? I_JT : I_JF))
-                REJECT("comparison without a jump");
+                REJECT(MSG_LONE_COMPARISON);
             break;
 
         case I_TABI: case I_TABS: case I_TABE: {
@@ -57586,7 +57802,7 @@ static bool put_text_result(VM *vm, Buf *b, Value result, int depth) {
 static bool put_call_result(VM *vm, Buf *b, Value fn, int depth) {
     if (!is_obj(fn, O_FUNC)) {
         Str *s;
-        return to_str(vm, fn, &s) && vm_throw(vm, "Cannot call %s", s->s);
+        return to_str(vm, fn, &s) && vm_throw(vm, MSG_CANNOT_CALL, s->s);
     }
     Value result = NULLV;
     return vm_run(vm, fn, NULL, 0, &result) && put_text_result(vm, b, result, depth);
@@ -57701,7 +57917,7 @@ static bool put_value(VM *vm, Buf *b, Value v, int depth) {
 
     /* a toString that prints itself comes back here with one more root each time */
     if (vm->ntemps > 200)
-        return vm_throw(vm, "Stack overflow");
+        return vm_throw(vm, MSG_STACK_OVERFLOW);
     switch (v.u.o->kind) {
     case O_NATIVE_STRING:
     case O_STR:
@@ -57917,7 +58133,7 @@ static bool vm_get_field(VM *vm, Value o, Atom *name, Value *out) {
     *out = NULLV;
     if (o.t != V_OBJ) {
         if (o.t == V_NULL)
-            return vm_throw(vm, "field access on null");
+            return vm_throw(vm, MSG_FIELD_ACCESS_ON_NULL);
         return true;
     }
     switch (o.u.o->kind) {
@@ -57983,7 +58199,7 @@ static bool vm_unexpected(VM *vm, Value v, const char *want) {
         [O_CLASS] = "VPrototype",
     };
     if (v.t == V_NULL)
-        return vm_throw(vm, "Null Access");
+        return vm_throw(vm, MSG_NULL_ACCESS);
     Str *s;
     if (!to_str(vm, v, &s))
         return false;
@@ -58005,7 +58221,7 @@ static bool vm_unexpected(VM *vm, Value v, const char *want) {
 /* The error of an instruction for the same, which does not name the kind. */
 static bool throw_unexpected(VM *vm, Value v, const char *want) {
     if (v.t == V_NULL)
-        return vm_throw(vm, "Null Access");
+        return vm_throw(vm, MSG_NULL_ACCESS);
     Str *s;
     return to_str(vm, v, &s) && vm_throw(vm, "Unexpected value %s, expected %s", s->s, want);
 }
@@ -58069,7 +58285,7 @@ static bool vm_swap_method(VM *vm, Entry *e, Value v) {
 /* Writes a member by name. Only structures take a name they do not have yet. */
 static bool vm_set_field(VM *vm, Value o, Atom *name, Value v) {
     if (o.t == V_NULL)
-        return vm_throw(vm, "field access on null");
+        return vm_throw(vm, MSG_FIELD_ACCESS_ON_NULL);
     if (is_obj(o, O_ARR) && name == vm->a_length && AS(Arr, o)->h.flag != ARR_VECTOR) {
         if (v.t != V_INT && v.t != V_FLOAT)
             return vm_unexpected(vm, v, "int");
@@ -58271,7 +58487,7 @@ static bool throw_too_many(VM *vm, Proto *p, int n) {
 /* A spent budget ends everything up to the call of the host. */
 static bool throw_out_of_steps(VM *vm) {
     vm->hard = true;
-    return vm_throw(vm, "Step limit reached");
+    return vm_throw(vm, MSG_STEP_LIMIT);
 }
 
 /* Calls a function without bytecode: a native, one of the host, or the stand-in of a swapped
@@ -58282,7 +58498,7 @@ static bool call_native(VM *vm, Proto *p, Value *a, int n, Value *ret) {
     if (p->swap) {
         Value args[64];
         if (n > 60)
-            return vm_throw(vm, "Too many arguments");
+            return vm_throw(vm, MSG_TOO_MANY_ARGUMENTS);
         if (n)
             memcpy(args, a, sizeof *args * (size_t)n);
         return vm_run(vm, vm->swaps[p->swap - 1], args, n, ret);
@@ -58317,7 +58533,7 @@ static bool prepare_call(VM *vm, Proto *p, int *base, int n, bool from_code) {
     int need = p->nregs + 64; /* see call_native */
     if (vm->nframes >= vm->max_frames || need > b->limit - *base) {
         vm->steps++;
-        return vm_throw(vm, "Stack overflow");
+        return vm_throw(vm, MSG_STACK_OVERFLOW);
     }
 
     if (vm->nframes == vm->cap_frames) {
@@ -58396,7 +58612,7 @@ static bool call_native_from_c(VM *vm, Proto *p, FuncO *fn, Value *args, int n, 
     for (int i = 0; i < n; i++)
         all[count++] = args[i];
     if (vm->ntemps + count > 240)
-        return vm_throw(vm, "Stack overflow");
+        return vm_throw(vm, MSG_STACK_OVERFLOW);
     int temps = vm->ntemps;
     for (int i = 0; i < count; i++)
         ROOT(vm, all[i]);
@@ -58411,7 +58627,7 @@ static bool call_c(VM *vm, Proto *p, FuncO *fn, Value *args, int n, Value *ret, 
     ensure_stack(vm);
     int base = stack_top(vm);
     if (vm->depth > 180)
-        return vm_throw(vm, "Stack overflow");
+        return vm_throw(vm, MSG_STACK_OVERFLOW);
     if (!p->code)
         return call_native_from_c(vm, p, fn, args, n, ret, shift);
     if (!push_entry_frame(vm, p, fn, base, args, n, shift))
@@ -58490,7 +58706,7 @@ static bool vm_run(VM *vm, Value fn, Value *args, int n, Value *ret) {
         Str *s;
         if (!to_str(vm, fn, &s))
             return false;
-        return vm_throw(vm, "Cannot call %s", s->s);
+        return vm_throw(vm, MSG_CANNOT_CALL, s->s);
     }
     FuncO *f = AS(FuncO, fn);
     return call_c(vm, f->p, f, args, n, ret, f->bound);
@@ -58505,7 +58721,7 @@ static bool vm_new(VM *vm, Class *c, Value *args, int n, Value *ret) {
         Value all[62];
         if (n > 60) {
             vm->ntemps--;
-            return vm_throw(vm, "Too many constructor arguments");
+            return vm_throw(vm, MSG_TOO_MANY_CONSTRUCTOR_ARGUMENTS);
         }
         all[0] = self;
         for (int i = 0; i < n; i++)
@@ -59246,7 +59462,7 @@ static bool run(VM *vm, Value *result) {
             else if (a.t == V_FLOAT)
                 SET_FLOAT(&R(in.a), a.u.f + k);
             else if (a.t == V_NULL && in.a == in.u.r.b && k > 0) /* ++ of a variable that is null */
-                CHECK(vm_throw(vm, "Null Access"));
+                CHECK(vm_throw(vm, MSG_NULL_ACCESS));
             else {
                 Value o = NULLV;
                 CHECK(arith(vm, k < 0 ? I_SUB : I_ADD, a, INTV(k < 0 ? -k : k), &o));
@@ -59261,7 +59477,7 @@ static bool run(VM *vm, Value *result) {
             else if (a.t == V_FLOAT)
                 R(in.a) = FLOATV(-a.u.f);
             else
-                CHECK(vm_throw(vm, "Invalid operation"));
+                CHECK(vm_throw(vm, MSG_INVALID_OPERATION));
             break;
         }
         case I_NOT: {
@@ -59282,7 +59498,7 @@ static bool run(VM *vm, Value *result) {
         }
         case I_SOME:
             if (R(in.a).t == V_NULL)
-                CHECK(vm_throw(vm, "Null Access"));
+                CHECK(vm_throw(vm, MSG_NULL_ACCESS));
             break;
         case I_LEN: { /* of an array only */
             Value o = R(in.u.r.b);
@@ -59361,7 +59577,7 @@ static bool run(VM *vm, Value *result) {
             }
             Value out;
             if (o.t == V_NULL && site->nul == NUL_ACCESS)
-                CHECK(vm_throw(vm, "Null Access"));
+                CHECK(vm_throw(vm, MSG_NULL_ACCESS));
             if (site->want && o.t != V_NULL && !has_wanted_kind(o, site->want))
                 CHECK(throw_unexpected(vm, o, site->want));
             if (o.t != V_NULL || site->nul != NUL_READS_NULL)
@@ -59390,7 +59606,7 @@ static bool run(VM *vm, Value *result) {
                 }
             }
             if (o.t == V_NULL && site->nul != NUL_FIELD)
-                CHECK(vm_throw(vm, "Null Access"));
+                CHECK(vm_throw(vm, MSG_NULL_ACCESS));
             if (site->want && o.t != V_NULL && !has_wanted_kind(o, site->want))
                 CHECK(throw_unexpected(vm, o, site->want));
             CHECK(vm_set_field(vm, o, site->name, R(in.u.r.b)));
@@ -59416,7 +59632,7 @@ static bool run(VM *vm, Value *result) {
             if (is_obj(o, O_ARR)) {
                 Arr *a = AS(Arr, o);
                 if (k.t == V_NULL)
-                    CHECK(vm_throw(vm, "Null Access"));
+                    CHECK(vm_throw(vm, MSG_NULL_ACCESS));
                 if (k.t != V_INT && k.t != V_FLOAT)
                     CHECK(throw_unexpected(vm, k, "int"));
                 int i = k.t == V_INT ? k.u.i : hx_f2i(k.u.f);
@@ -59424,7 +59640,7 @@ static bool run(VM *vm, Value *result) {
                 break;
             }
             if (o.t == V_NULL)
-                CHECK(vm_throw(vm, "Null Access"));
+                CHECK(vm_throw(vm, MSG_NULL_ACCESS));
             CHECK(throw_not_array(vm, o));
             break;
         }
@@ -59440,7 +59656,7 @@ static bool run(VM *vm, Value *result) {
             if (is_obj(o, O_ARR)) {
                 Arr *a = AS(Arr, o);
                 if (k.t == V_NULL)
-                    CHECK(vm_throw(vm, "Null Access"));
+                    CHECK(vm_throw(vm, MSG_NULL_ACCESS));
                 if (k.t != V_INT && k.t != V_FLOAT)
                     CHECK(throw_unexpected(vm, k, "int"));
                 int i = k.t == V_INT ? k.u.i : hx_f2i(k.u.f);
@@ -59468,7 +59684,7 @@ static bool run(VM *vm, Value *result) {
                 break;
             }
             if (o.t == V_NULL)
-                CHECK(vm_throw(vm, "Null Access"));
+                CHECK(vm_throw(vm, MSG_NULL_ACCESS));
             CHECK(throw_not_array(vm, o));
             break;
         }
@@ -59656,7 +59872,7 @@ static bool run(VM *vm, Value *result) {
                 break;
             }
             if (o.t == V_NULL) {
-                vm_throw(vm, "Null Access");
+                vm_throw(vm, MSG_NULL_ACCESS);
                 goto thrown;
             }
             if (site->want && !has_wanted_kind(o, site->want)) {
@@ -59675,7 +59891,7 @@ static bool run(VM *vm, Value *result) {
             if (!is_obj(called, O_FUNC)) {
                 Str *s;
                 if (to_str(vm, called, &s))
-                    vm_throw(vm, "Cannot call %s", s->s);
+                    vm_throw(vm, MSG_CANNOT_CALL, s->s);
                 goto thrown;
             }
             closure = AS(FuncO, called);
@@ -59775,7 +59991,7 @@ static bool run(VM *vm, Value *result) {
         case I_ENUMIS: {
             Value v = R(in.u.r.b);
             if (v.t == V_NULL)
-                CHECK(vm_throw(vm, "Null Access"));
+                CHECK(vm_throw(vm, MSG_NULL_ACCESS));
             R(in.a) = BOOLV(is_obj(v, O_ENUM) && AS(EnumV, v)->c == vm->pr.ctors.v[in.u.r.c]);
             break;
         }
@@ -59787,7 +60003,7 @@ static bool run(VM *vm, Value *result) {
         case I_ENUMF: {
             const Value *v = &R(in.u.r.b);
             if (v->t == V_NULL && !in.a)
-                CHECK(vm_throw(vm, "Null Access"));
+                CHECK(vm_throw(vm, MSG_NULL_ACCESS));
             bool same = is_obj(*v, O_ENUM) && AS(EnumV, *v)->c == vm->pr.ctors.v[in.u.r.c];
             if (in.op == I_ENUMF)
                 JUMP_F(same)
@@ -59796,14 +60012,14 @@ static bool run(VM *vm, Value *result) {
         case I_ENUMP: {
             Value v = R(in.u.r.b);
             if (!is_obj(v, O_ENUM))
-                CHECK(vm_throw(vm, "Null Access"));
+                CHECK(vm_throw(vm, MSG_NULL_ACCESS));
             R(in.a) = in.u.r.c < AS(EnumV, v)->n ? AS(EnumV, v)->a[in.u.r.c] : NULLV;
             break;
         }
         case I_ENUMIX: {
             Value v = R(in.u.r.b);
             if (!is_obj(v, O_ENUM))
-                CHECK(vm_throw(vm, "Null Access"));
+                CHECK(vm_throw(vm, MSG_NULL_ACCESS));
             R(in.a) = INTV(AS(EnumV, v)->c->index);
             break;
         }
@@ -61192,7 +61408,7 @@ static void append_text(VM *vm, BufO *b, const char *s, size_t n) {
 #define NEED_BUF                                                                                   \
     do {                                                                                           \
         if (!is_obj(a[0], O_BUF))                                                                  \
-            return vm_throw(vm, "Null Access");                                                    \
+            return vm_throw(vm, MSG_NULL_ACCESS);                                                  \
     } while (0)
 
 FN(b_size) {
@@ -61397,7 +61613,7 @@ static void map_put(VM *vm, MapO *m, Value k, Value v) {
 #define NEED_MAP                                                                                   \
     do {                                                                                           \
         if (!is_obj(a[0], O_MAP))                                                                  \
-            return vm_throw(vm, "Null Access");                                                    \
+            return vm_throw(vm, MSG_NULL_ACCESS);                                                  \
     } while (0)
 /* The map and its key, a[1]. For an Int map a Float in a[1] is made an Int. */
 #define NEED_KEY                                                                                   \
@@ -61679,7 +61895,7 @@ static bool is_settable(Value target, Atom *name) {
 FN(r_set) {
     UNUSED;
     if (a[0].t == V_NULL)
-        return vm_throw(vm, "Null Access");
+        return vm_throw(vm, MSG_NULL_ACCESS);
     NEED_STR(1);
     Atom *name = str_to_atom(vm, STR(1));
     if (!is_settable(a[0], name))
@@ -61783,7 +61999,7 @@ FN(r_call) {
     NEED_ARR(2);
     int count = ARR(2)->n;
     if (count > 60)
-        return vm_throw(vm, "Too many arguments");
+        return vm_throw(vm, MSG_TOO_MANY_ARGUMENTS);
     Value args[64];
     if (count)
         copy_range(args, ARR(2), 0, count);
@@ -61966,7 +62182,7 @@ FN(t_create) {
     int count = ARR(1)->n;
     Value args[60];
     if (count > 60)
-        return vm_throw(vm, "Too many constructor arguments");
+        return vm_throw(vm, MSG_TOO_MANY_CONSTRUCTOR_ARGUMENTS);
     if (count)
         copy_range(args, ARR(1), 0, count);
     /* arrays, vectors and strings are no instances of their class */
@@ -62018,7 +62234,7 @@ static bool make_enum(VM *vm, Ctor *ctor, Value args, Value *ret) {
         return true;
     }
     if (args.t == V_NULL)
-        return vm_throw(vm, "Null Access");
+        return vm_throw(vm, MSG_NULL_ACCESS);
     /* Macro decoders consume a fixed schema. Runtime reflection instead
      * preserves the supplied argument vector, as in Haxe eval. */
     if (vm->mac) {
@@ -62043,7 +62259,7 @@ FN(t_create_enum) {
         if (!strcmp(CLS(0)->ctors[i]->name->s, STR(1)->s))
             return make_enum(vm, CLS(0)->ctors[i], a[2], ret);
     }
-    return vm_throw(vm, "Null Access");
+    return vm_throw(vm, MSG_NULL_ACCESS);
 }
 
 FN(t_create_index) {
@@ -80408,14 +80624,14 @@ bool hxl_keep(HxlVM *vm, const HxlValue *value) {
         return false;
     vm->diag = NULL;
     if (!value)
-        return refuse_host(vm, "No value was given");
+        return refuse_host(vm, MSG_NO_VALUE);
     if (value->kind == HXL_STRING)
         return refuse_host(vm, "Copy the bytes of a string to keep them");
     if (value->kind < HXL_ARRAY)
         return true;
     RefSlot *s = find_ref(vm, &value->as.ref);
     if (!s)
-        return refuse_host(vm, "The reference has ended or belongs to another VM");
+        return refuse_host(vm, MSG_STALE_REFERENCE);
     s->kept = true;
     return true;
 }
@@ -80425,11 +80641,11 @@ bool hxl_release(HxlVM *vm, const HxlValue *value) {
         return false;
     vm->diag = NULL;
     if (!value)
-        return refuse_host(vm, "No value was given");
+        return refuse_host(vm, MSG_NO_VALUE);
     if (value->kind < HXL_ARRAY)
         return true;
     if (!find_ref(vm, &value->as.ref))
-        return refuse_host(vm, "The reference has ended or belongs to another VM");
+        return refuse_host(vm, MSG_STALE_REFERENCE);
     /* The slot may soon be lent again and then stands in the list a second time, so its old entry
      * must not end it. */
     uint32_t slot = value->as.ref.slot;
@@ -80585,7 +80801,7 @@ static bool take(VM *vm, const HxlValue *h, Value *out) {
     case HXL_OTHER: {
         RefSlot *s = find_ref(vm, &h->as.ref);
         if (!s)
-            return refuse_host(vm, "The reference has ended or belongs to another VM");
+            return refuse_host(vm, MSG_STALE_REFERENCE);
         if (kind_of(s->v) != h->kind)
             return refuse_host(vm, "The reference does not name a value of this kind");
         *out = s->v;
@@ -80729,7 +80945,7 @@ static bool take_arguments(VM *vm, Proto *p, bool exact, size_t argc, const HxlV
     if (total < 0)
         total = 0;
     if (argc && !argv)
-        return refuse_host(vm, "Arguments are missing");
+        return refuse_host(vm, MSG_NO_ARGUMENTS);
 
     /* This is the last time anything is collected before the call: from here on the values are only
      * in v, where the collector does not see them. */
@@ -80747,14 +80963,14 @@ static bool take_arguments(VM *vm, Proto *p, bool exact, size_t argc, const HxlV
     const size_t given = argc;
     if (gather) {
         if (argc + 1 < (size_t)total)
-            return refuse_host(vm, "Wrong number of arguments: %d expected, %zu given", total - 1, argc);
+            return refuse_host(vm, MSG_ARGUMENT_COUNT, total - 1, argc);
         argc = (size_t)total - 1;
     }
     if (argc > (size_t)total && !(p->varargs && argc < MAX_ARGS))
-        return refuse_host(vm, "Wrong number of arguments: %d expected, %zu given", total, argc);
+        return refuse_host(vm, MSG_ARGUMENT_COUNT, total, argc);
     for (int i = (int)argc; i < total && !gather; i++) {
         if (exact || !p->tags || !p->tags[i].opt)
-            return refuse_host(vm, "Wrong number of arguments: %d expected, %zu given", total, argc);
+            return refuse_host(vm, MSG_ARGUMENT_COUNT, total, argc);
     }
 
     for (size_t i = 0; i < argc; i++) {
@@ -80994,7 +81210,7 @@ static bool vm_start(VM *vm) {
 }
 
 static bool require_program(VM *vm) {
-    return vm->pr.compiled || refuse_host(vm, "No compiled program");
+    return vm->pr.compiled || refuse_host(vm, MSG_NO_PROGRAM);
 }
 
 /* Finds "pack.Class.name" among the static functions, or among the static variables when method is
@@ -81063,8 +81279,7 @@ static bool call_checked(VM *vm, Proto *p, Value self, size_t argc, const HxlVal
         return vm->exiting ? refuse_ended(vm) : false;
     safe_point(vm);
     if (p->nargs > MAX_ARGS)
-        return refuse_host(vm, "Functions with more than %d parameters cannot be called from outside",
-                      MAX_ARGS);
+        return refuse_host(vm, MSG_TOO_MANY_PARAMETERS, MAX_ARGS);
     if (p->scalar_leaf && vm_try_leaf(vm, p, argc, argv, out))
         return true;
     v[0] = self;
@@ -81090,12 +81305,12 @@ bool hxl_call(HxlVM *vm, const char *name, size_t argc, const HxlValue *argv, Hx
     if (!require_program(vm))
         return false;
     if (!name)
-        return refuse_host(vm, "Functions are called by a name such as \"Main.tick\"");
+        return refuse_host(vm, MSG_FUNCTION_NAME);
     Entry *last = lookup_last_static(vm, name);
     if (last)
         return call_checked(vm, last->p, NULLV, argc, argv, out);
     if (!strchr(name, '.'))
-        return refuse_host(vm, "Functions are called by a name such as \"Main.tick\"");
+        return refuse_host(vm, MSG_FUNCTION_NAME);
 
     Class *owner = NULL;
     Entry *e = static_entry(vm, name, true, &owner);
@@ -81113,7 +81328,7 @@ bool hxl_call(HxlVM *vm, const char *name, size_t argc, const HxlValue *argv, Hx
             return refuse_host(vm, "%.200s does not hold a function", name);
         return hxl_apply(vm, &f, argc, argv, out);
     }
-    return refuse_host(vm, "Unknown function %.200s", name);
+    return refuse_host(vm, MSG_UNKNOWN_FUNCTION, name);
 }
 
 bool hxl_has(HxlVM *vm, const char *name, const char *signature) {
@@ -81124,7 +81339,7 @@ bool hxl_has(HxlVM *vm, const char *name, const char *signature) {
         return false;
     Entry *e = static_entry(vm, name, true, NULL);
     if (!e)
-        return refuse_host(vm, "Unknown function %.200s", name ? name : "");
+        return refuse_host(vm, MSG_UNKNOWN_FUNCTION, name ? name : "");
     if (signature && (!e->p->sig || !same_signature(signature, e->p->sig)))
         return refuse_host(vm, "%.200s is %.150s, expected %.150s", name,
                       e->p->sig ? e->p->sig : "of unknown type", signature);
@@ -81183,8 +81398,7 @@ bool hxl_apply(HxlVM *vm, const HxlValue *function, size_t argc, const HxlValue 
     safe_point(vm);
     Proto *p = AS(FuncO, f)->p;
     if (p->nargs > MAX_ARGS)
-        return refuse_host(vm, "Functions with more than %d parameters cannot be called from outside",
-                      MAX_ARGS);
+        return refuse_host(vm, MSG_TOO_MANY_PARAMETERS, MAX_ARGS);
     if (p->scalar_leaf && !AS(FuncO, f)->bound && vm_try_leaf(vm, p, argc, argv, out))
         return true;
     return from_outside(vm, NULL, f, v, 0,
@@ -81357,7 +81571,7 @@ static bool throw_host_failure(VM *vm, const char *name) {
 static bool throw_stopped(VM *vm) {
     if (vm->exiting)
         return false;
-    return vm_throw(vm, vm->steps > vm->max_steps ? "Step limit reached" : "Out of memory");
+    return vm_throw(vm, vm->steps > vm->max_steps ? MSG_STEP_LIMIT : "Out of memory");
 }
 
 /* Connects an extern function that was unresolved when the program was compiled to the host
@@ -81441,7 +81655,7 @@ static bool run_host(VM *vm, Proto *p, Value *a, int n, Value *ret) {
     if (h.late) { /* bound after compiling, which could not compare the two */
         const char *want = h.one ? "(Int) -> Int" : h.sig;
         if (want && p->sig && !same_signature(want, p->sig))
-            return vm_throw(vm, "%s is declared as %s, the host provides %s", h.name, p->sig, want);
+            return vm_throw(vm, MSG_HOST_SIGNATURE, h.name, p->sig, want);
     }
     const bool constructor = !strcmp(p->name->s, "new");
     if (constructor) { /* the receiver does not exist yet */
@@ -81537,7 +81751,7 @@ bool hxl_array(HxlVM *vm, HxlValue *out) {
         return false;
     ENTER(vm);
     if (!out)
-        LEAVE(vm, refuse_host(vm, "No place for the result"));
+        LEAVE(vm, refuse_host(vm, MSG_NO_RESULT_PLACE));
     safe_point(vm);
     *out = lend(vm, OBJV(arr_new(vm, 0)), NULL);
     LEAVE(vm, true);
@@ -81561,9 +81775,9 @@ bool hxl_at(HxlVM *vm, const HxlValue *array, size_t index, HxlValue *out) {
     ENTER_IF(vm, !has_ref_room(vm));
     Arr *a = array_of(vm, array);
     if (!a || !out)
-        LEAVE(vm, a ? refuse_host(vm, "No place for the result") : false);
+        LEAVE(vm, a ? refuse_host(vm, MSG_NO_RESULT_PLACE) : false);
     if (index >= (size_t)a->n)
-        LEAVE(vm, refuse_host(vm, "Index %zu is outside of the array of length %d", index, a->n));
+        LEAVE(vm, refuse_host(vm, MSG_INDEX_OUTSIDE, index, a->n));
     *out = lend(vm, arr_get(a, index), NULL);
     LEAVE(vm, true);
 }
@@ -81575,14 +81789,14 @@ bool hxl_put(HxlVM *vm, const HxlValue *array, size_t index, const HxlValue *val
     Arr *a = array_of(vm, array);
     Value v;
     if (!a || !value)
-        return a ? refuse_host(vm, "No value was given") : false;
+        return a ? refuse_host(vm, MSG_NO_VALUE) : false;
     /* storing in place needs no memory; copying a text, growing and widening the array do */
     const bool copies = value->kind == HXL_STRING, grows = index >= (size_t)a->cap;
     int tag = arr_tag(a);
     bool widen = tag && value->kind != (tag == V_INT ? HXL_INT : HXL_BOOL);
     ENTER_IF(vm, copies || grows || widen);
     if (index > (size_t)a->n)
-        LEAVE(vm, refuse_host(vm, "Index %zu is outside of the array of length %d", index, a->n));
+        LEAVE(vm, refuse_host(vm, MSG_INDEX_OUTSIDE, index, a->n));
     if (widen)
         arr_unpack(vm, a);
     if (copies || grows)
@@ -81602,7 +81816,7 @@ bool hxl_object(HxlVM *vm, HxlValue *out) {
         return false;
     ENTER(vm);
     if (!out)
-        LEAVE(vm, refuse_host(vm, "No place for the result"));
+        LEAVE(vm, refuse_host(vm, MSG_NO_RESULT_PLACE));
     safe_point(vm);
     *out = lend(vm, OBJV(anon_new(vm, 0)), NULL);
     LEAVE(vm, true);
@@ -81620,7 +81834,7 @@ bool hxl_create(HxlVM *vm, const char *class_name, size_t argc, const HxlValue *
     if (!c || c->kind != CK_CLASS || !c->ctor || c->ctor->nargs > MAX_ARGS)
         LEAVE(vm, refuse_host(vm, "%.200s cannot be constructed", class_name ? class_name : ""));
     if (!out)
-        LEAVE(vm, refuse_host(vm, "No place for the result"));
+        LEAVE(vm, refuse_host(vm, MSG_NO_RESULT_PLACE));
     Value v[MAX_ARGS + 1], r;
     int n = 1;
     if (!vm_start(vm))
@@ -81762,13 +81976,13 @@ const char *hxl_class(HxlVM *vm, const HxlValue *object) {
 static EnumV *enum_of(VM *vm, const HxlValue *h) {
     Value v;
     if (!h || h->kind != HXL_OTHER) {
-        refuse_host(vm, "The value is not an enum value");
+        refuse_host(vm, MSG_NOT_ENUM_VALUE);
         return NULL;
     }
     if (!take(vm, h, &v))
         return NULL;
     if (!is_obj(v, O_ENUM)) {
-        refuse_host(vm, "The value is not an enum value");
+        refuse_host(vm, MSG_NOT_ENUM_VALUE);
         return NULL;
     }
     return AS(EnumV, v);
@@ -81794,7 +82008,7 @@ bool hxl_enum_get(HxlVM *vm, const HxlValue *value, size_t index, HxlValue *out)
     ENTER_IF(vm, !has_ref_room(vm));
     EnumV *e = enum_of(vm, value);
     if (!e || !out)
-        LEAVE(vm, e ? refuse_host(vm, "No place for the result") : false);
+        LEAVE(vm, e ? refuse_host(vm, MSG_NO_RESULT_PLACE) : false);
     if (index >= (size_t)e->c->n)
         LEAVE(vm, refuse_host(vm, "%.200s has %d parameters, there is no number %zu", e->c->name->s,
                          e->c->n, index));
@@ -81824,7 +82038,7 @@ bool hxl_enum_create(HxlVM *vm, const char *name, size_t argc, const HxlValue *a
         LEAVE(vm, false);
     const char *dot = name ? strrchr(name, '.') : NULL;
     if (!dot || !out)
-        LEAVE(vm, dot ? refuse_host(vm, "No place for the result")
+        LEAVE(vm, dot ? refuse_host(vm, MSG_NO_RESULT_PLACE)
                       : refuse_host(vm, "Enum values are made by a name such as \"Shape.Circle\""));
     Class *c = class_named(vm, name, (size_t)(dot - name));
     Ctor *ctor = NULL;
@@ -81835,14 +82049,14 @@ bool hxl_enum_create(HxlVM *vm, const char *name, size_t argc, const HxlValue *a
     if (!ctor)
         LEAVE(vm, refuse_host(vm, "Unknown enum value %.200s", name));
     if (argc && !argv)
-        LEAVE(vm, refuse_host(vm, "Arguments are missing"));
+        LEAVE(vm, refuse_host(vm, MSG_NO_ARGUMENTS));
 
     /* only optional parameters may be left out */
     bool fits = argc <= (size_t)ctor->n;
     for (int i = (int)(fits ? argc : 0); fits && i < ctor->n; i++)
         fits = ctor->opt && ctor->opt[i];
     if (!fits)
-        LEAVE(vm, refuse_host(vm, "Wrong number of arguments: %d expected, %zu given", ctor->n, argc));
+        LEAVE(vm, refuse_host(vm, MSG_ARGUMENT_COUNT, ctor->n, argc));
     make_room(vm, text_bytes(argc, argv));
     if (!ctor->args) {
         *out = lend(vm, ctor_single(vm, ctor), NULL);
@@ -81899,9 +82113,9 @@ bool hxl_blob(HxlVM *vm, const void *data, size_t size, HxlValue *out) {
         LEAVE(vm, false);
     Class *c = class_named(vm, bytes_class, sizeof bytes_class - 1);
     if (!c || c->nfields != 2)
-        LEAVE(vm, refuse_host(vm, "The program does not use %s", bytes_class));
+        LEAVE(vm, refuse_host(vm, MSG_TYPE_NOT_USED, bytes_class));
     if (!out || size > INT32_MAX - 64)
-        LEAVE(vm, refuse_host(vm, out ? "Too many bytes" : "No place for the result"));
+        LEAVE(vm, refuse_host(vm, out ? "Too many bytes" : MSG_NO_RESULT_PLACE));
     make_room(vm, size);
     BytesO *bytes = bytes_new(vm, (int)size); /* zeroes */
     if (data && size)
@@ -81909,7 +82123,7 @@ bool hxl_blob(HxlVM *vm, const void *data, size_t size, HxlValue *out) {
     Inst *blob = inst_new(vm, c);
     Entry *length = find_member_host(vm, c, "length"), *b = find_member_host(vm, c, "b");
     if (!length || !b)
-        LEAVE(vm, refuse_host(vm, "The program does not use %s", bytes_class));
+        LEAVE(vm, refuse_host(vm, MSG_TYPE_NOT_USED, bytes_class));
     blob->f[length->idx] = INTV((int32_t)size);
     blob->f[b->idx] = OBJV(bytes);
     *out = lend(vm, OBJV(blob), NULL);
@@ -81922,7 +82136,7 @@ void *hxl_blob_data(HxlVM *vm, const HxlValue *bytes, size_t *size) {
         return NULL;
     vm->diag = NULL;
     if (!bytes || bytes->kind != HXL_OBJECT) {
-        refuse_host(vm, "The value is not %s", bytes_class);
+        refuse_host(vm, MSG_VALUE_IS_NOT, bytes_class);
         return NULL;
     }
     if (!take(vm, bytes, &v))
@@ -81931,7 +82145,7 @@ void *hxl_blob_data(HxlVM *vm, const HxlValue *bytes, size_t *size) {
                    ? find_member_host(vm, AS(Inst, v)->cls, "b")
                    : NULL;
     if (!d || !is_obj(AS(Inst, v)->f[d->idx], O_BYTES)) {
-        refuse_host(vm, "The value is not %s", bytes_class);
+        refuse_host(vm, MSG_VALUE_IS_NOT, bytes_class);
         return NULL;
     }
     BytesO *b = AS(BytesO, AS(Inst, v)->f[d->idx]);
@@ -81979,7 +82193,7 @@ bool hxl_get_static(HxlVM *vm, const char *name, HxlValue *out) {
     ENTER_IF(vm, !vm->pr.inited || !has_ref_room(vm));
     Entry *e = resolve_variable(vm, name);
     if (!e || !out)
-        LEAVE(vm, e ? refuse_host(vm, "No place for the result") : false);
+        LEAVE(vm, e ? refuse_host(vm, MSG_NO_RESULT_PLACE) : false);
     *out = lend(vm, vm->pr.globals[e->idx], &vm->pr.gtags[e->idx]);
     LEAVE(vm, true);
 }
@@ -81994,7 +82208,7 @@ bool hxl_set_static(HxlVM *vm, const char *name, const HxlValue *value) {
     Entry *e = resolve_variable(vm, name);
     Value v;
     if (!e || !value)
-        LEAVE(vm, e ? refuse_host(vm, "No value was given") : false);
+        LEAVE(vm, e ? refuse_host(vm, MSG_NO_VALUE) : false);
     if (value->kind == HXL_STRING)
         make_room(vm, value->as.string.length);
     if (!take(vm, value, &v))
@@ -82426,7 +82640,7 @@ static Class *find_counterpart(Move *m, Class *old) {
     const char *name = old->name->s;
     Class *fresh = class_named(m->to, name, old->name->len);
     if (!fresh || fresh->kind != old->kind) {
-        refuse_reload(m, "the new program has no %.100s", name);
+        refuse_reload(m, MSG_RELOAD_MISSING, name);
         return NULL;
     }
     if (!old->ftags && !strncmp(name, "sys.", 4)) {
@@ -82444,7 +82658,7 @@ static Class *find_counterpart(Move *m, Class *old) {
         if (!e || e->kind != E_FIELD_ ||
             !same_shape(old->fshapes ? old->fshapes[i] : NULL,
                         fresh->fshapes ? fresh->fshapes[e->idx] : NULL)) {
-            refuse_reload(m, "%.100s.%.80s has changed", name, old->fnames[i]->s);
+            refuse_reload(m, MSG_RELOAD_CHANGED, name, old->fnames[i]->s);
             return NULL;
         }
     }
@@ -82478,7 +82692,7 @@ static Ctor *find_same_ctor(Move *m, Ctor *old) {
             return fresh;
         break;
     }
-    refuse_reload(m, "%.100s.%.80s has changed", old->en->name->s, old->name->s);
+    refuse_reload(m, MSG_RELOAD_CHANGED, old->en->name->s, old->name->s);
     return NULL;
 }
 
@@ -82561,7 +82775,7 @@ static Obj *make_counterpart(Move *m, Obj *o) {
         copy->ud = native->ud;
         if (class_named(to, native->type->s, native->type->len))
             return &copy->h;
-        refuse_reload(m, "the new program has no %.100s", native->type->s);
+        refuse_reload(m, MSG_RELOAD_MISSING, native->type->s);
         return NULL;
     }
     case O_FUNC:
@@ -82879,8 +83093,8 @@ static void restore_running(VM *vm, VM *old, size_t limit) {
 /* Refuses what cannot even be tried, with the message set. */
 static bool check_reload(VM *vm, const HxlReload *how) {
     if (vm->busy || vm->building) {
-        set_error(vm, vm->busy ? "The program cannot be replaced while it runs"
-                               : "Another program is being compiled");
+        set_error(vm, vm->busy ? MSG_PROGRAM_RUNNING
+                               : MSG_PROGRAM_COMPILING);
         return false;
     }
     if ((how->function_count && !how->functions) || (how->state_count && !how->state)) {
@@ -83245,19 +83459,19 @@ static Decl *find_entry_point(VM *vm, Compiler *c, Module *m, Decl *type) {
     if (m->statics && decl_static(c, m->statics, name))
         main = m->statics;
     else if (main && main->flags & DF_PRIVATE)
-        FAIL(c, "PRIVATE_ACCESS", vm->invocation ? ((Pos){NULL, -1, -1}) : main->npos,
-             "Cannot access private type %s in module %s", main->name->s, m->path->s);
+        FAIL(c, ERR_PRIVATE_ACCESS, vm->invocation ? ((Pos){NULL, -1, -1}) : main->npos,
+             MSG_PRIVATE_TYPE, main->name->s, m->path->s);
 
     Field *f = main && main->k == D_CLASS ? decl_static(c, main, name) : NULL;
     if (!f || (f->kind == F_METHOD && f->meth == M_MACRO))
         return main;
     Type *t = ty_follow(c, field_type(c, f));
     if (t->k != TY_FUN || t->fn.n)
-        FAIL(c, "INVALID_DECLARATION", main->pos, "Invalid -main : %s has invalid main function",
+        FAIL(c, ERR_INVALID_DECLARATION, main->pos, "Invalid -main : %s has invalid main function",
              m->path->s);
     Type *ret = ty_follow(c, t->fn.ret);
     if (!(ret->k == TY_INST && ret->i.d == c->d_void) && ret->k != TY_MONO)
-        FAIL(c, "TYPE_MISMATCH", f->npos,
+        FAIL(c, ERR_TYPE_MISMATCH, f->npos,
              "Return type of main function should be Void (found %s)", ty_str(c, ret));
     return main;
 }
@@ -83267,7 +83481,7 @@ static void generate_program(VM *vm, Compiler *c, Decl *main) {
     generate(c, vm, main);
     const char *bad = verify_program(vm, &vm->pr);
     if (bad)
-        FAIL(c, "INTERNAL", (Pos){0}, "%s", bad);
+        FAIL(c, ERR_INTERNAL, (Pos){0}, "%s", bad);
     vm->pr.compiled = true;
 }
 
@@ -83438,8 +83652,8 @@ bool hxl_compile(HxlVM *vm, const char *filename, const char *source, size_t len
         return false;
     }
     if (vm->busy || vm->building) {
-        set_error(vm, vm->busy ? "The program cannot be replaced while it runs"
-                               : "Another program is being compiled");
+        set_error(vm, vm->busy ? MSG_PROGRAM_RUNNING
+                               : MSG_PROGRAM_COMPILING);
         return false;
     }
     vm->steps = 0;
@@ -83558,7 +83772,7 @@ static void vm_report(VM *vm, Buf *b) {
 static bool run_main(VM *vm) {
     vm->diag = NULL;
     if (!vm->pr.compiled) {
-        set_error(vm, "No compiled program");
+        set_error(vm, MSG_NO_PROGRAM);
         return false;
     }
     if (!vm->pr.main) {

@@ -221,7 +221,7 @@ bool dead_end(Compiler *c, TExpr *e) {
 
 static _Noreturn void fail_missing_return(Compiler *c, TExpr *e, Type *ret) {
     c->pr_monos.n = 0;
-    FAIL(c, "MISSING_RETURN", e->pos, "Missing return: %s", ty_str(c, ret));
+    FAIL(c, ERR_MISSING_RETURN, e->pos, "Missing return: %s", ty_str(c, ret));
 }
 
 /* Fails unless every path through e, the body of a function that returns ret, gives a value or
@@ -363,14 +363,14 @@ static void check_use(Assign *a, TExpr *e) {
         return;
     if (i >= a->outside) {
         if (e->v == a->self)
-            FAIL(c, "ABSTRACT_TYPE", e->pos, "Missing this = value");
+            FAIL(c, ERR_ABSTRACT_TYPE, e->pos, "Missing this = value");
         if (c->is_macro)
             return;         /* null, a macro is not checked for it */
-        FAIL(c, "UNINITIALIZED", e->pos, "Local variable %s used without being initialized",
+        FAIL(c, ERR_UNINITIALIZED, e->pos, "Local variable %s used without being initialized",
              e->v->name->s);
     }
     if (!c->is_macro)
-        warn(c, c->sc, "WVarInit", e->pos,
+        warn(c, c->sc, WARN_VAR_INIT, e->pos,
              e->v == a->self ? "this might be used before assigning a value to it"
                              : "Local variable %s might be used before being initialized",
              e->v->name->s);
@@ -645,22 +645,22 @@ static void check_ctor_inlinable(Compiler *c, TExpr *e) {
     if (!ctor || (ctor->meth != M_INLINE && !is_forced_new(e)))
         return;
     if (e->owner && ctor->owner != e->owner && ctor->meth != M_INLINE)
-        FAIL(c, "INLINE", e->owner->pos, "Cannot inline function containing super");
+        FAIL(c, ERR_INLINE, e->owner->pos, MSG_INLINE_SUPER);
     if (!ctor->expr || ctor->expr->k != X_FUNC)
         return;
 
     TExpr *body = ctor->expr->fn->body;
     TExpr *local_static = is_extern_new(e) ? find_static_local(body) : NULL;
     if (local_static)
-        FAIL(c, "INLINE", local_static->v->pos, "Inline functions cannot have static locals");
+        FAIL(c, ERR_INLINE, local_static->v->pos, MSG_INLINE_STATIC_LOCAL);
     TExpr *early = find_early_return(body, true);
     if (!early)
         return;
     if (early->k == X_SUPER)
-        FAIL(c, "INLINE", early->pos, "Cannot inline function containing super");
+        FAIL(c, ERR_INLINE, early->pos, MSG_INLINE_SUPER);
     if (ctor->meth == M_INLINE)
-        FAIL(c, "INLINE", early->pos, "Cannot inline a not final return");
-    FAIL(c, "INLINE", e->pos, "Function new cannot be inlined because of a not final return");
+        FAIL(c, ERR_INLINE, early->pos, MSG_INLINE_RETURN);
+    FAIL(c, ERR_INLINE, e->pos, "Function new cannot be inlined because of a not final return");
 }
 
 /* Fails when a plain member variable of the object is read before anything has written it. */
@@ -675,10 +675,10 @@ static void check_field_read(Escape *x, TExpr *source, Field *f, Pos pos) {
             return;
     }
     Compiler *c = x->c;
-    warn(c, c->sc, "WConstructorInliningCancelled", pos,
+    warn(c, c->sc, WARN_CONSTRUCTOR_INLINING_CANCELLED, pos,
          "Constructor inlining cancelled because of use of uninitialized member field %s",
          f->name->s);
-    FAIL(c, "INLINE", source->pos, "Forced inline constructor could not be inlined");
+    FAIL(c, ERR_INLINE, source->pos, MSG_INLINE_FORCED_CONSTRUCTOR);
 }
 
 /* Follows the reads and writes of this.field in an inlined body, without revisiting nested
@@ -759,7 +759,7 @@ static void check_escape(Escape *x, TExpr *e, bool ok) {
     switch (e->k) {
     case X_NEW:
         if (is_extern_new(e) && !ok)
-            FAIL(c, "INLINE", e->pos, "Extern constructor could not be inlined");
+            FAIL(c, ERR_INLINE, e->pos, MSG_INLINE_EXTERN_CONSTRUCTOR);
         if (ok)
             check_ctor_inlinable(c, e);
         for (int i = 0; i < e->nargs; i++)
@@ -771,7 +771,7 @@ static void check_escape(Escape *x, TExpr *e, bool ok) {
     case X_LOCAL: {
         Held *held = find_held(x, e->v);
         if (held && held->source && !ok)
-            FAIL(c, "INLINE", held->source->pos, "Forced inline constructor could not be inlined");
+            FAIL(c, ERR_INLINE, held->source->pos, MSG_INLINE_FORCED_CONSTRUCTOR);
         break;
     }
     case X_PAREN:
@@ -795,8 +795,7 @@ static void check_escape(Escape *x, TExpr *e, bool ok) {
         if (e->op == OP_ASSIGN && e->a->k == X_LOCAL) {
             Held *held = find_held(x, e->a->v);
             if (held && held->source)
-                FAIL(c, "INLINE", held->source->pos,
-                     "Forced inline constructor could not be inlined");
+                FAIL(c, ERR_INLINE, held->source->pos, MSG_INLINE_FORCED_CONSTRUCTOR);
             check_escape(x, e->b, held != NULL);
             held = find_held(x, e->a->v);       /* the walk may have moved the list */
             if (held)
@@ -977,7 +976,7 @@ static bool find_void_in_body(Compiler *c, TExpr *body, Pos *at) {
     if (body->k == X_THROW)
         return false;
     if (body->k == X_VAR || body->k == X_WHILE)
-        FAIL(c, "INVALID_VALUE", body->pos, "Cannot use this expression as value");
+        FAIL(c, ERR_INVALID_VALUE, body->pos, MSG_EXPRESSION_AS_VALUE);
     *at = body->pos;
     return true;
 }
@@ -1007,7 +1006,7 @@ static void check_void_params(Compiler *c, TExpr *call) {
         Pos p = call->pos;
         if (arg && arg->k == X_FUNC && !find_void_in_body(c, arg->fn->body, &p))
             continue;
-        FAIL(c, "INVALID_VALUE", p, "Cannot use Void as value");
+        FAIL(c, ERR_INVALID_VALUE, p, MSG_VOID_AS_VALUE);
     }
 }
 
@@ -1106,12 +1105,12 @@ static void check_inlined_body(Compiler *c, TExpr *call) {
     }
     TExpr *local_static = find_static_local(body);
     if (local_static)
-        FAIL(c, "INLINE", local_static->v->pos, "Inline functions cannot have static locals");
+        FAIL(c, ERR_INLINE, local_static->v->pos, MSG_INLINE_STATIC_LOCAL);
     TExpr *early = find_early_return(body, true);
     if (early)
-        FAIL(c, "INLINE", early->pos,
-             early->k == X_SUPER ? "Cannot inline function containing super"
-                                 : "Cannot inline a not final return");
+        FAIL(c, ERR_INLINE, early->pos,
+             early->k == X_SUPER ? MSG_INLINE_SUPER
+                                 : MSG_INLINE_RETURN);
 }
 
 /* An untyped cast hides the operand's type. Check it after inference,
@@ -1128,7 +1127,7 @@ static void report_void_operand(Compiler *c, Pos p, ValueUse use, TFunc *local) 
     if (use == DISCARDED || c->k->caught)
         return;
     if (!local)
-        FAIL(c, "INVALID_VALUE", p, "Cannot use Void as value");
+        FAIL(c, ERR_INVALID_VALUE, p, MSG_VOID_AS_VALUE);
     if (use == RETURNED)
         local->void_in_result = true;
     else
@@ -1169,7 +1168,7 @@ static void check_enum_comparison(Compiler *c, TExpr *e) {
         return;
     TExpr *other = strip_parens(makes_enum(e->b) ? e->a : e->b);
     if (other->k != X_NULL)
-        FAIL(c, "OPERATOR_TYPE", e->pos,
+        FAIL(c, ERR_OPERATOR_TYPE, e->pos,
              "You cannot directly compare enums with arguments. Use either `switch`, `match` or "
              "`Type.enumEq`");
 }

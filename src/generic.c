@@ -83,7 +83,7 @@ static TExpr *bind_constructor(Compiler *c, TExpr *e) {
     if (t->k == TY_INST && t->i.d->k == D_PARAM)
         return e;
     if (t->k != TY_INST)
-        FAIL(c, "CONSTRUCTOR", e->pos, "Cannot construct %s", ty_str(c, t));
+        FAIL(c, ERR_CONSTRUCTOR, e->pos, MSG_CANNOT_CONSTRUCT, ty_str(c, t));
     Decl *d = t->i.d;
     ensure(c, d, d->flags & DF_CORE ? PH_HEADER : PH_FIELDS);
     Type *owner = t;
@@ -94,7 +94,7 @@ static TExpr *bind_constructor(Compiler *c, TExpr *e) {
         ctor = d->ctor;
     if (!ctor) {
         check_bounds(c); /* a broken constraint is the better explanation */
-        FAIL(c, "CONSTRUCTOR", e->pos, "Cannot construct %s", ty_str(c, t));
+        FAIL(c, ERR_CONSTRUCTOR, e->pos, MSG_CANNOT_CONSTRUCT, ty_str(c, t));
     }
     type_field_body(c, ctor);
     if (d->k == D_ABSTRACT)
@@ -301,7 +301,7 @@ static void check_no_statics(Compiler *c, const Decl *d, Pos p) {
         const Field *f = d->statics.v[i];
         if (f->ast && f->ast->flags & AC_MACRO && !c->is_macro && p.f != f->pos.f)
             continue;
-        FAIL(c, "GENERIC", f->pos, "A generic class can't have static fields");
+        FAIL(c, ERR_GENERIC, f->pos, "A generic class can't have static fields");
     }
 }
 
@@ -313,7 +313,7 @@ static void settle_args(Compiler *c, const TParams *ps, Type **args, Pos p) {
         if (arg->k != TY_MONO)
             continue;
         if (!param->cons.n)
-            FAIL(c, "GENERIC", p, "Could not determine type for parameter %s", param->name->s);
+            FAIL(c, ERR_GENERIC, p, MSG_TYPE_PARAM_UNKNOWN, param->name->s);
         ty_bind(c, arg, ty_apply(c, ps, args, param->cons.v[0]));
     }
 }
@@ -346,7 +346,7 @@ void generic_constructor(Compiler *c, TExpr *e, Type *expected) {
          * A constraint limits the choice but does not specify a concrete type. */
         Type *wanted = expected ? ty_follow(c, expected) : NULL;
         if (!wanted || wanted->k != TY_INST || wanted->i.d != d)
-            FAIL(c, "GENERIC", e->pos, "Could not determine type for parameter %s", param->name->s);
+            FAIL(c, ERR_GENERIC, e->pos, MSG_TYPE_PARAM_UNKNOWN, param->name->s);
         unify_or_fail(c, t, wanted, e->pos);
         e->t = wanted;
         e->flag2 = 1;
@@ -379,7 +379,7 @@ void check_specialization(Compiler *c, Type *source, Type *target, Pos p) {
     if (!b->i.open_generic)
         instance_name(c, d->name->s, &d->params, b->i.p, false, &right);
     if (left != right)
-        FAIL(c, "TYPE_MISMATCH", p, "%s should be %s", left ? left->s : ty_str(c, a),
+        FAIL(c, ERR_TYPE_MISMATCH, p, MSG_TYPE_SHOULD_BE, left ? left->s : ty_str(c, a),
              right ? right->s : ty_str(c, b));
 }
 
@@ -389,7 +389,7 @@ static void use_super_as_is(Compiler *c, Decl *d);
 
 static void enter_instance(Compiler *c, Pos p, const Atom *name) {
     if (++c->generic_depth > MAX_NESTED_INSTANCES)
-        FAIL(c, "GENERIC", p, "Too many nested specializations of %s", name->s);
+        FAIL(c, ERR_GENERIC, p, "Too many nested specializations of %s", name->s);
 }
 
 /* A field for an instance, with its type but still the body of the template. */
@@ -442,7 +442,7 @@ static Decl *find_instance(Compiler *c, const Decl *d, const Atom *path, Pos p) 
             continue;
         if (q->generic_of == d)
             return q;
-        FAIL(c, "GENERIC", p,
+        FAIL(c, ERR_GENERIC, p,
              "Cannot specialize @:generic because the generated type name is already used: %s",
              path->s);
     }
@@ -771,8 +771,8 @@ static void copy_for_call(Compiler *c, TExpr *call) {
             return;
         Type *t = ty_follow(c, ty_apply(c, &ps, args, choice->t));
         c->pr_monos.n = 0;
-        FAIL(c, "ABSTRACT_TYPE", call->pos, "Abstract %s has no @:to function that accepts %s",
-             decl_str(t->i.d), ty_str(c, ty_apply(c, &t->i.d->params, t->i.p, t->i.d->under)));
+        FAIL(c, ERR_ABSTRACT_TYPE, call->pos, MSG_NO_ABSTRACT_TO, decl_str(t->i.d),
+             ty_str(c, ty_apply(c, &t->i.d->params, t->i.p, t->i.d->under)));
     }
     Field *g = instance_for_call(c, f, &ps, args, name, call->pos);
     TExpr *target = ANEW(CA(c), TExpr);

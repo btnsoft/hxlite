@@ -66,7 +66,7 @@ extern char **environ;
 #define NEED_S(i)                                                                                  \
     do {                                                                                           \
         if (!is_obj(a[i], O_STR))                                                                  \
-            return vm_throw(vm, "Null Access");                                                    \
+            return vm_throw(vm, MSG_NULL_ACCESS);                                                  \
     } while (0)
 #define S(i) (AS(Str, a[i])->s)
 
@@ -1290,7 +1290,7 @@ static bool transfer_bytes(VM *vm, Value *a, Value *ret, bool writing) {
     BytesO *bytes = AS(BytesO, a[1]);
     int pos = a[2].u.i, len = a[3].u.i;
     if (pos < 0 || len < 0 || pos > bytes->n - len)
-        return vm_throw(vm, "Invalid range");
+        return vm_throw(vm, MSG_INVALID_RANGE);
     int count = -1;
     if (child->open) {
         if (!len)
@@ -1372,7 +1372,7 @@ FN(os_key) {
     UNUSED;
     REQUIRE_PERMISSION(vm, HXL_STDIN, "Sys.getChar");
     if (a[0].t != V_BOOL)
-        return vm_throw(vm, "Null Access");
+        return vm_throw(vm, MSG_NULL_ACCESS);
     if (!vm->out)
         os_say_flush(vm);
     flockfile(stdin);

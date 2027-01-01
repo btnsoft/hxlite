@@ -208,7 +208,7 @@ static int alloc_reg(Fs *f) {
     if (f->top > f->max)
         f->max = f->top;
     if (f->top > 60000)
-        FAIL(CC(f), "LIMIT", f->at, "Function needs too many registers");
+        FAIL(CC(f), ERR_LIMIT, f->at, "Function needs too many registers");
     return r;
 }
 
@@ -223,7 +223,7 @@ static void reserve_regs(Fs *f, int top) {
 /* Indices of tables have 16 bits in an instruction. */
 static int require_u16(Gen *g, int n, Pos p) {
     if (n > 65535)
-        FAIL(g->c, "LIMIT", p, "Program is too large");
+        FAIL(g->c, ERR_LIMIT, p, "Program is too large");
     return n;
 }
 
@@ -669,8 +669,7 @@ static void bind_native(Gen *g, Proto *p, const Field *f) {
             continue;
         const char *provided = host->one ? "(Int) -> Int" : host->sig;
         if (provided && p->sig && !same_signature(provided, p->sig))
-            FAIL(g->c, "HOST_SIGNATURE", f->npos, "%s is declared as %s, the host provides %s",
-                 name, p->sig, provided);
+            FAIL(g->c, ERR_HOST_SIGNATURE, f->npos, MSG_HOST_SIGNATURE, name, p->sig, provided);
     }
 }
 
@@ -1807,7 +1806,7 @@ static int upvalue_index_for(Fs *f, Var *v, bool is_this) {
             return i;
     }
     if (!f->up)
-        FAIL(CC(f), "INTERNAL", f->at, "Variable %s is not reachable", v ? v->name->s : "this");
+        FAIL(CC(f), ERR_INTERNAL, f->at, "Variable %s is not reachable", v ? v->name->s : "this");
     CapDesc capture = {0};
     if (is_this ? f->up->has_this : is_own_var(f->up, v)) {
         capture.idx = (uint16_t)(is_this ? 0 : v->reg);
@@ -2231,7 +2230,7 @@ static Place eval_place(Fs *f, TExpr *e, TExpr *later, bool assign) {
             f->sites.v[p.site].nul = NUL_FIELD;
         return p;
     }
-    FAIL(CC(f), "ASSIGN_TARGET", e->pos, "Invalid assign");
+    FAIL(CC(f), ERR_ASSIGN_TARGET, e->pos, MSG_INVALID_ASSIGN);
 }
 
 /* Register holding the value of the place, for a variable maybe its own. */
@@ -2780,10 +2779,9 @@ static Decl *resolve_multitype_class(Gen *g, Type *t, Pos p, Field **via) {
     Type *under = ty_apply(c, &d->params, t->i.p, d->under);
     c->pr_monos.n = 0;
     if (d->params.n && ty_follow(c, t->i.p[0])->k == TY_MONO)
-        FAIL(c, "ABSTRACT_TYPE", p,
+        FAIL(c, ERR_ABSTRACT_TYPE, p,
              "Type parameters of multi type abstracts must be known (for %s)", ty_str(c, under));
-    FAIL(c, "ABSTRACT_TYPE", p, "Abstract %s has no @:to function that accepts %s", decl_str(d),
-         ty_str(c, under));
+    FAIL(c, ERR_ABSTRACT_TYPE, p, MSG_NO_ABSTRACT_TO, decl_str(d), ty_str(c, under));
 }
 
 /* Returns the register of the object, the next free one. */
@@ -2792,7 +2790,7 @@ static int emit_new(Fs *f, TExpr *e) {
     Compiler *c = g->c;
     Decl *d = e->owner;
     if (!d)
-        FAIL(c, "UNSUPPORTED", e->pos, "Cannot construct an unspecialized type parameter");
+        FAIL(c, ERR_UNSUPPORTED, e->pos, "Cannot construct an unspecialized type parameter");
     int base = alloc_reg(f);
     if (d->flags & DF_MULTITYPE) {
         Field *via = NULL;
@@ -3840,9 +3838,9 @@ static void emit_expr_into(Fs *f, TExpr *e, int dst) {
         emit(f, I_NULL, dst, 0, 0);
         break;
     case X_IDENT:
-        FAIL(c, "NAME_UNKNOWN", e->pos, "Unknown identifier: %s", e->s->s);
+        FAIL(c, ERR_NAME_UNKNOWN, e->pos, "Unknown identifier: %s", e->s->s);
     default:
-        FAIL(c, "UNSUPPORTED", e->pos, "Code generation for this expression is not implemented");
+        FAIL(c, ERR_UNSUPPORTED, e->pos, "Code generation for this expression is not implemented");
     }
     f->top = saved_top;
     f->at = saved_at;
@@ -4121,7 +4119,7 @@ static void emit_stmt(Fs *f, TExpr *e) {
     case X_BREAK:
     case X_CONTINUE:
         if (!f->loop)
-            FAIL(c, "UNSUPPORTED", e->pos,
+            FAIL(c, ERR_UNSUPPORTED, e->pos,
                  "Leaving a loop from a function inside it is not implemented");
         emit_jump(f, I_JMP, 0, e->k == X_BREAK ? &f->loop->brk : &f->loop->cont);
         break;
@@ -4507,7 +4505,7 @@ static Value eval_meta_value(Gen *g, Expr *e) {
             return BOOLV(false);
         if (!strcmp(e->name->s, "null"))
             return NULLV;
-        FAIL(c, "METADATA", e->pos, "Invalid constant :  %s", e->name->s);
+        FAIL(c, ERR_METADATA, e->pos, "Invalid constant :  %s", e->name->s);
     case E_UNOP: {
         const TExpr *value = fold_const(c, type_expr(c, e, WVAL));
         if (value)
@@ -4529,14 +4527,14 @@ static Value eval_meta_value(Gen *g, Expr *e) {
     default:
         break;
     }
-    FAIL(c, "METADATA", e->pos, "Constant value expected");
+    FAIL(c, ERR_METADATA, e->pos, "Constant value expected");
 }
 
 static void check_duplicate_meta(Compiler *c, const Meta *list) {
     for (const Meta *m = list; m; m = m->next) {
         for (const Meta *before = list; before != m; before = before->next) {
             if (before->name == m->name && m->name->s[0] != ':' && m->pos.f && before->pos.f)
-                FAIL(c, "METADATA", m->pos, "Duplicate metadata '%s'", m->name->s);
+                FAIL(c, ERR_METADATA, m->pos, "Duplicate metadata '%s'", m->name->s);
         }
     }
 }
@@ -4566,7 +4564,7 @@ static AnonO *build_meta_object(Gen *g, Meta *list) {
 static void check_native_meta(Compiler *c, Meta *list) {
     const Meta *native = meta_find(list, ":native");
     if (native && native->params.n && native->params.v[0]->k != E_STRING)
-        FAIL(c, "METADATA", native->pos, "String expected");
+        FAIL(c, ERR_METADATA, native->pos, MSG_STRING_EXPECTED);
 }
 
 /* Notes the metadata of a member in *members, which is created with the first one. */
@@ -4984,7 +4982,7 @@ static void grow_globals(Gen *g) {
 static void verify_or_fail(Gen *g, Proto *p) {
     const char *fault = verify_proto(g->p, p, g->ca);
     if (fault)
-        FAIL(g->c, "INTERNAL", (Pos){0}, "%s", fault);
+        FAIL(g->c, ERR_INTERNAL, (Pos){0}, "%s", fault);
 }
 
 /* Emits everything reachable and runs new static initializers: those of the library, inner ones
@@ -5061,7 +5059,7 @@ Class *code_class(Compiler *c, VM *vm, Decl *d) {
         }
     }
     if (!settle_program(g))
-        FAIL(c, "MACRO_CONTEXT", d->pos, "Uncaught exception in a static initializer");
+        FAIL(c, ERR_MACRO_CONTEXT, d->pos, "Uncaught exception in a static initializer");
     vm->gc_off = saved_gc_off;
     return class;
 }

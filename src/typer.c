@@ -152,7 +152,7 @@ Expr *format_string(Compiler *c, Expr *e) {
             brace.hi = PLACE(i + 2);
             if (end >= n) {
                 buf_free(&text);
-                FAIL(c, "PARSE_UNEXPECTED", brace, "Unclosed brace");
+                FAIL(c, ERR_PARSE_UNEXPECTED, brace, "Unclosed brace");
             }
             size_t first = from;
             while (first < end &&
@@ -163,7 +163,7 @@ Expr *format_string(Compiler *c, Expr *e) {
             code.hi = PLACE(end);
             if (first == end) {
                 buf_free(&text);
-                FAIL(c, "PARSE_EXPR", code, "Expression cannot be empty");
+                FAIL(c, ERR_PARSE_EXPR, code, "Expression cannot be empty");
             }
             add_text(c, &chain, &text, e->pos, !chain);
             add_part(c, &chain, parse_interpolated(c, e, exact, from, end, code.lo));
@@ -216,11 +216,11 @@ TExpr *type_integer_literal(Compiler *c, Expr *e) {
 
     if (suffix && !strcmp(suffix, "i64")) {
         if (hex && (over || strlen(text) > 18))
-            FAIL(c, "INVALID_VALUE", e->pos, "Invalid hexadecimal integer");
+            FAIL(c, ERR_INVALID_VALUE, e->pos, MSG_INVALID_HEX_INTEGER);
         if (over)
-            FAIL(c, "INVALID_VALUE", e->pos, "Int64.of_string");
+            FAIL(c, ERR_INVALID_VALUE, e->pos, "Int64.of_string");
         if (!hex && !bin && v > (uint64_t)INT64_MAX + neg)
-            FAIL(c, "INVALID_VALUE", e->pos, "Int64.of_string");
+            FAIL(c, ERR_INVALID_VALUE, e->pos, "Int64.of_string");
         uint64_t bits = neg ? (uint64_t)0 - v : v;
         Decl *i64 = std_type(c, "haxe.Int64");
         TExpr **halves = arena_alloc(CA(c), sizeof *halves * 2);
@@ -230,23 +230,23 @@ TExpr *type_integer_literal(Compiler *c, Expr *e) {
     }
     if (suffix && !strcmp(suffix, "u32")) {
         if (hex && (over || strlen(digits) > 10))
-            FAIL(c, "INVALID_VALUE", e->pos, "Invalid hexadecimal integer");
+            FAIL(c, ERR_INVALID_VALUE, e->pos, MSG_INVALID_HEX_INTEGER);
         if (!hex && !bin && (over || v > (uint64_t)INT32_MAX + neg))
-            FAIL(c, "TYPE_MISMATCH", e->pos, "Float should be UInt");
+            FAIL(c, ERR_TYPE_MISMATCH, e->pos, "Float should be UInt");
         TExpr *x = tx_int(c, (int32_t)(neg ? 0u - (uint32_t)v : (uint32_t)v), e->pos);
         x->t = ty_inst(c, std_type(c, "UInt"), NULL);
         return x;
     }
     if (suffix && strcmp(suffix, "i32"))
-        FAIL(c, "INVALID_VALUE", e->pos, "%s is not a valid integer suffix", suffix);
+        FAIL(c, ERR_INVALID_VALUE, e->pos, MSG_INTEGER_SUFFIX, suffix);
 
     const uint64_t largest = hex || bin ? 0xFFFFFFFFu : neg ? 2147483648u : 2147483647u;
     bool fits = !over && v <= largest;
     if (!suffix && hex && strlen(text) > 10 && *text == '0')
-        FAIL(c, "INVALID_VALUE", e->pos, "Invalid hexadecimal integer");
+        FAIL(c, ERR_INVALID_VALUE, e->pos, MSG_INVALID_HEX_INTEGER);
     if (!fits) {
         if (suffix)
-            FAIL(c, "INVALID_VALUE", e->pos, "Cannot represent %s with a 32 bit integer", text);
+            FAIL(c, ERR_INVALID_VALUE, e->pos, "Cannot represent %s with a 32 bit integer", text);
         TExpr *x = tx(c, X_FLOAT, c->t_float, e->pos);
         size_t used;
         x->f = hex || bin ? (double)v : hx_strtod(CA(c)->mem, text, strlen(text), &used);
@@ -260,7 +260,7 @@ TExpr *type_integer_literal(Compiler *c, Expr *e) {
 
 static TExpr *type_float(Compiler *c, Expr *e) {
     if (e->suffix && strcmp(e->suffix->s, "f64"))
-        FAIL(c, "INVALID_VALUE", e->pos, "%s is not a valid float suffix", e->suffix->s);
+        FAIL(c, ERR_INVALID_VALUE, e->pos, MSG_FLOAT_SUFFIX, e->suffix->s);
     TExpr *x = tx(c, X_FLOAT, c->t_float, e->pos);
     const char *text = e->name->s;
     size_t used;
@@ -357,10 +357,10 @@ static TExpr *type_block(Compiler *c, Expr *e, WithType w) {
 /* what is "Variable", "Argument" or "Function". Names with a leading ` are made by the compiler. */
 static void check_var_name(Compiler *c, Atom *name, Pos p, const char *what) {
     if (name->s[0] == '$')
-        FAIL(c, "PARSE_IDENTIFIER", p, "%s names starting with a dollar are not allowed: \"%s\"",
+        FAIL(c, ERR_PARSE_IDENTIFIER, p, "%s names starting with a dollar are not allowed: \"%s\"",
              what, name->s);
     if ((!is_ident_char(name->s[0], true) && name->s[0] != '`') || !strcmp(name->s, "abstract"))
-        FAIL(c, "PARSE_IDENTIFIER", p, "\"%s\" is not a valid %s name.", name->s,
+        FAIL(c, ERR_PARSE_IDENTIFIER, p, MSG_INVALID_NAME, name->s,
              what[0] == 'V' ? "variable" : "function argument");
 }
 
@@ -388,7 +388,7 @@ static TExpr *declare_static_local(Compiler *c, VarDecl *v, Type *t, TExpr *init
     Decl *d = c->sc->cls;
     Atom *name = ATOM(c, hx_sprintf(c->k, "%s_%s", around ? around->name->s : "", v->name->s));
     if (decl_static(c, d, name))
-        FAIL(c, "DUPLICATE_NAME", v->pos,
+        FAIL(c, ERR_DUPLICATE_NAME, v->pos,
              "The expanded name of this local (%s) conflicts with another static field", name->s);
     Field *f = new_field(c, name, t, v->pos, F_VAR);
     f->owner = d;
@@ -426,7 +426,8 @@ typedef struct InitCall {
 } InitCall;
 
 static _Noreturn void fail_static_local(Compiler *c, Pos p) {
-    FAIL(c, "STATIC_INIT", p, "Accessing local variables in static initialization is not allowed");
+    FAIL(c, ERR_STATIC_INIT, p,
+         "Accessing local variables in static initialization is not allowed");
 }
 
 static void check_init_expr(Compiler *c, TExpr *e, InitCall *call);
@@ -671,9 +672,9 @@ static void check_init_expr(Compiler *c, TExpr *e, InitCall *call) {
         return;
     }
     if (e->k == X_THIS || e->k == X_SUPER)
-        FAIL(c, "STATIC_INIT", p, "Accessing `this` in static initialization is not allowed");
+        FAIL(c, ERR_STATIC_INIT, p, "Accessing `this` in static initialization is not allowed");
     if ((!call && e->k == X_RETURN) || e->k == X_BREAK || e->k == X_CONTINUE)
-        FAIL(c, "STATIC_INIT", p,
+        FAIL(c, ERR_STATIC_INIT, p,
              "This kind of control flow in static initialization is not allowed");
     int n = child_count(e);
     for (int i = 0; i < n; i++)
@@ -691,11 +692,11 @@ static TExpr *type_var_init(Compiler *c, VarDecl *v, Type *t, Pos p) {
         c->fn->in_loop = false;
     TExpr *init = type_expr(c, v->init, WTYPE(t));
     if (init->k == X_SUPER)
-        FAIL(c, "INVALID_VALUE", init->pos, "Cannot use super as value");
+        FAIL(c, ERR_INVALID_VALUE, init->pos, MSG_SUPER_AS_VALUE);
     init = coerce(c, init, t, p);
     c->fn->in_loop = loop;
     if (is_void(c, t))
-        FAIL(c, "INVALID_VALUE", v->pos, "Variables of type Void are not allowed");
+        FAIL(c, ERR_INVALID_VALUE, v->pos, MSG_VOID_VARIABLE);
     return init;
 }
 
@@ -714,7 +715,7 @@ static void type_var(Compiler *c, void *ud) {
     if (!v->type)
         VPUSH(CA(c), &c->open_monos, ((OpenMono){t, e->pos}));
     if (v->type && !v->init && is_void(c, t))
-        FAIL(c, "INVALID_VALUE", v->pos, "Variables of type Void are not allowed");
+        FAIL(c, ERR_INVALID_VALUE, v->pos, MSG_VOID_VARIABLE);
     TExpr *init = v->init ? type_var_init(c, v, t, e->pos) : NULL;
 
     /* Haxe 4.3.7 specializes @:generic methods before promoting local statics. Their copies
@@ -834,7 +835,7 @@ static TExpr *default_value(Compiler *c, FunArg *a, Type *t) {
             constant = NULL;
     }
     if (!constant || uses_null(e))
-        FAIL(c, "INVALID_VALUE", a->value->pos, "Default argument value should be constant");
+        FAIL(c, ERR_INVALID_VALUE, a->value->pos, "Default argument value should be constant");
     return constant;
 }
 
@@ -1109,15 +1110,14 @@ static bool uses_var(TExpr *e, Var *v) {
 static TParams *open_local_type_params(Compiler *c, Expr *e, WithType w) {
     Func *f = e->fn;
     if (e->flag != FK_NAMED)
-        FAIL(c, "INVALID_DECLARATION", e->pos,
+        FAIL(c, ERR_INVALID_DECLARATION, e->pos,
              "Type parameters not supported in unnamed local functions");
     if (w.k != W_NOVALUE)
-        FAIL(c, "INVALID_DECLARATION", e->pos,
+        FAIL(c, ERR_INVALID_DECLARATION, e->pos,
              "Type parameters are not supported for rvalue functions");
     for (int i = 0; i < f->params.n; i++) {
         if (f->params.v[i].def)
-            FAIL(c, "INVALID_DECLARATION", f->params.v[i].def->pos,
-                 "Default type parameters are only supported on types");
+            FAIL(c, ERR_INVALID_DECLARATION, f->params.v[i].def->pos, MSG_TYPE_PARAM_DEFAULT);
     }
     TParams *params = ANEW(CA(c), TParams);
     load_type_params(c, c->sc, &f->params, params, e->name->s, e->pos);
@@ -1141,13 +1141,11 @@ static TArg *load_local_args(Compiler *c, Func *f) {
         if (!is_rest_type(c, args[i].t))
             continue;
         if (a->opt)
-            FAIL(c, "INVALID_DECLARATION", a->pos, "Rest argument cannot be optional");
+            FAIL(c, ERR_INVALID_DECLARATION, a->pos, MSG_REST_OPTIONAL);
         if (a->value)
-            FAIL(c, "INVALID_DECLARATION", a->value->pos,
-                 "Rest argument cannot have default value");
+            FAIL(c, ERR_INVALID_DECLARATION, a->value->pos, MSG_REST_DEFAULT);
         if (i != n - 1)
-            FAIL(c, "INVALID_DECLARATION", a->pos,
-                 "Rest should only be used for the last function argument");
+            FAIL(c, ERR_INVALID_DECLARATION, a->pos, MSG_REST_NOT_LAST);
     }
     return args;
 }
@@ -1172,7 +1170,7 @@ static TExpr *type_local_function(Compiler *c, Expr *e, WithType w) {
     if (w.k == W_TYPE)
         infer_from(c, w.t, args, n, ret, e->flag == FK_ARROW, p, 0);
     else if (w.k == W_NOVALUE && !named && !c->fn_value_ok)
-        FAIL(c, "INVALID_DECLARATION", p, "Unnamed lvalue functions are not supported");
+        FAIL(c, ERR_INVALID_DECLARATION, p, "Unnamed lvalue functions are not supported");
     Type *ft = ty_fun(c, args, n, ret);
     Var *v = NULL;
     if (named) {
@@ -1206,7 +1204,7 @@ static TExpr *type_local_function(Compiler *c, Expr *e, WithType w) {
         v->inl = tf;
     if (uses_var(tf->body, v)) {
         if (is_inline)
-            FAIL(c, "INLINE", e->pos, "Inline function cannot be recursive");
+            FAIL(c, ERR_INLINE, e->pos, "Inline function cannot be recursive");
         v->mutated = true; /* reached through its own cell */
         v->self_rec = true;
     }
@@ -1384,12 +1382,12 @@ TExpr *type_map_decl(Compiler *c, Expr *e, WithType w) {
         if (entry->k == E_META && entry->meta && !strcmp(entry->meta->name->s, ":inline"))
             type_expr(c, entry, WVAL);
         if (entry->k != E_BINOP || entry->op != OP_ARROW)
-            FAIL(c, "PARSE_UNEXPECTED", entry->pos, "Expected a => b");
+            FAIL(c, ERR_PARSE_UNEXPECTED, entry->pos, "Expected a => b");
         keys[i] = type_expr(c, entry->a, expected ? WTYPE(tk) : WVAL);
         for (int j = 0; j < i; j++) {
             if (is_literal_key(entry->a) && is_literal_key(e->args.v[j]->a) &&
                 same_const(keys[j], keys[i]))
-                FAIL(c, "DUPLICATE_NAME", keys[i]->pos, "Duplicate key\nPreviously defined here");
+                FAIL(c, ERR_DUPLICATE_NAME, keys[i]->pos, "Duplicate key\nPreviously defined here");
         }
         if (expected)
             keys[i] = coerce(c, keys[i], tk, entry->a->pos);
@@ -1402,7 +1400,7 @@ TExpr *type_map_decl(Compiler *c, Expr *e, WithType w) {
         tv = min_type_from_last(c, values, n, e->pos);
     }
     if (is_void(c, tv) || is_void(c, tk))
-        FAIL(c, "INVALID_VALUE", e->pos, "Cannot use Void as value");
+        FAIL(c, ERR_INVALID_VALUE, e->pos, MSG_VOID_AS_VALUE);
 
     Decl *d = std_type(c, "haxe.ds.Map");
     ensure(c, d, PH_FIELDS);
@@ -1758,7 +1756,7 @@ static void require_object_fields(Compiler *c, ObjKind kind, Type *hint, Type *c
     }
     char *names = arena_strndup(CA(c), b.s, b.n);
     buf_free(&b);
-    FAIL(c, "MISSING_FIELD", p,
+    FAIL(c, ERR_MISSING_FIELD, p,
          missing.n == 1 ? "Object requires field %s%s" : "Object requires fields: %s%s", names,
          arg_note(c));
 }
@@ -1806,7 +1804,7 @@ static TExpr *type_object(Compiler *c, Expr *e, WithType w) {
         Type *owner = NULL;
         ctor = find_ctor(c, hint, &owner);
         if (!ctor)
-            FAIL(c, "CONSTRUCTOR", e->pos, "%s does not have a constructor", decl_str(hint->i.d));
+            FAIL(c, ERR_CONSTRUCTOR, e->pos, MSG_NO_CONSTRUCTOR, decl_str(hint->i.d));
         ctor_type = ty_follow(c, field_type_in(c, ctor, owner));
     }
     const bool names_known = kind == OK_ANON || kind == OK_CLASS;
@@ -1824,7 +1822,7 @@ static TExpr *type_object(Compiler *c, Expr *e, WithType w) {
         ObjField *f = &e->fields.v[i];
         for (int j = 0; j < i; j++) {
             if (r->names[j] == f->name)
-                FAIL(c, "DUPLICATE_FIELD", f->pos, "Duplicate field in object declaration : %s",
+                FAIL(c, ERR_DUPLICATE_FIELD, f->pos, "Duplicate field in object declaration : %s",
                      f->name->s);
         }
         /* a quoted name that is no identifier exists at run time only */
@@ -1836,8 +1834,7 @@ static TExpr *type_object(Compiler *c, Expr *e, WithType w) {
             x = coerce_object_field(c, x, want);
         } else {
             if (is_void(c, x->t))
-                FAIL(c, "INVALID_VALUE", x->pos,
-                     "Fields of type Void are not allowed in structures");
+                FAIL(c, ERR_INVALID_VALUE, x->pos, MSG_STRUCTURE_FIELD_VOID);
             if (valid && names_known)
                 extra = i;
         }
@@ -1856,8 +1853,8 @@ static TExpr *type_object(Compiler *c, Expr *e, WithType w) {
         require_object_fields(c, kind, hint, ctor_type, t, e->pos);
         if (extra >= 0) {
             c->pr_monos.n = 0;
-            FAIL(c, "EXTRA_FIELD", e->fields.v[extra].pos, "%s has extra field %s%s", ty_str(c, t),
-                 r->names[extra]->s, arg_note(c));
+            FAIL(c, ERR_EXTRA_FIELD, e->fields.v[extra].pos, "%s has extra field %s%s",
+                 ty_str(c, t), r->names[extra]->s, arg_note(c));
         }
     }
     return kind == OK_CLASS ? object_to_new(c, r, hint, ctor, ctor_type, e->pos) : r;
@@ -1918,8 +1915,8 @@ static TExpr *type_new_param(Compiler *c, Expr *e, Type *t) {
         return new_param(c, t, args, n, p);
     }
     if (!is_generic_param(c, d))
-        FAIL(c, "CONSTRUCTOR", p, "Only generic type parameters can be constructed");
-    FAIL(c, "CONSTRUCTOR", p, "%s does not have a constructor", ty_str(c, t));
+        FAIL(c, ERR_CONSTRUCTOR, p, "Only generic type parameters can be constructed");
+    FAIL(c, ERR_CONSTRUCTOR, p, MSG_NO_CONSTRUCTOR, ty_str(c, t));
 }
 
 TExpr *type_new(Compiler *c, Expr *e, WithType w) {
@@ -1934,9 +1931,9 @@ TExpr *type_new(Compiler *c, Expr *e, WithType w) {
     if (e->path->params.n == 0 && named && t->k == TY_INST && t->i.d == named && named->params.n)
         t = inst_params(c, &named->params, named->self, NULL);
     if (t->k == TY_INST && t->i.d->k == D_INTERFACE)
-        FAIL(c, "CONSTRUCTOR", p, "%s does not have a constructor", ty_str(c, t));
+        FAIL(c, ERR_CONSTRUCTOR, p, MSG_NO_CONSTRUCTOR, ty_str(c, t));
     if (t->k != TY_INST || t->i.d->k == D_ENUM)
-        FAIL(c, "CONSTRUCTOR", p, "%s cannot be constructed",
+        FAIL(c, ERR_CONSTRUCTOR, p, MSG_NOT_CONSTRUCTIBLE,
              t == c->t_dyn ? "Dynamic<Unknown<0>>" : ty_str(c, t));
 
     Decl *d = t->i.d;
@@ -1951,10 +1948,10 @@ TExpr *type_new(Compiler *c, Expr *e, WithType w) {
         }
         if (!find_abstract_ctor(c, d)) {
             if (d->flags & DF_CORE)
-                FAIL(c, "CONSTRUCTOR", p, "%s cannot be constructed", ty_str(c, t));
+                FAIL(c, ERR_CONSTRUCTOR, p, MSG_NOT_CONSTRUCTIBLE, ty_str(c, t));
             if (same_type_path(d, "haxe.Constructible"))
-                FAIL(c, "CONSTRUCTOR", p, "Cannot construct %s", ty_str(c, t));
-            FAIL(c, "CONSTRUCTOR", p, "%s does not have a constructor", decl_str(d));
+                FAIL(c, ERR_CONSTRUCTOR, p, MSG_CANNOT_CONSTRUCT, ty_str(c, t));
+            FAIL(c, ERR_CONSTRUCTOR, p, MSG_NO_CONSTRUCTOR, decl_str(d));
         }
     }
     TExpr *r = construct(c, t, &e->args, p);
@@ -1997,14 +1994,14 @@ TExpr *construct(Compiler *c, Type *t, ExprVec *args, Pos p) {
     Type *owner = t;
     Field *f = d->k == D_ABSTRACT ? find_abstract_ctor(c, d) : find_ctor(c, t, &owner);
     if (!f)
-        FAIL(c, "CONSTRUCTOR", p, "%s does not have a constructor", decl_str(d));
+        FAIL(c, ERR_CONSTRUCTOR, p, MSG_NO_CONSTRUCTOR, decl_str(d));
     if (d->flags & DF_ABSTRACT)
-        FAIL(c, "CONSTRUCTOR", p, "%s is abstract and cannot be constructed", decl_str(d));
+        FAIL(c, ERR_CONSTRUCTOR, p, MSG_ABSTRACT_NOT_CONSTRUCTIBLE, decl_str(d));
     if (owner->i.d == d && !can_access(c, owner->i.d, f, t) &&
         !(c->sc->cls && ty_super(c, c->sc->cls->self, d)))
-        FAIL(c, "PRIVATE_ACCESS", p, "Cannot access private constructor of %s", decl_str(d));
+        FAIL(c, ERR_PRIVATE_ACCESS, p, MSG_PRIVATE_CONSTRUCTOR, decl_str(d));
     if (f->flags & FF_EXTERN && d->flags & DF_EXTERN && f->meth == M_INLINE && !f->ast->fn->body)
-        FAIL(c, "INLINE", p, "Extern constructor could not be inlined");
+        FAIL(c, ERR_INLINE, p, MSG_INLINE_EXTERN_CONSTRUCTOR);
 
     int n = 0;
     TExpr **typed_args;
@@ -2039,7 +2036,7 @@ TExpr *ctor_closure(Compiler *c, Decl *d, Pos p) {
     ensure(c, d, PH_FIELDS);
     Type *t = inst_params(c, &d->params, d->self, NULL), *owner = t;
     if (d->flags & DF_ABSTRACT)
-        FAIL(c, "CONSTRUCTOR", p, "%s is abstract and cannot be constructed", decl_str(d));
+        FAIL(c, ERR_CONSTRUCTOR, p, MSG_ABSTRACT_NOT_CONSTRUCTIBLE, decl_str(d));
     if (forwards_new(d) && ty_follow(c, d->under)->k == TY_INST) {
         TExpr *under = ctor_closure(c, ty_follow(c, d->under)->i.d, p);
         Type *ut = ty_follow(c, under->t);
@@ -2048,9 +2045,9 @@ TExpr *ctor_closure(Compiler *c, Decl *d, Pos p) {
     Field *f = d->k == D_ABSTRACT ? find_abstract_ctor(c, d) : find_ctor(c, t, &owner);
     /* one that struct_init_ctor() made, at the name of the class, does not count */
     if (!f || (d->ctor == f && meta_has(d->meta, ":structInit") && f->ast->pos.lo == d->npos.lo))
-        FAIL(c, "CONSTRUCTOR", p, "%s does not have a constructor", decl_str(d));
+        FAIL(c, ERR_CONSTRUCTOR, p, MSG_NO_CONSTRUCTOR, decl_str(d));
     if (owner->i.d == d && !can_access(c, owner->i.d, f, t))
-        FAIL(c, "PRIVATE_ACCESS", p, "Cannot access private constructor of %s", decl_str(d));
+        FAIL(c, ERR_PRIVATE_ACCESS, p, MSG_PRIVATE_CONSTRUCTOR, decl_str(d));
 
     Type *ft = ty_follow(c, inst_method(c, f, f->flags & FF_STATIC ? NULL : owner));
     int n = ft->fn.n;
@@ -2144,7 +2141,7 @@ static void capture_callee(Compiler *c, TExpr *callee, TFunc *fn) {
 TExpr *type_bind(Compiler *c, TExpr *e, Type *ft, ExprVec *args, Pos p) {
     int n = ft->fn.n;
     if (args->n > n)
-        FAIL(c, "CALL_ARITY", p, "Too many callback arguments");
+        FAIL(c, ERR_CALL_ARITY, p, "Too many callback arguments");
     VEC(TExpr *) block = {0}; /* declarations of what is evaluated now, the closure at the end */
     TExpr *decl;
     TExpr *callee = keep_callee(c, e, &decl, p);
@@ -2251,14 +2248,14 @@ static TExpr *type_trace(Compiler *c, Expr *e) {
 static TExpr *type_super_call(Compiler *c, Expr *e) {
     Pos p = e->pos;
     if (!c->fn || !c->fn->is_ctor || c->fn->up || c->sc->cls->k == D_ABSTRACT)
-        FAIL(c, "INVALID_ACCESS", p, "Cannot call super constructor outside class constructor");
+        FAIL(c, ERR_INVALID_ACCESS, p, "Cannot call super constructor outside class constructor");
     Decl *d = c->sc->cls;
     if (!d->super)
-        FAIL(c, "INVALID_ACCESS", p, "Current class does not have a super");
+        FAIL(c, ERR_INVALID_ACCESS, p, "Current class does not have a super");
     Type *owner = NULL;
     Field *f = find_ctor(c, d->super, &owner);
     if (!f)
-        FAIL(c, "CONSTRUCTOR", p, "%s does not have a constructor", decl_str(d->super->i.d));
+        FAIL(c, ERR_CONSTRUCTOR, p, MSG_NO_CONSTRUCTOR, decl_str(d->super->i.d));
     int n = 0;
     TExpr **args;
     if (f->overloads.n)
@@ -2358,7 +2355,7 @@ static TExpr *type_builtin_call(Compiler *c, Expr *e) {
     if (!strcmp(name, "$type") && e->args.n == 1) {
         TExpr *x = type_expr(c, e->args.v[0], WVAL);
         c->pr_monos.n = 0;
-        warn(c, c->sc, "WInfo", x->pos, "%s", ty_str(c, x->t));
+        warn(c, c->sc, WARN_INFO, x->pos, "%s", ty_str(c, x->t));
         return x;
     }
     if (!strcmp(name, "__unprotect__") && e->args.n == 1)
@@ -2401,16 +2398,16 @@ static TExpr *type_call(Compiler *c, Expr *e, WithType w, const Pos *inline_at) 
     /* A bare null is rejected, but (null) and (null:Dynamic) are ordinary expressions. Their
      * call fails at run time and can be caught. */
     if (f->k == E_IDENT && !strcmp(f->name->s, "null"))
-        FAIL(c, "NOT_CALLABLE", f->pos, "This expression cannot be called");
+        FAIL(c, ERR_NOT_CALLABLE, f->pos, "This expression cannot be called");
     Acc a;
     if (!expected_ctor(c, f, w, &a))
         a = type_access(c, f, MODE_CALL, f->k == E_IDENT ? w : WVAL);
     if (inline_at) {
         p.lo = inline_at->lo;
         if (a.k == A_EXPR && a.e->k == X_LOCAL && !a.e->v->is_inline)
-            FAIL(c, "INLINE", p, "Cannot force inline on local functions");
+            FAIL(c, ERR_INLINE, p, "Cannot force inline on local functions");
         if (a.f && a.f->flags & FF_ABSTRACT)
-            FAIL(c, "INLINE", p, "Cannot force inline on abstract method");
+            FAIL(c, ERR_INLINE, p, "Cannot force inline on abstract method");
         if (a.f && a.k == A_FIELD && a.f->kind == F_METHOD)
             check_inlinable(c, a.f, a.owner, p);
     }
@@ -2471,7 +2468,7 @@ static void try_method0(Compiler *c, void *ud) {
     Acc a;
     if (!try_field(c, t->host, ATOM(c, t->name), p, p, MODE_CALL, &a) || a.k == A_RESOLVE ||
         a.k == A_DYNFIELD)
-        FAIL(c, "NOT_ITERABLE", p, "no field");
+        FAIL(c, ERR_NOT_ITERABLE, p, "no field");
     ExprVec none = {0};
     t->out = acc_call(c, &a, &none, WVAL, p);
 }
@@ -2514,10 +2511,9 @@ static TExpr *get_iterator(Compiler *c, TExpr *e, const char *name, Type **elem)
         return NULL;
     Type *made = ty_follow(c, call.out->t);
     if (made->k == TY_DYN || made->k == TY_MONO)
-        FAIL(c, "NOT_ITERABLE", e->pos,
-             "You can't iterate on a Dynamic value, please specify Iterator or Iterable");
+        FAIL(c, ERR_NOT_ITERABLE, e->pos, MSG_DYNAMIC_ITERATION);
     if (!ty_unify(c, call.out->t, iterator))
-        FAIL(c, "NOT_ITERABLE", e->pos, "Field iterator has an invalid type");
+        FAIL(c, ERR_NOT_ITERABLE, e->pos, "Field iterator has an invalid type");
     *elem = el;
     return call.out;
 }
@@ -2671,11 +2667,11 @@ static TExpr *loop_over_pairs(Compiler *c, const ForLoop *f) {
     TExpr *iter = get_iterator(c, subject, "keyValueIterator", &elem);
     if (!iter) {
         if (ty_under(c, f->t)->k == TY_DYN || f->t->k == TY_MONO)
-            FAIL(c, "NOT_ITERABLE", subject->pos,
+            FAIL(c, ERR_NOT_ITERABLE, subject->pos,
                  "You can't iterate on a Dynamic value, please specify KeyValueIterator or "
                  "KeyValueIterable");
         report_bad_iterator(c, subject, "keyValueIterator");
-        FAIL(c, "FIELD_NOT_FOUND", subject->pos, "%s has no field keyValueIterator",
+        FAIL(c, ERR_FIELD_NOT_FOUND, subject->pos, "%s has no field keyValueIterator",
              ty_str(c, subject->t));
     }
     Type *pair = ty_follow(c, elem);
@@ -2692,8 +2688,7 @@ static TExpr *loop_over_pairs(Compiler *c, const ForLoop *f) {
                 missing = pair->i.d->k == D_ENUM || pair->i.d->flags & DF_CORE ||
                           !class_field(c, pair, name, &owner);
             if (missing)
-                FAIL(c, "FIELD_NOT_FOUND", subject->pos, "%s has no field %s", ty_str(c, elem),
-                     names[i]);
+                FAIL(c, ERR_FIELD_NOT_FOUND, subject->pos, MSG_NO_FIELD, ty_str(c, elem), names[i]);
         }
     }
     unify_or_fail(c, elem, want, subject->pos);
@@ -2727,7 +2722,7 @@ static TExpr *loop_over_range(Compiler *c, const ForLoop *f) {
     TExpr *from = f->subject->args[0], *to = f->subject->args[1];
     const bool constant = from->k == X_INT && to->k == X_INT;
     if (constant && from->i > to->i)
-        FAIL(c, "NOT_ITERABLE", p, "Cannot iterate backwards");
+        FAIL(c, ERR_NOT_ITERABLE, p, "Cannot iterate backwards");
     TExpr **out = arena_alloc(CA(c), sizeof *out * 3);
     int n = 0;
     Var *i = new_var(c, ATOM(c, "`i"), c->t_int, p), *limit = NULL;
@@ -2892,18 +2887,17 @@ static TExpr *loop_over_values(Compiler *c, const ForLoop *f) {
     }
 
     if (ty_under(c, t)->k == TY_DYN || t->k == TY_MONO)
-        FAIL(c, "NOT_ITERABLE", subject->pos,
-             "You can't iterate on a Dynamic value, please specify Iterator or Iterable");
+        FAIL(c, ERR_NOT_ITERABLE, subject->pos, MSG_DYNAMIC_ITERATION);
     report_bad_iterator(c, subject, "iterator");
     if (ty_follow(c, subject->t)->k == TY_ANON)
         field_access(c, subject, ATOM(c, "iterator"), subject->pos, subject->pos, MODE_GET);
-    FAIL(c, "FIELD_NOT_FOUND", subject->pos, "%s has no field iterator", ty_str(c, subject->t));
+    FAIL(c, ERR_FIELD_NOT_FOUND, subject->pos, "%s has no field iterator", ty_str(c, subject->t));
 }
 
 static void check_loop_name(Compiler *c, const Expr *name) {
     const char *s = name->name->s;
     if (!strcmp(s, "true") || !strcmp(s, "false") || !strcmp(s, "null") || !strcmp(s, "abstract"))
-        FAIL(c, "PARSE_IDENTIFIER", name->pos, "\"%s\" is not a valid for variable name.", s);
+        FAIL(c, ERR_PARSE_IDENTIFIER, name->pos, "\"%s\" is not a valid for variable name.", s);
 }
 
 /* for (v in e) and for (k => v in e). Every form becomes a while loop here; the code generator
@@ -2912,11 +2906,11 @@ TExpr *type_for(Compiler *c, Expr *e) {
     ForLoop f = {.p = e->pos, .body = e->b};
     Expr *subject;
     if (!split_loop_head(e->a, &f.key, &f.value, &subject))
-        FAIL(c, "PARSE_EXPR", e->a->pos, "For expression should be 'v in expr'");
+        FAIL(c, ERR_PARSE_EXPR, e->a->pos, "For expression should be 'v in expr'");
     if (f.value->k != E_IDENT)
-        FAIL(c, "PARSE_IDENTIFIER", f.value->pos, "Identifier expected");
+        FAIL(c, ERR_PARSE_IDENTIFIER, f.value->pos, MSG_IDENTIFIER_EXPECTED);
     if (f.key && f.key->k != E_IDENT)
-        FAIL(c, "PARSE_IDENTIFIER", f.key->pos, "Identifier expected");
+        FAIL(c, ERR_PARSE_IDENTIFIER, f.key->pos, MSG_IDENTIFIER_EXPECTED);
     if (f.key)
         check_loop_name(c, f.key);
     check_loop_name(c, f.value);
@@ -2979,7 +2973,7 @@ static TExpr *type_if(Compiler *c, Expr *e, WithType w) {
     Pos p = e->pos;
     TExpr *test = type_expr(c, e->a, WVAL);
     if (e->k == E_TERNARY && e->a->k == E_IDENT && test->k == X_NULL)
-        FAIL(c, "TYPE_MISMATCH", test->pos, "Cannot use null as ternary condition");
+        FAIL(c, ERR_TYPE_MISMATCH, test->pos, "Cannot use null as ternary condition");
     test = coerce(c, test, c->t_bool, p);
     TExpr *r = tx(c, X_IF, c->t_void, p);
     r->a = test;
@@ -3027,21 +3021,21 @@ static Type *load_catch_type(Compiler *c, Expr *e, const Catch *clause, Type *t,
         f = ty_follow(c, ty_apply(c, &f->i.d->params, f->i.p, f->i.d->under));
     }
     if (f->k == TY_INST && f->i.d->k == D_PARAM && !is_generic_param(c, f->i.d))
-        FAIL(c, "INVALID_DECLARATION", e->pos, "Cannot catch non-generic type parameter");
+        FAIL(c, ERR_INVALID_DECLARATION, e->pos, "Cannot catch non-generic type parameter");
     for (int i = 0; f->k == TY_INST && i < f->i.d->params.n; i++) {
         if (!ty_is_dyn(c, ty_under(c, f->i.p[i])))
-            FAIL(c, "INVALID_DECLARATION", clause->type ? clause->type->pos : clause->pos,
+            FAIL(c, ERR_INVALID_DECLARATION, clause->type ? clause->type->pos : clause->pos,
                  "Catch class parameter must be Dynamic");
     }
     bool testable = f->k == TY_DYN ||
                     (f->k == TY_INST && (f->i.d->k != D_ABSTRACT || is_testable_core(c, f->i.d)));
     if (!testable)
-        FAIL(c, "INVALID_DECLARATION", clause->body->pos,
+        FAIL(c, ERR_INVALID_DECLARATION, clause->body->pos,
              "Catch type must be a class, an enum or Dynamic");
     for (int i = 0; i < nbefore; i++) {
         Type *earlier = before[i].t;
         if (earlier->k == TY_DYN || (f->k != TY_DYN && ty_unify_quiet(c, f, earlier)))
-            FAIL(c, "INVALID_DECLARATION", clause->body->pos, "This block is unreachable");
+            FAIL(c, ERR_INVALID_DECLARATION, clause->body->pos, "This block is unreachable");
     }
     return f;
 }
@@ -3111,7 +3105,7 @@ static void type_return_value(Compiler *c, void *ud) {
     c->fn_value_ok = true;
     TExpr *x = type_expr(c, r->e, want);
     if (x->k == X_SUPER)
-        FAIL(c, "INVALID_VALUE", x->pos, "Cannot use super as value");
+        FAIL(c, ERR_INVALID_VALUE, x->pos, MSG_SUPER_AS_VALUE);
     r->out = r->implicit && is_void(c, ret) ? x : coerce(c, x, ret, r->p);
 }
 
@@ -3120,12 +3114,12 @@ static TExpr *type_return(Compiler *c, Expr *e, WithType w, bool implicit) {
     Pos p = e->pos;
     FnCtx *f = c->fn;
     if (!f || f->in_init)
-        FAIL(c, "RETURN_OUTSIDE", p, "Return outside function");
+        FAIL(c, ERR_RETURN_OUTSIDE, p, "Return outside function");
     TExpr *r = tx(c, X_RETURN, any_type(c, w), p);
     if (f->is_impl && f->is_ctor && !f->up) {
         /* the constructor of an abstract returns the value it has made */
         if (e->a)
-            FAIL(c, "INVALID_VALUE", p, "Cannot return a value from constructor");
+            FAIL(c, ERR_INVALID_VALUE, p, "Cannot return a value from constructor");
         r->a = tx_local(c, c->this_var, p);
         return r;
     }
@@ -3153,7 +3147,7 @@ static TExpr *type_return(Compiler *c, Expr *e, WithType w, bool implicit) {
     if (is_void(c, x->t) && is_void(c, f->ret)) {
         /* "return f();" of a Void call: {f(); return;} */
         if (x->k == X_NULL)
-            FAIL(c, "INVALID_VALUE", p, "Cannot return `null` from Void-function");
+            FAIL(c, ERR_INVALID_VALUE, p, "Cannot return `null` from Void-function");
         TExpr **block = arena_alloc(CA(c), sizeof *block * 2);
         block[0] = x;
         block[1] = r;
@@ -3181,15 +3175,15 @@ static Type *load_cast_type(Compiler *c, Type *t, Pos p) {
         f = ty_follow(c, ty_apply(c, &f->i.d->params, f->i.p, f->i.d->under));
     }
     if (f->k == TY_INST && f->i.d->k == D_PARAM)
-        FAIL(c, "INVALID_VALUE", p, "Can't cast to a type parameter");
+        FAIL(c, ERR_INVALID_VALUE, p, "Can't cast to a type parameter");
     /* others with @:runtimeValue have a meaning for generators only */
     if (f->k != TY_INST || (f->i.d->k == D_ABSTRACT && !is_testable_core(c, f->i.d) &&
                             !(c->cross && meta_has(f->i.d->meta, ":runtimeValue"))))
-        FAIL(c, "INVALID_VALUE", p, "Cast type must be a class or an enum");
+        FAIL(c, ERR_INVALID_VALUE, p, "Cast type must be a class or an enum");
     for (int i = 0; i < f->i.d->params.n; i++) {
         Type *param = ty_follow(c, f->i.p[i]);
         if (param->k != TY_MONO && !ty_is_dyn(c, param))
-            FAIL(c, "INVALID_VALUE", p, "Cast type parameters must be Dynamic");
+            FAIL(c, ERR_INVALID_VALUE, p, "Cast type parameters must be Dynamic");
     }
     return f;
 }
@@ -3221,22 +3215,22 @@ static void note_type_value(Compiler *c, Decl *d, Pos p) {
 static TExpr *type_is(Compiler *c, Expr *e) {
     Pos tp = e->t->pos;
     if (e->t->k != CT_PATH)
-        FAIL(c, "INVALID_VALUE", tp, "Unsupported type for `is` operator");
+        FAIL(c, ERR_INVALID_VALUE, tp, "Unsupported type for `is` operator");
     if (e->t->path.params.n)
-        FAIL(c, "INVALID_VALUE", tp, "Type parameters are not supported for the `is` operator");
+        FAIL(c, ERR_INVALID_VALUE, tp, "Type parameters are not supported for the `is` operator");
     TExpr *x = type_expr(c, e->a, WVAL);
     check_value(c, x);
     Decl *d = resolve_path(c, c->sc, &e->t->path, tp);
     if (!d || (d->k == D_PARAM && !meta_has(d->meta, ":const")))
-        FAIL(c, "TYPE_NOT_FOUND", tp, "Type not found : %s", e->t->path.name->s);
+        FAIL(c, ERR_TYPE_NOT_FOUND, tp, MSG_TYPE_NOT_FOUND, e->t->path.name->s);
     if (d->k == D_TYPEDEF) {
         Type *t = ty_follow(c, ty_inst_monos(c, d));
         if (t->k != TY_INST)
-            FAIL(c, "INVALID_VALUE", tp, "%s is not a value", decl_str(d));
+            FAIL(c, ERR_INVALID_VALUE, tp, MSG_NOT_A_VALUE, decl_str(d));
         d = t->i.d;
     }
     if (d == c->d_void || d == c->d_null)
-        FAIL(c, "INVALID_VALUE", tp, "%s is not a value", decl_str(d));
+        FAIL(c, ERR_INVALID_VALUE, tp, MSG_NOT_A_VALUE, decl_str(d));
     check_type_value(c, d, tp);
     TExpr *r = tx(c, X_ISTYPE, c->t_bool, e->pos);
     r->a = x;
@@ -3248,10 +3242,9 @@ static TExpr *type_is(Compiler *c, Expr *e) {
 void check_type_value(Compiler *c, Decl *d, Pos p) {
     if (d->k == D_ABSTRACT && !meta_has(d->meta, ":runtimeValue") &&
         !(d->flags & DF_STD && d->flags & DF_CORE))
-        FAIL(c, "ABSTRACT_TYPE", p, "Cannot use abstract as value");
+        FAIL(c, ERR_ABSTRACT_TYPE, p, "Cannot use abstract as value");
     if (d->k == D_PARAM && !(meta_has(d->meta, ":const") && is_generic_param(c, d)))
-        FAIL(c, "INVALID_VALUE", p,
-             "Only @:const type parameters on @:generic classes can be used as value");
+        FAIL(c, ERR_INVALID_VALUE, p, MSG_GENERIC_CONST_VALUE);
 }
 
 /* "inline f()" and "inline new T()" */
@@ -3264,7 +3257,7 @@ static TExpr *type_forced_inline(Compiler *c, Expr *e, WithType w) {
         return r;
     }
     if (in->k != E_NEW)
-        FAIL(c, "INLINE", e->pos, "Call or function expected after inline keyword");
+        FAIL(c, ERR_INLINE, e->pos, "Call or function expected after inline keyword");
     Expr *moved = ANEW(CA(c), Expr);
     *moved = *in;
     moved->pos = e->pos;
@@ -3289,7 +3282,7 @@ static TExpr *type_meta(Compiler *c, Expr *e, WithType w) {
     if (!strcmp(name, ":toString"))
         return own_string(c, type_expr(c, in, w));
     if (!strcmp(name, ":markup"))
-        FAIL(c, "MACRO_CONTEXT", e->pos, "Markup literals must be processed by a macro");
+        FAIL(c, ERR_MACRO_CONTEXT, e->pos, "Markup literals must be processed by a macro");
     if (!strcmp(name, ":inline"))
         return type_forced_inline(c, e, w);
     if (!strcmp(name, ":privateAccess") || !strcmp(name, ":noPrivateAccess")) {
@@ -3318,7 +3311,7 @@ static TExpr *type_meta(Compiler *c, Expr *e, WithType w) {
         return unchecked;
     }
     if (name[0] == '$')
-        FAIL(c, "MACRO_CONTEXT", e->pos,
+        FAIL(c, ERR_MACRO_CONTEXT, e->pos,
              "Reification %s is not allowed outside of `macro` expression", name);
     if (!strcmp(name, ":mergeBlock") && in->k == E_BLOCK) {
         /* the variables stay visible: they belong to the block around this one */
@@ -3389,7 +3382,7 @@ static TExpr *type_regex(Compiler *c, Expr *e) {
 static TExpr *type_read(Compiler *c, Expr *e, WithType w) {
     Acc a = type_access(c, e, MODE_GET, w);
     if (e->k == E_IDENT && a.k == A_EXPR && a.e->k == X_SUPER && w.k != W_NOVALUE)
-        FAIL(c, "INVALID_VALUE", e->pos, "Cannot use super as value");
+        FAIL(c, ERR_INVALID_VALUE, e->pos, MSG_SUPER_AS_VALUE);
     TExpr *r = acc_get(c, &a, w);
     if (r->k == X_TYPE)
         note_type_value(c, r->d, e->pos);
@@ -3398,9 +3391,9 @@ static TExpr *type_read(Compiler *c, Expr *e, WithType w) {
 
 static TExpr *type_ident(Compiler *c, Expr *e, WithType w) {
     if (e->name->s[0] == '$')
-        FAIL(c, "MACRO_CONTEXT", e->pos, "Unknown identifier : %s", e->name->s);
+        FAIL(c, ERR_MACRO_CONTEXT, e->pos, MSG_UNKNOWN_IDENTIFIER, e->name->s);
     if (w.k != W_NOVALUE && !strcmp(e->name->s, "super") && (!c->sc->cls || !c->sc->cls->super))
-        FAIL(c, "INVALID_VALUE", e->pos, "Cannot use super as value");
+        FAIL(c, ERR_INVALID_VALUE, e->pos, MSG_SUPER_AS_VALUE);
     return type_read(c, e, w);
 }
 
@@ -3413,7 +3406,7 @@ static TExpr *type_char_code(Compiler *c, Expr *e) {
     const Atom *s = e->a->name;
     uint32_t cp = 0;
     if (utf8_count(s->s, s->len) != 1)
-        FAIL(c, "INVALID_VALUE", e->a->pos, "String must be a single UTF8 char");
+        FAIL(c, ERR_INVALID_VALUE, e->a->pos, "String must be a single UTF8 char");
     utf8_decode(s->s, s->len, &cp);
     return tx_int(c, (int32_t)cp, e->pos);
 }
@@ -3424,7 +3417,7 @@ static void refuse_safe_target(Compiler *c, Expr *e) {
     if (!has_safe_access(c, e->a))
         return;
     type_safe(c, e->a, WVAL);
-    FAIL(c, "ASSIGN_TARGET", e->pos, "Invalid operation");
+    FAIL(c, ERR_ASSIGN_TARGET, e->pos, MSG_INVALID_OPERATION);
 }
 
 /* Parentheses around a plain literal only change its position, unless a macro wants to see them. */
@@ -3471,7 +3464,8 @@ static TExpr *type_jump(Compiler *c, Expr *e, WithType w) {
     if (c->fn && !c->fn->in_loop && c->fn->loop_around)
         c->fn->fn->jumps = true;
     else if (!c->fn || !c->fn->in_loop)
-        FAIL(c, "LOOP_CONTROL", e->pos, "%s outside loop", e->k == E_BREAK ? "Break" : "Continue");
+        FAIL(c, ERR_LOOP_CONTROL, e->pos, "%s outside loop",
+             e->k == E_BREAK ? "Break" : "Continue");
     return tx(c, e->k == E_BREAK ? X_BREAK : X_CONTINUE, any_type(c, w), e->pos);
 }
 
@@ -3554,7 +3548,7 @@ TExpr *type_expr(Compiler *c, Expr *e, WithType w) {
             break;
         }
         if (e->name->s[0] == '$')
-            FAIL(c, "MACRO_CONTEXT", e->pos, "Field names starting with $ are not allowed");
+            FAIL(c, ERR_MACRO_CONTEXT, e->pos, "Field names starting with $ are not allowed");
         /* fall through */
     case E_ARRAY:
         r = has_safe_access(c, e) ? type_safe(c, e, w) : type_read(c, e, w);
@@ -3667,7 +3661,7 @@ TExpr *type_expr(Compiler *c, Expr *e, WithType w) {
         }
         break;
     default:
-        FAIL(c, "UNSUPPORTED", e->pos, "Unsupported expression");
+        FAIL(c, ERR_UNSUPPORTED, e->pos, "Unsupported expression");
     }
     c->fn_value_ok = fn_value_ok;
     c->arg_shown = arg_shown;
@@ -3736,7 +3730,7 @@ static BodyState enter_field_body(Compiler *c, Field *f) {
     c->k->depth = 0;
     c->bypass = 0;
     if (++c->depth_typing > 180)
-        FAIL(c, "LIMIT", f->pos, "Too many nested declarations");
+        FAIL(c, ERR_LIMIT, f->pos, MSG_NESTED_TOO_DEEP);
     return outer;
 }
 
@@ -3787,11 +3781,11 @@ static void check_may_have_init(Compiler *c, Field *f) {
         return;
     if (f->owner->flags & DF_EXTERN || fd->flags & AC_EXTERN) {
         if (!(f->flags & FF_STATIC))
-            FAIL(c, "INVALID_DECLARATION", fd->pos, "on extern non-static variable");
+            FAIL(c, ERR_INVALID_DECLARATION, fd->pos, "on extern non-static variable");
         if (f->read != ACC_INLINE)
-            FAIL(c, "INVALID_DECLARATION", fd->pos, "on extern non-inline variable");
+            FAIL(c, ERR_INVALID_DECLARATION, fd->pos, "on extern non-inline variable");
     } else if (!field_is_physical(f)) {
-        FAIL(c, "INVALID_DECLARATION", fd->pos, "on field that is not a real variable");
+        FAIL(c, ERR_INVALID_DECLARATION, fd->pos, "on field that is not a real variable");
     }
 }
 
@@ -3840,16 +3834,16 @@ static void type_field_init(Compiler *c, Field *f) {
                 e = cast_expr(c, e, want, e->pos); /* null keeps the type it was given */
         }
         if (f->read == ACC_INLINE && c->k->errors.n == nerrors && !fold_value(c, e))
-            FAIL(c, "INLINE", fd->pos, "Inline variable initialization must be a constant value");
+            FAIL(c, ERR_INLINE, fd->pos, MSG_INLINE_NOT_CONSTANT);
         if (fd->type)
             unify_or_fail(c, f->type, ty_inst_monos(c, d), fd->pos);
     }
     e = coerce(c, e, want, is_enum_value ? fd->init->pos : fd->pos);
     if (fc.this_at.f)
-        FAIL(c, "INVALID_ACCESS", fc.this_at,
+        FAIL(c, ERR_INVALID_ACCESS, fc.this_at,
              "Cannot access this or other member field in variable initialization");
     if (is_void(c, f->type))
-        FAIL(c, "INVALID_VALUE", fd->pos, "Fields of type Void are not allowed");
+        FAIL(c, ERR_INVALID_VALUE, fd->pos, MSG_FIELD_VOID);
     if (!is_enum_value && fd->init->k != E_PAREN)
         e = float_constant(c, e, f->type);
     f->expr = e;
@@ -3861,7 +3855,7 @@ static void type_field_init(Compiler *c, Field *f) {
     if (f->read == ACC_INLINE) {
         f->constant = fold_value(c, e);
         if (!f->constant)
-            FAIL(c, "INLINE", fd->pos, "Inline variable initialization must be a constant value");
+            FAIL(c, ERR_INLINE, fd->pos, MSG_INLINE_NOT_CONSTANT);
         if (!is_enum_value)
             f->constant = float_constant(c, f->constant, f->type);
     }
@@ -3929,7 +3923,7 @@ static void type_method_body(Compiler *c, Field *f, const BodyState *outer) {
     } else if (is_ctor) {
         Type *owner;
         if (d->super && find_ctor(c, d->super, &owner) && !has_super_call(tf->body))
-            FAIL_LATER(c, "CONSTRUCTOR", fd->fn->body->pos, "Missing super constructor call");
+            FAIL_LATER(c, ERR_CONSTRUCTOR, fd->fn->body->pos, "Missing super constructor call");
     }
     f->expr = tx(c, X_FUNC, f->type, f->pos);
     f->expr->fn = tf;
@@ -3942,7 +3936,7 @@ static void type_method_body(Compiler *c, Field *f, const BodyState *outer) {
         /* a conversion into the abstract has to give exactly the abstract */
         Type *made = ty_inst_monos(c, d), *ft = ty_follow(c, f->type);
         if (ft->k == TY_FUN && !ty_eq(c, ft->fn.ret, made, EQ_STRICT))
-            FAIL(c, "TYPE_MISMATCH", fd->pos, "%s should be %s", ty_str(c, ft->fn.ret),
+            FAIL(c, ERR_TYPE_MISMATCH, fd->pos, MSG_TYPE_SHOULD_BE, ty_str(c, ft->fn.ret),
                  ty_str(c, made));
     }
     close_literals(c, outer->literals);
@@ -3965,7 +3959,7 @@ void type_field_body(Compiler *c, Field *f) {
     Decl *d = f->owner;
     const BodyState outer = enter_field_body(c, f);
     if (lacks_body(c, f))
-        FAIL(c, "INVALID_DECLARATION", f->pos,
+        FAIL(c, ERR_INVALID_DECLARATION, f->pos,
              d->flags & DF_ABSTRACT && !(fd->flags & AC_STATIC)
                  ? "Function body or abstract modifier required"
                  : "Function body required");
@@ -3993,7 +3987,7 @@ void type_field_body(Compiler *c, Field *f) {
     for (int i = outer.open_vars; i < c->open_vars.n; i++) {
         const Var *v = c->open_vars.v[i];
         if (is_void(c, v->type))
-            FAIL(c, "INVALID_VALUE", v->pos, "Variables of type Void are not allowed");
+            FAIL(c, ERR_INVALID_VALUE, v->pos, MSG_VOID_VARIABLE);
     }
     c->open_vars.n = outer.open_vars;
 }
@@ -4003,7 +3997,7 @@ TExpr *const_of(Compiler *c, Field *f, Pos p) {
     if (f->body == BODY_TYPING) {
         if (f->flags & FF_ENUM_VALUE)
             return NULL;
-        FAIL(c, "INLINE", p, "Recursive inline is not supported");
+        FAIL(c, ERR_INLINE, p, "Recursive inline is not supported");
     }
     type_field_body(c, f);
     return f->constant;

@@ -55,7 +55,7 @@ void comp_define(Compiler *c, const char *name, const char *value) {
 static Decl *require_builtin(Compiler *c, const char *name) {
     Decl *d = load_type(c, ATOM(c, name), (Pos){0});
     if (!d)
-        FAIL(c, "INTERNAL", (Pos){0}, "Missing standard type %s", name);
+        FAIL(c, ERR_INTERNAL, (Pos){0}, "Missing standard type %s", name);
     return d;
 }
 
@@ -481,7 +481,7 @@ static bool has_surrogate(const SrcFile *f) {
 void check_encoding(Compiler *c, SrcFile *f) {
     const bool ascii = f->chars == f->lines;
     if (!ascii && (!utf8_valid(f->text, f->len) || has_surrogate(f)))
-        FAIL(c, "LEX_CHAR", ((Pos){f, 0, 0}),
+        FAIL(c, ERR_LEX_CHAR, ((Pos){f, 0, 0}),
              "Malformed file. Source files must be encoded with UTF-8.");
 }
 
@@ -553,11 +553,11 @@ static Decl *new_decl(Compiler *c, Module *m, TypeDecl *td, DeclKind k) {
     d->id = -1;
 
     if (k == D_ENUM && meta_has(td->meta, ":fakeEnum"))
-        FAIL(c, "METADATA", td->pos,
+        FAIL(c, ERR_METADATA, td->pos,
              "@:fakeEnum enums is no longer supported in Haxe 4, use extern enum abstract instead");
     const Meta *old = k == D_ABSTRACT ? meta_find(td->meta, ":enum") : NULL;
     if (old && !m->is_std)
-        note(c->k, true, "WDeprecatedEnumAbstract", old->pos,
+        note(c->k, true, WARN_DEPRECATED_ENUM_ABSTRACT, old->pos,
              "`@:enum abstract` is deprecated in favor of `enum abstract`");
     if (td->flags & AC_ENUM && k == D_ABSTRACT && !old) {
         /* macros recognize an enum abstract by this metadata */
@@ -726,8 +726,7 @@ static void check_type_name(Compiler *c, Module *m, TypeDecl *td) {
     if (find_module_type(m, td->name)) {
         bool whole = td->k == TD_TYPEDEF || td->k == TD_ENUM ||
                      (td->k == TD_ABSTRACT && !(td->flags & AC_ENUM));
-        FAIL(c, "DUPLICATE_NAME", whole ? td->pos : td->npos,
-             "Name %s is already defined in this module\nPrevious declaration here", td->name->s);
+        FAIL(c, ERR_DUPLICATE_NAME, whole ? td->pos : td->npos, MSG_NAME_REDEFINED, td->name->s);
     }
 
     /* c->root is missing while StdTypes itself is being declared */
@@ -742,8 +741,7 @@ static void check_type_name(Compiler *c, Module *m, TypeDecl *td) {
         if (i > 0)
             taken = td->name == name ? load_module(c, name, (Pos){0}, false) : find_module(c, name);
         if (taken && taken->is_std && taken != m && find_module_type(taken, td->name))
-            FAIL(c, "DUPLICATE_NAME", td->npos, "Type name %s is redefined from module %s",
-                 td->name->s, core[i]);
+            FAIL(c, ERR_DUPLICATE_NAME, td->npos, MSG_TYPE_REDEFINED, td->name->s, core[i]);
     }
 }
 
@@ -757,9 +755,8 @@ static void check_field_names(Compiler *c, Module *m) {
             const FieldDecl *fd = m->statics->ast->fields.v[i];
             if (type->name != fd->name)
                 continue;
-            FAIL(c, "DUPLICATE_NAME", type->npos.lo > fd->npos.lo ? type->npos : fd->npos,
-                 "Name %s is already defined in this module\nPrevious declaration here",
-                 type->name->s);
+            FAIL(c, ERR_DUPLICATE_NAME, type->npos.lo > fd->npos.lo ? type->npos : fd->npos,
+                 MSG_NAME_REDEFINED, type->name->s);
         }
     }
 }
@@ -784,7 +781,8 @@ static void declare_types(Compiler *c, Module *m) {
     }
     for (int i = 0; c->is_macro && i < m->types.n; i++) {
         if (m->types.v[i]->generic_build)
-            FAIL(c, "MACRO_CONTEXT", m->types.v[i]->pos, "@:genericBuild cannot be used in macros");
+            FAIL(c, ERR_MACRO_CONTEXT, m->types.v[i]->pos,
+                 "@:genericBuild cannot be used in macros");
     }
     check_field_names(c, m);
 }
@@ -806,8 +804,7 @@ void check_std_names(Compiler *c) {
                 continue;
             Module *library = load_module(c, d->name, (Pos){0}, false);
             if (library && library->is_std)
-                FAIL(c, "DUPLICATE_NAME", d->npos, "Type name %s is redefined from module %s",
-                     names[k], d->mod->path->s);
+                FAIL(c, ERR_DUPLICATE_NAME, d->npos, MSG_TYPE_REDEFINED, names[k], d->mod->path->s);
         }
     }
 }
@@ -906,7 +903,7 @@ static void check_other_target(Compiler *c, Pos p, const char *path) {
         const char *name = path + n + 1;
         int len = (int)strcspn(name, ".");
         if (strstr(other[i].names, hx_sprintf(c->k, " %.*s ", len, name)))
-            FAIL(c, "TYPE_NOT_FOUND", p,
+            FAIL(c, ERR_TYPE_NOT_FOUND, p,
                  "You cannot access the %s package while targeting eval (for %s)", other[i].pack,
                  path);
     }
@@ -916,7 +913,7 @@ static void check_other_target(Compiler *c, Pos p, const char *path) {
  * from a name that nobody knows. */
 _Noreturn void fail_type_not_found(Compiler *c, Pos p, const char *path) {
     check_other_target(c, p, path);
-    fail_unknown(c, "TYPE_NOT_FOUND", p, "Type not found :", path);
+    fail_unknown(c, ERR_TYPE_NOT_FOUND, p, MSG_TYPE_NOT_FOUND_PREFIX, path);
 }
 
 static bool is_capitalized(Atom *a) {
@@ -925,7 +922,7 @@ static bool is_capitalized(Atom *a) {
 
 static void check_alias(Compiler *c, TypeDecl *td) {
     if (td->alias && !is_capitalized(td->alias))
-        FAIL(c, "INVALID_DECLARATION", td->alias_pos,
+        FAIL(c, ERR_INVALID_DECLARATION, td->alias_pos,
              "Type aliases must start with an uppercase letter");
 }
 
@@ -952,7 +949,7 @@ static void import_package(Compiler *c, Importing *im, Pos at) {
     if (td->k == TD_USING)
         fail_type_not_found(c, at, join_import(c, td, 0, n)->s);
     if (!td->import_all)
-        FAIL(c, "TYPE_NOT_FOUND", td->import.v[n - 1].pos,
+        FAIL(c, ERR_TYPE_NOT_FOUND, td->import.v[n - 1].pos,
              "Module name must start with an uppercase letter");
     im->entry.pack = join_import(c, td, 0, n);
     add_import(c, im);
@@ -985,8 +982,7 @@ static void add_usings(Compiler *c, Importing *im, int nbehind, Pos at) {
         Atom *name = im->behind[0].name;
         Decl *d = find_module_type(from, name);
         if (!d)
-            FAIL(c, "TYPE_NOT_FOUND", at, "Module %s does not define type %s", im->from_path->s,
-                 name->s);
+            FAIL(c, ERR_TYPE_NOT_FOUND, at, MSG_MODULE_LACKS_TYPE, im->from_path->s, name->s);
         VPUSH(CA(c), &im->into->usings, d);
         return;
     }
@@ -1006,8 +1002,8 @@ static void import_module(Compiler *c, Importing *im) {
     if (td->import_all || td->alias) {
         Decl *main_type = find_module_type(from, from->name);
         if (!main_type)
-            FAIL(c, "TYPE_NOT_FOUND", im->pos, "Module %s does not define type %s",
-                 im->from_path->s, from->name->s);
+            FAIL(c, ERR_TYPE_NOT_FOUND, im->pos, MSG_MODULE_LACKS_TYPE, im->from_path->s,
+                 from->name->s);
         if (td->import_all) {
             im->entry.all = main_type;
         } else {
@@ -1064,7 +1060,7 @@ static _Noreturn void fail_missing_member(Compiler *c, Importing *im, Atom *name
         VPUSH(CA(c), &known, from->types.v[i]->name);
     for (int i = 0; from->statics && i < from->statics->ast->fields.n; i++)
         VPUSH(CA(c), &known, from->statics->ast->fields.v[i]->name);
-    FAIL(c, is_type ? "TYPE_NOT_FOUND" : "FIELD_NOT_FOUND", im->td->pos,
+    FAIL(c, is_type ? ERR_TYPE_NOT_FOUND : ERR_FIELD_NOT_FOUND, im->td->pos,
          "Module %s does not define %s %s%s", im->from_path->s, is_type ? "type" : "field", name->s,
          suggest_name(c, name->s, known.v, known.n));
 }
@@ -1078,10 +1074,10 @@ static void import_field(Compiler *c, Importing *im, Decl *type, int nbehind) {
     Atom *name = im->behind[type ? 1 : 0].name;
     if (nbehind > (type ? 2 : 1) || (td->import_all && !type)) {
         if (type)
-            FAIL(c, "INVALID_DECLARATION", im->pos, "Unexpected %s",
+            FAIL(c, ERR_INVALID_DECLARATION, im->pos, MSG_UNEXPECTED,
                  td->import.v[td->import.n - 1].name->s);
         bool is_type = is_capitalized(name);
-        FAIL(c, is_type ? "TYPE_NOT_FOUND" : "FIELD_NOT_FOUND", im->pos,
+        FAIL(c, is_type ? ERR_TYPE_NOT_FOUND : ERR_FIELD_NOT_FOUND, im->pos,
              "Module %s does not define %s %s", im->from_path->s, is_type ? "type" : "field",
              name->s);
     }
@@ -1093,8 +1089,7 @@ static void import_field(Compiler *c, Importing *im, Decl *type, int nbehind) {
         const FieldDecl *fd = find_module_field(from, name);
         if (fd) {
             if (fd->flags & AC_PRIVATE && from != im->into)
-                FAIL(c, "PRIVATE_ACCESS", td->pos,
-                     "Importing private declarations from a module is not allowed");
+                FAIL(c, ERR_PRIVATE_ACCESS, td->pos, MSG_PRIVATE_IMPORT);
             im->entry.host = from->statics;
             add_import(c, im);
             return;
@@ -1148,8 +1143,7 @@ static void resolve_import(Compiler *c, Module *m, TypeDecl *td) {
     if (type && type->flags & DF_PRIVATE && im.from != m) {
         Pos whole = pos;
         whole.lo = td->import.v[0].pos.lo;
-        FAIL(c, "PRIVATE_ACCESS", whole,
-             "Importing private declarations from a module is not allowed");
+        FAIL(c, ERR_PRIVATE_ACCESS, whole, MSG_PRIVATE_IMPORT);
     }
     if (type && nbehind == 1)
         import_type(c, &im, type);
@@ -1176,13 +1170,13 @@ static void check_static_import(Compiler *c, Import *im) {
             host = im->host = target->i.d;
     }
     if (host->k == D_TYPEDEF)
-        FAIL(c, is_capitalized(im->field) ? "TYPE_NOT_FOUND" : "FIELD_NOT_FOUND", im->whole,
+        FAIL(c, is_capitalized(im->field) ? ERR_TYPE_NOT_FOUND : ERR_FIELD_NOT_FOUND, im->whole,
              "Module %s has no field or subtype %s", host->mod->path->s, im->field->s);
     if (decl_static(c, host, im->field))
         return;
 
     if (im->nested)
-        FAIL(c, "FIELD_NOT_FOUND", im->whole, "%s has no field %s", decl_str(host), im->field->s);
+        FAIL(c, ERR_FIELD_NOT_FOUND, im->whole, MSG_NO_FIELD, decl_str(host), im->field->s);
     VEC(Atom *) known = {0};
     for (int i = 0; i < host->statics.n; i++)
         VPUSH(CA(c), &known, host->statics.v[i]->name);
@@ -1191,7 +1185,7 @@ static void check_static_import(Compiler *c, Import *im) {
         kind = "Enum";
     else if (host->k == D_ABSTRACT)
         kind = "Abstract";
-    FAIL(c, "FIELD_NOT_FOUND", im->whole, "%s<%s> has no field %s%s", kind, decl_str(host),
+    FAIL(c, ERR_FIELD_NOT_FOUND, im->whole, "%s<%s> has no field %s%s", kind, decl_str(host),
          im->field->s, suggest_name(c, im->field->s, known.v, known.n));
 }
 
@@ -1286,7 +1280,7 @@ static void add_import_file(Compiler *c, Module *m, const char *file) {
     for (int i = 0; i < ast->decls.n; i++) {
         TypeDecl *td = ast->decls.v[i];
         if (td->k != TD_IMPORT && td->k != TD_USING)
-            FAIL(c, "INVALID_DECLARATION", td->pos,
+            FAIL(c, ERR_INVALID_DECLARATION, td->pos,
                  "Only import and using is allowed in import.hx files");
         resolve_import(c, m, td);
     }
@@ -1401,8 +1395,7 @@ static Module *extend_module(Compiler *c, Module *old, SrcFile *f, ModuleDecl *a
         TypeDecl *td = ast->decls.v[i];
         Decl *taken = td->name && td->k != TD_FIELD ? find_module_type(old, td->name) : NULL;
         if (taken)
-            FAIL(c, "DUPLICATE_NAME", p, "Type name %s is redefined from module %s", taken->path->s,
-                 old->path->s);
+            FAIL(c, ERR_DUPLICATE_NAME, p, MSG_TYPE_REDEFINED, taken->path->s, old->path->s);
     }
 
     /* declare_types() looks at old->ast only: show it the new declarations, then
@@ -1496,10 +1489,10 @@ static void check_package(Compiler *c, const Module *m, SrcFile *f, const Atom *
     if (declared == m->pack)
         return;
     if (from.f)
-        FAIL(c, "PACKAGE", from, "`package%s%s;` in %s should be `package%s%s;`",
+        FAIL(c, ERR_PACKAGE, from, "`package%s%s;` in %s should be `package%s%s;`",
              declared->len ? " " : "", declared->s, f->path, m->pack->len ? " " : "", m->pack->s);
     Pos start = {f, 0, 0};
-    FAIL(c, "PACKAGE", start, "Unexpected package %s, expected %s",
+    FAIL(c, ERR_PACKAGE, start, "Unexpected package %s, expected %s",
          declared->len ? declared->s : "<empty>", m->pack->len ? m->pack->s : "<empty>");
 }
 
@@ -1511,8 +1504,8 @@ static void check_type_paths(Compiler *c, const Module *m, Pos from) {
             if (other->path != d->path || other->mod == m ||
                 (d->flags | other->flags) & (DF_PRIVATE | DF_STD))
                 continue;
-            FAIL(c, "DUPLICATE_NAME", from.f ? from : d->npos,
-                 "Type name %s is redefined from module %s", d->path->s, other->mod->path->s);
+            FAIL(c, ERR_DUPLICATE_NAME, from.f ? from : d->npos, MSG_TYPE_REDEFINED, d->path->s,
+                 other->mod->path->s);
         }
     }
 }
@@ -1808,7 +1801,7 @@ Decl *resolve_path(Compiler *c, Scope *s, const TypePath *tp, Pos p) {
     Atom *name = tp->sub ? tp->sub : tp->name;
     Decl *d = find_module_type(m, name);
     if (!d)
-        FAIL(c, "TYPE_NOT_FOUND", p, "Module %s does not define type %s", m->path->s, name->s);
+        FAIL(c, ERR_TYPE_NOT_FOUND, p, MSG_MODULE_LACKS_TYPE, m->path->s, name->s);
     return d;
 }
 
@@ -1833,9 +1826,9 @@ static void check_const_param(Compiler *c, Decl *param, Type *arg, Pos pos) {
     bool wants_const = !strcmp(param->name->s, "Const") || meta_has(param->meta, ":const");
     bool is_const = r->k == TY_INST && r->i.d->flags & DF_CONST_PARAM;
     if (is_const && !wants_const && strcmp(param->name->s, "Rest") != 0)
-        FAIL(c, "TYPE_PARAMS", pos, "Constant value unexpected here");
+        FAIL(c, ERR_TYPE_PARAMS, pos, "Constant value unexpected here");
     if (!is_const && wants_const)
-        FAIL(c, "TYPE_PARAMS", pos, "Type parameter is expected to be a constant value");
+        FAIL(c, ERR_TYPE_PARAMS, pos, "Type parameter is expected to be a constant value");
 }
 
 /* The type of the plain value that a constant type parameter stands for, or NULL. */
@@ -1914,7 +1907,7 @@ static Type *load_dynamic(Compiler *c, Scope *s, const TypePath *tp) {
     if (tp->params.n == 0)
         return c->t_dyn;
     if (tp->params.n > 1 || !tp->params.v[0].t)
-        FAIL(c, "TYPE_PARAMS", tp->pos, "Too many parameters for Dynamic");
+        FAIL(c, ERR_TYPE_PARAMS, tp->pos, "Too many parameters for Dynamic");
     Type *element = load_ctype(c, s, tp->params.v[0].t);
     Type *t = ty_new(c, TY_DYN);
     if (ty_is_dyn(c, element))
@@ -1961,8 +1954,7 @@ static void check_type_access(Compiler *c, const Scope *s, const Decl *d, Pos po
         return;
     if (s->field && meta_has(s->field->meta, ":privateAccess"))
         return;
-    FAIL(c, "PRIVATE_ACCESS", pos, "Cannot access private type %s in module %s", d->name->s,
-         d->mod->path->s);
+    FAIL(c, ERR_PRIVATE_ACCESS, pos, MSG_PRIVATE_TYPE, d->name->s, d->mod->path->s);
 }
 
 static void warn_deprecated_typedef(Compiler *c, Scope *s, Decl *d, Pos pos) {
@@ -1970,11 +1962,11 @@ static void warn_deprecated_typedef(Compiler *c, Scope *s, Decl *d, Pos pos) {
     if (!m)
         return;
     if (m->params.n == 1 && m->params.v[0]->k == E_STRING) {
-        warn(c, s, "WDeprecated", pos, "%s", m->params.v[0]->name->s);
+        warn(c, s, WARN_DEPRECATED, pos, "%s", m->params.v[0]->name->s);
         return;
     }
     ensure(c, d, PH_HEADER);
-    warn(c, s, "WDeprecated", pos, "This typedef is deprecated in favor of %s",
+    warn(c, s, WARN_DEPRECATED, pos, "This typedef is deprecated in favor of %s",
          d->under ? ty_str(c, d->under) : "Dynamic");
 }
 
@@ -2003,7 +1995,7 @@ static Type **load_type_args(Compiler *c, Scope *s, Decl *d, const TypePath *tp)
         }
         Type *def = load_default_type(c, &d->params.v[i]);
         if (!def)
-            FAIL(c, "TYPE_PARAMS", tp->pos, "Not enough type parameters for %s", decl_str(d));
+            FAIL(c, ERR_TYPE_PARAMS, tp->pos, MSG_TOO_FEW_TYPE_PARAMS, decl_str(d));
         TParams before = d->params;
         before.n = i;
         args[i] = ty_apply(c, &before, args, def);
@@ -2013,7 +2005,7 @@ static Type **load_type_args(Compiler *c, Scope *s, Decl *d, const TypePath *tp)
         const TypeArg *extra = &tp->params.v[n];
         if (extra->t)
             load_ctype(c, s, extra->t);
-        FAIL(c, "TYPE_PARAMS", type_arg_pos(extra, tp->pos), "Too many type parameters for %s",
+        FAIL(c, ERR_TYPE_PARAMS, type_arg_pos(extra, tp->pos), "Too many type parameters for %s",
              decl_str(d));
     }
     return args;
@@ -2064,7 +2056,7 @@ Type *load_tpath(Compiler *c, Scope *s, const TypePath *tp, bool allow_missing) 
     check_type_access(c, s, d, tp->pos);
     if (d->k == D_PARAM) {
         if (tp->params.n)
-            FAIL(c, "TYPE_PARAMS", tp->pos, "Class type parameter %s can't have parameters",
+            FAIL(c, ERR_TYPE_PARAMS, tp->pos, "Class type parameter %s can't have parameters",
                  d->name->s);
         return d->self;
     }
@@ -2089,7 +2081,7 @@ Type *load_tpath(Compiler *c, Scope *s, const TypePath *tp, bool allow_missing) 
     if (tp->params.n == 0 && !has_all_defaults(d)) {
         if (allow_missing)
             return ty_inst_monos(c, d);
-        FAIL(c, "TYPE_PARAMS", tp->pos, "Not enough type parameters for %s", decl_str(d));
+        FAIL(c, ERR_TYPE_PARAMS, tp->pos, MSG_TOO_FEW_TYPE_PARAMS, decl_str(d));
     }
     Type *t = ty_inst(c, d, load_type_args(c, s, d, tp));
     /* The declared arguments still have to meet their constraints when a
@@ -2112,12 +2104,11 @@ static void check_access(Compiler *c, FieldDecl *fd) {
         for (int k = 0; k < i; k++) {
             const Access *before = &fd->access.v[k], *here = &fd->access.v[i];
             if (before->k == here->k)
-                FAIL(c, "INVALID_MODIFIER", here->pos,
+                FAIL(c, ERR_INVALID_MODIFIER, here->pos,
                      "Duplicate access modifier %s\nPreviously defined here",
                      access_of(here->k)->name);
             if (before->k & visibility && here->k & visibility)
-                FAIL(c, "INVALID_MODIFIER", here->pos,
-                     "Conflicting access modifier %s\nConflicts with this",
+                FAIL(c, ERR_INVALID_MODIFIER, here->pos, MSG_MODIFIER_CONFLICT,
                      access_of(here->k)->name);
         }
     }
@@ -2130,24 +2121,24 @@ static void check_overload_meta(Compiler *c, Meta *m, bool inlined) {
         if (strcmp(m->name->s, ":overload") != 0)
             continue;
         if (!m->params.n)
-            FAIL(c, "OVERLOAD", m->pos,
+            FAIL(c, ERR_OVERLOAD, m->pos,
                  "This platform does not support this kind of overload declaration. "
                  "Try @:overload(function()... {}) instead");
         Expr *e = m->params.v[0];
         if (e->k != E_FUNCTION)
-            FAIL(c, "OVERLOAD", m->pos, "Invalid @:overload metadata format");
+            FAIL(c, ERR_OVERLOAD, m->pos, "Invalid @:overload metadata format");
         Func *fn = e->fn;
         if (e->name)
-            FAIL(c, "OVERLOAD", e->pos, "Function name must not be part of @:overload");
+            FAIL(c, ERR_OVERLOAD, e->pos, "Function name must not be part of @:overload");
         if (!fn->body || fn->body->k != E_BLOCK || fn->body->args.n)
-            FAIL(c, "OVERLOAD", e->pos, "Overload must only declare an empty method body {}");
+            FAIL(c, ERR_OVERLOAD, e->pos, "Overload must only declare an empty method body {}");
         if (inlined)
-            FAIL(c, "OVERLOAD", e->pos, "Cannot @:overload inline function");
+            FAIL(c, ERR_OVERLOAD, e->pos, "Cannot @:overload inline function");
         bool typed = fn->ret != NULL;
         for (int i = 0; i < fn->args.n; i++)
             typed = typed && fn->args.v[i].type;
         if (!typed)
-            FAIL(c, "INVALID_DECLARATION", e->pos, "Explicit type required");
+            FAIL(c, ERR_INVALID_DECLARATION, e->pos, "Explicit type required");
     }
 }
 
@@ -2156,11 +2147,11 @@ static void check_struct_access(Compiler *c, Scope *s, FieldDecl *fd) {
     if (!s->mod->is_std)
         check_access(c, fd);
     if (!strcmp(fd->name->s, "new"))
-        warn(c, s, "WDeprecated", fd->pos,
+        warn(c, s, WARN_DEPRECATED, fd->pos,
              "Structures with new are deprecated, use haxe.Constraints.Constructible instead");
     for (int i = 0; i < fd->access.n; i++) {
         if (fd->access.v[i].k == AC_PRIVATE)
-            warn(c, s, "WDeprecated", fd->access.v[i].pos,
+            warn(c, s, WARN_DEPRECATED, fd->access.v[i].pos,
                  "private structure fields are deprecated");
     }
     int allowed = AC_PUBLIC | AC_PRIVATE | AC_FINAL;
@@ -2168,7 +2159,7 @@ static void check_struct_access(Compiler *c, Scope *s, FieldDecl *fd) {
         allowed |= AC_DYNAMIC;
     for (int i = 0; i < fd->access.n; i++) {
         if (!(fd->access.v[i].k & allowed))
-            FAIL(c, "INVALID_MODIFIER", fd->pos, "Invalid access %s",
+            FAIL(c, ERR_INVALID_MODIFIER, fd->pos, "Invalid access %s",
                  access_of(fd->access.v[i].k)->name);
     }
 }
@@ -2177,38 +2168,37 @@ static void check_struct_access(Compiler *c, Scope *s, FieldDecl *fd) {
 static Type *load_struct_method(Compiler *c, Scope *s, FieldDecl *fd, Field *f) {
     Func *fn = fd->fn;
     if (fn->body)
-        FAIL(c, "INVALID_DECLARATION", fn->body->pos, "Expression not allowed here");
+        FAIL(c, ERR_INVALID_DECLARATION, fn->body->pos, MSG_EXPRESSION_NOT_ALLOWED);
     load_type_params(c, s, &fn->params, &f->params, fd->name->s, fd->pos);
     Scope *inner = scope_new(c, s->mod, s->cls, s->field, tp_push(c, &f->params, s->tps));
     TArg *args = arena_alloc(CA(c), sizeof *args * (size_t)(fn->args.n + 1));
     for (int i = 0; i < fn->args.n; i++) {
         const FunArg *arg = &fn->args.v[i];
         if (arg->value)
-            FAIL(c, "INVALID_DECLARATION", arg->value->pos, "Expression not allowed here");
+            FAIL(c, ERR_INVALID_DECLARATION, arg->value->pos, MSG_EXPRESSION_NOT_ALLOWED);
         if (!arg->type)
-            FAIL(c, "INVALID_DECLARATION", fd->pos, "Explicit type required for field %s",
-                 fd->name->s);
+            FAIL(c, ERR_INVALID_DECLARATION, fd->pos, MSG_FIELD_TYPE_REQUIRED, fd->name->s);
         args[i].name = arg->name;
         args[i].opt = arg->opt;
         args[i].t = load_ctype(c, inner, arg->type); /* Haxe does not add Null here */
     }
     if (!fn->ret)
-        FAIL(c, "INVALID_DECLARATION", fd->pos, "Explicit type required for field %s",
+        FAIL(c, ERR_INVALID_DECLARATION, fd->pos, MSG_FIELD_TYPE_REQUIRED,
              fd->name->s);
     return ty_fun(c, args, fn->args.n, load_ctype(c, inner, fn->ret));
 }
 
 static Type *load_struct_variable(Compiler *c, Scope *s, FieldDecl *fd) {
     if (fd->init)
-        FAIL(c, "INVALID_DECLARATION", fd->init->pos, "Expression not allowed here");
+        FAIL(c, ERR_INVALID_DECLARATION, fd->init->pos, MSG_EXPRESSION_NOT_ALLOWED);
     if (!fd->type && (fd->kind == FD_PROP || fd->flags & AC_FINAL))
-        FAIL(c, "INVALID_DECLARATION", fd->pos, "Type required for structure property");
+        FAIL(c, ERR_INVALID_DECLARATION, fd->pos, "Type required for structure property");
     if (!fd->type)
-        FAIL(c, "INVALID_DECLARATION", fd->pos, "Explicit type required for field %s", fd->name->s);
+        FAIL(c, ERR_INVALID_DECLARATION, fd->pos, MSG_FIELD_TYPE_REQUIRED, fd->name->s);
     Type *t = load_ctype(c, s, fd->type);
     Type *r = ty_resolve(t);
     if (r->k == TY_INST && r->i.d == c->d_void)
-        FAIL(c, "INVALID_VALUE", fd->pos, "Fields of type Void are not allowed in structures");
+        FAIL(c, ERR_INVALID_VALUE, fd->pos, MSG_STRUCTURE_FIELD_VOID);
     return t;
 }
 
@@ -2225,7 +2215,8 @@ static AccKind struct_accessor(Compiler *c, const FieldDecl *fd, bool set) {
     if (!strcmp(name, "dynamic") || !strcmp(name, verb) ||
         !strcmp(name, hx_sprintf(c->k, "%s_%s", verb, fd->name->s)))
         return ACC_CALL;
-    FAIL(c, "INVALID_MODIFIER", fd->pos, "Custom property access is no longer supported in Haxe 3");
+    FAIL(c, ERR_INVALID_MODIFIER, fd->pos,
+         "Custom property access is no longer supported in Haxe 3");
 }
 
 /* A field of a structure type. Its type is loaded at once, unlike that of a class field. */
@@ -2287,23 +2278,21 @@ static void extend_struct(Compiler *c, Type *into, Type *from, Pos p, bool inter
         return;
     }
     if (loading && !inter)
-        FAIL(c, "INVALID_DECLARATION", p,
-             "Loop found in cascading signatures definitions. Please change order/import");
+        FAIL(c, ERR_INVALID_DECLARATION, p, MSG_SIGNATURE_LOOP);
     if (loading) {
-        fail_late(c, "INVALID_DECLARATION", p, "Can only extend structures");
+        fail_late(c, ERR_INVALID_DECLARATION, p, MSG_EXTENDS_NO_STRUCTURE);
         return;
     }
 
     Type *t = ty_follow(c, from);
     if (t->k != TY_ANON || t->an->status > AS_CONST) {
         if (t->k == TY_INST && t->i.d->k == D_PARAM)
-            FAIL(c, "INVALID_DECLARATION", p,
-                 inter ? "Can only extend structures"
+            FAIL(c, ERR_INVALID_DECLARATION, p,
+                 inter ? MSG_EXTENDS_NO_STRUCTURE
                        : "Cannot structurally extend type parameters");
         if (t->k == TY_MONO)
-            FAIL(c, "INVALID_DECLARATION", p,
-                 "Loop found in cascading signatures definitions. Please change order/import");
-        fail_late(c, "INVALID_DECLARATION", p, "Can only extend structures");
+            FAIL(c, ERR_INVALID_DECLARATION, p, MSG_SIGNATURE_LOOP);
+        fail_late(c, ERR_INVALID_DECLARATION, p, MSG_EXTENDS_NO_STRUCTURE);
         return;
     }
     for (int i = 0; i < t->an->f.n; i++) {
@@ -2311,7 +2300,7 @@ static void extend_struct(Compiler *c, Type *into, Type *from, Pos p, bool inter
         if (!known)
             VPUSH(CA(c), &into->an->f, f);
         else if (!ty_eq(c, field_type(c, f), field_type(c, known), EQ_STRICT))
-            FAIL(c, "TYPE_MISMATCH", p, "Cannot redefine field %s with different type", f->name->s);
+            FAIL(c, ERR_TYPE_MISMATCH, p, MSG_FIELD_TYPE_CHANGED, f->name->s);
     }
     VPUSH(CA(c), &into->an->ext, from);
 }
@@ -2369,10 +2358,10 @@ static Type *load_structure(Compiler *c, Scope *s, CType *t) {
             continue;
         }
         if (t->k == CT_ANON)
-            FAIL(c, "DUPLICATE_FIELD", fd->npos, "Duplicate field declaration : %s", f->name->s);
+            FAIL(c, ERR_DUPLICATE_FIELD, fd->npos, "Duplicate field declaration : %s", f->name->s);
         if (!ty_eq(c, field_type(c, f), field_type(c, known), EQ_STRICT))
-            FAIL(c, "TYPE_MISMATCH", t->ext.v[t->ext.n - 1]->pos,
-                 "Cannot redefine field %s with different type", f->name->s);
+            FAIL(c, ERR_TYPE_MISMATCH, t->ext.v[t->ext.n - 1]->pos, MSG_FIELD_TYPE_CHANGED,
+                 f->name->s);
         for (int k = 0; k < r->an->f.n; k++) {
             if (r->an->f.v[k] == known)
                 r->an->f.v[k] = f;
@@ -2392,7 +2381,7 @@ Type *load_ctype(Compiler *c, Scope *s, CType *t) {
     case CT_TYPED:
         return t->typed;
     case CT_OPTIONAL:
-        FAIL(c, "INVALID_DECLARATION", t->pos, "Optional type not allowed here");
+        FAIL(c, ERR_INVALID_DECLARATION, t->pos, "Optional type not allowed here");
     case CT_FUN:
         return load_function_type(c, s, t);
     case CT_ANON:
@@ -2405,7 +2394,7 @@ Type *load_ctype(Compiler *c, Scope *s, CType *t) {
         return r;
     }
     default:
-        FAIL(c, "UNSUPPORTED", t->pos, "Unsupported type syntax");
+        FAIL(c, ERR_UNSUPPORTED, t->pos, "Unsupported type syntax");
     }
 }
 
@@ -2418,7 +2407,7 @@ void load_type_params(Compiler *c, Scope *s, TPDecls *ast, TParams *out, const c
         TypeParamDecl *pd = &ast->v[i];
         for (int j = 0; j < i; j++) {
             if (ast->v[j].name == pd->name)
-                FAIL(c, "DUPLICATE_NAME", pd->pos, "Duplicate type parameter name: %s",
+                FAIL(c, ERR_DUPLICATE_NAME, pd->pos, "Duplicate type parameter name: %s",
                      pd->name->s);
         }
         Decl *d = ANEW(CA(c), Decl);
@@ -2458,8 +2447,7 @@ static Scope *decl_scope(Compiler *c, Decl *d) {
 static void check_no_defaults(Compiler *c, TPDecls *ps) {
     for (int i = 0; i < ps->n; i++) {
         if (ps->v[i].def)
-            FAIL(c, "INVALID_DECLARATION", ps->v[i].def->pos,
-                 "Default type parameters are only supported on types");
+            FAIL(c, ERR_INVALID_DECLARATION, ps->v[i].def->pos, MSG_TYPE_PARAM_DEFAULT);
     }
 }
 
@@ -2472,7 +2460,7 @@ static void check_final_parent(Compiler *c, Decl *d, Decl *parent) {
         return;
     if (parent->flags & DF_STD && meta_has(parent->meta, ":hack"))
         return;
-    FAIL(c, "INVALID_DECLARATION", d->pos, "Cannot extend a final %s",
+    FAIL(c, ERR_INVALID_DECLARATION, d->pos, "Cannot extend a final %s",
          d->k == D_INTERFACE ? "interface" : "class");
 }
 
@@ -2488,23 +2476,23 @@ static bool is_basic_class(const Compiler *c, const Decl *d) {
 static void load_parent(Compiler *c, Scope *s, Decl *d, const TypePath *tp) {
     Type *t = ty_follow(c, load_tpath(c, s, tp, false));
     if (t->k == TY_INST && t->i.d->k == D_PARAM)
-        FAIL(c, "INVALID_DECLARATION", tp->pos,
+        FAIL(c, ERR_INVALID_DECLARATION, tp->pos,
              is_generic_param(c, t->i.d)
                  ? "Extending generic type parameters is no longer allowed in Haxe 4"
                  : "Cannot extend type parameters");
     if (t->k != TY_INST || (t->i.d->k != D_CLASS && t->i.d->k != D_INTERFACE))
-        FAIL(c, "INVALID_DECLARATION", tp->pos, "Should extend by using a class");
+        FAIL(c, ERR_INVALID_DECLARATION, tp->pos, "Should extend by using a class");
     Decl *parent = t->i.d;
     if (d->k == D_CLASS && parent->k == D_INTERFACE)
-        FAIL(c, "INVALID_DECLARATION", tp->pos, "Cannot extend by using an interface");
+        FAIL(c, ERR_INVALID_DECLARATION, tp->pos, "Cannot extend by using an interface");
     if (d->k == D_INTERFACE && parent->k == D_CLASS)
-        FAIL(c, "INVALID_DECLARATION", tp->pos, "Cannot extend by using a class");
+        FAIL(c, ERR_INVALID_DECLARATION, tp->pos, "Cannot extend by using a class");
     if (parent == d || parent->busy)
-        FAIL(c, "RECURSIVE_TYPE", tp->pos, "Recursive class");
+        FAIL(c, ERR_RECURSIVE_TYPE, tp->pos, MSG_RECURSIVE_CLASS);
     ensure(c, parent, PH_HEADER);
     bool both_extern = d->flags & DF_EXTERN && parent->flags & DF_EXTERN;
     if (is_basic_class(c, parent) && !(d->flags & DF_STD) && !both_extern)
-        FAIL(c, "INVALID_DECLARATION", tp->pos, "Cannot extend basic class");
+        FAIL(c, ERR_INVALID_DECLARATION, tp->pos, "Cannot extend basic class");
     check_final_parent(c, d, parent);
     if (d->k == D_CLASS)
         d->super = t;
@@ -2517,27 +2505,27 @@ static void load_parent(Compiler *c, Scope *s, Decl *d, const TypePath *tp) {
  * on externs only. */
 static void load_interface(Compiler *c, Scope *s, Decl *d, const TypePath *tp, bool *has_dynamic) {
     if (d->k == D_INTERFACE)
-        FAIL(c, "INVALID_DECLARATION", tp->pos,
+        FAIL(c, ERR_INVALID_DECLARATION, tp->pos,
              "Interfaces cannot implement another interface (use extends instead)");
     Type *t = ty_follow(c, load_tpath(c, s, tp, false));
     if (t->k == TY_DYN) {
         if (*has_dynamic)
-            FAIL(c, "INVALID_DECLARATION", tp->pos, "Cannot have several dynamics");
+            FAIL(c, ERR_INVALID_DECLARATION, tp->pos, "Cannot have several dynamics");
         *has_dynamic = true;
         if (!(d->flags & DF_EXTERN))
-            FAIL(c, "INVALID_DECLARATION", tp->pos,
+            FAIL(c, ERR_INVALID_DECLARATION, tp->pos,
                  "In haxe 4, implements Dynamic is only supported on externs");
         return;
     }
     if (t->k == TY_INST && t->i.d == d)
-        FAIL(c, "RECURSIVE_TYPE", tp->pos, "Recursive class");
+        FAIL(c, ERR_RECURSIVE_TYPE, tp->pos, MSG_RECURSIVE_CLASS);
     if (t->k == TY_INST && (t->i.d->k == D_CLASS || t->i.d->k == D_PARAM))
-        FAIL(c, "INVALID_DECLARATION", tp->pos, "You can only implement an interface");
+        FAIL(c, ERR_INVALID_DECLARATION, tp->pos, "You can only implement an interface");
     if (t->k != TY_INST || t->i.d->k != D_INTERFACE)
-        FAIL(c, "INVALID_DECLARATION", tp->pos, "Should implement by using an interface");
+        FAIL(c, ERR_INVALID_DECLARATION, tp->pos, "Should implement by using an interface");
     Decl *parent = t->i.d;
     if (parent->busy)
-        FAIL(c, "RECURSIVE_TYPE", tp->pos, "Recursive class");
+        FAIL(c, ERR_RECURSIVE_TYPE, tp->pos, MSG_RECURSIVE_CLASS);
     ensure(c, parent, PH_HEADER);
     check_final_parent(c, d, parent);
     VPUSH(CA(c), &d->impl, t);
@@ -2549,16 +2537,16 @@ static void class_header(Compiler *c, Decl *d) {
     const TypeDecl *td = d->ast;
     Scope *s = decl_scope(c, d);
     if (d->k == D_INTERFACE && td->flags & AC_ABSTRACT)
-        FAIL(c, "INVALID_MODIFIER", d->npos, "An interface may not be abstract");
+        FAIL(c, ERR_INVALID_MODIFIER, d->npos, "An interface may not be abstract");
     if (d->k == D_CLASS && td->flags & AC_ABSTRACT && td->flags & AC_FINAL)
-        FAIL(c, "INVALID_MODIFIER", d->npos, "An abstract class may not be final");
+        FAIL(c, ERR_INVALID_MODIFIER, d->npos, "An abstract class may not be final");
     if (d->k == D_INTERFACE && meta_has(d->meta, ":structInit"))
-        FAIL(c, "METADATA", meta_find(d->meta, ":structInit")->pos,
+        FAIL(c, ERR_METADATA, meta_find(d->meta, ":structInit")->pos,
              "@:structInit is not allowed on interfaces");
     for (int i = 0; i < td->extends.n; i++) {
         const TypePath *tp = td->extends.v[i];
         if (d->k == D_CLASS && i > 0)
-            FAIL(c, "INVALID_DECLARATION", tp->pos, "Cannot extend several classes");
+            FAIL(c, ERR_INVALID_DECLARATION, tp->pos, "Cannot extend several classes");
         load_parent(c, s, d, tp);
     }
     bool has_dynamic = false;
@@ -2614,16 +2602,16 @@ static void abstract_header(Compiler *c, Decl *d) {
     Scope *s = decl_scope(c, d);
     if (d->flags & DF_CORE) {
         if (td->type)
-            FAIL(c, "ABSTRACT_TYPE", d->pos,
+            FAIL(c, ERR_ABSTRACT_TYPE, d->pos,
                  "Abstracts with underlying type must have an implementation");
     } else {
         if (!td->type)
-            FAIL(c, "ABSTRACT_TYPE", d->pos, "Abstract is missing underlying type declaration");
+            FAIL(c, ERR_ABSTRACT_TYPE, d->pos, "Abstract is missing underlying type declaration");
         d->under = load_ctype(c, s, td->type);
         find_abstract_cycle(c, d);
     }
     if (d->flags & DF_CORE && d->flags & DF_CALLABLE && td->from.n + td->to.n)
-        FAIL(c, "ABSTRACT_TYPE", d->pos, "@:coreType abstracts cannot be @:callable");
+        FAIL(c, ERR_ABSTRACT_TYPE, d->pos, "@:coreType abstracts cannot be @:callable");
     for (int i = 0; i < td->from.n; i++) {
         AbsCast cast = {.t = load_ctype(c, s, td->from.v[i])};
         VPUSH(CA(c), &d->from, cast);
@@ -2662,16 +2650,16 @@ static AccKind property_accessor(Compiler *c, FieldDecl *fd, bool set) {
         return ACC_NEVER;
     if (!strcmp(name, "dynamic") || !strcmp(name, verb))
         return ACC_CALL;
-    FAIL(c, "INVALID_MODIFIER", set ? fd->spos : fd->gpos,
+    FAIL(c, ERR_INVALID_MODIFIER, set ? fd->spos : fd->gpos,
          "%s: Custom property accessor is no longer supported, please use `%s`", fd->name->s, verb);
 }
 
 static _Noreturn void fail_combination(Compiler *c, Pos p, const char *a, const char *b) {
-    FAIL(c, "INVALID_MODIFIER", p, "Invalid modifier combination: %s + %s", a, b);
+    FAIL(c, ERR_INVALID_MODIFIER, p, "Invalid modifier combination: %s + %s", a, b);
 }
 
 static _Noreturn void fail_modifier(Compiler *c, Pos p, const char *modifier, const char *on) {
-    FAIL(c, "INVALID_MODIFIER", p, "Invalid modifier: %s on %s", modifier, on);
+    FAIL(c, ERR_INVALID_MODIFIER, p, "Invalid modifier: %s on %s", modifier, on);
 }
 
 /* Where one modifier (AC_*) of a field is written, or the field itself. */
@@ -2684,7 +2672,7 @@ static Pos access_pos(FieldDecl *fd, int modifier) {
 }
 
 static _Noreturn void fail_not_abstract(Compiler *c, Decl *d) {
-    FAIL(c, "INVALID_MODIFIER", d->npos,
+    FAIL(c, ERR_INVALID_MODIFIER, d->npos,
          "This class should be declared abstract because it has at least one abstract field");
 }
 
@@ -2703,20 +2691,20 @@ static void check_abstract_members(Compiler *c, Decl *d) {
             const char *get = fd->get->s, *set = fd->set->s;
             if ((strcmp(get, "get") && strcmp(get, "never")) ||
                 (strcmp(set, "set") && strcmp(set, "never")))
-                FAIL(c, "INVALID_DECLARATION", fd->pos,
+                FAIL(c, ERR_INVALID_DECLARATION, fd->pos,
                      "Member property accessors must be get/set or never");
         }
         if (is_constructor(fd)) {
             if (d->flags & DF_MULTITYPE && fd->flags & AC_INLINE)
-                FAIL(c, "INVALID_MODIFIER", fd->pos, "inline on MultiType constructor");
+                FAIL(c, ERR_INVALID_MODIFIER, fd->pos, "inline on MultiType constructor");
             if (d->flags & DF_MULTITYPE && fd->fn->body)
-                FAIL(c, "INVALID_DECLARATION", fd->pos,
+                FAIL(c, ERR_INVALID_DECLARATION, fd->pos,
                      "MultiType constructors cannot have a body");
             if (fd->flags & AC_MACRO)
-                FAIL(c, "INVALID_MODIFIER", access_pos(fd, AC_MACRO),
+                FAIL(c, ERR_INVALID_MODIFIER, access_pos(fd, AC_MACRO),
                      "Invalid modifier: macro on abstract constructor");
         } else if (fd->kind == FD_FUN && meta_has(fd->meta, ":from"))
-            FAIL(c, "ABSTRACT_TYPE", fd->pos, "@:from cast functions must be static");
+            FAIL(c, ERR_ABSTRACT_TYPE, fd->pos, MSG_ABSTRACT_FROM_STATIC);
     }
 }
 
@@ -2728,13 +2716,12 @@ static void keep_visibility_only(Compiler *c, FieldDecl *fd) {
     for (int i = 0; i < fd->access.n; i++) {
         const Access *a = &fd->access.v[i];
         if (a->k == AC_EXTERN)
-            FAIL(c, "INVALID_MODIFIER", a->pos,
+            FAIL(c, ERR_INVALID_MODIFIER, a->pos,
                  "Invalid modifier: extern on field of enum abstract");
         if (!(a->k & visibility))
             continue;
         if (seen)
-            FAIL(c, "INVALID_MODIFIER", a->pos,
-                 "Conflicting access modifier %s\nConflicts with this", access_of(seen)->name);
+            FAIL(c, ERR_INVALID_MODIFIER, a->pos, MSG_MODIFIER_CONFLICT, access_of(seen)->name);
         seen = a->k;
     }
     fd->flags &= visibility;
@@ -2779,7 +2766,7 @@ static void prepare_enum_abstract(Compiler *c, Decl *d) {
             value->k = E_INT;
             value->name = ATOM(c, hx_sprintf(c->k, "%d", next_int++));
         } else
-            FAIL(c, "INVALID_VALUE", fd->pos, "Value required");
+            FAIL(c, ERR_INVALID_VALUE, fd->pos, "Value required");
         fd->init = value;
     }
 }
@@ -2792,7 +2779,7 @@ static void check_variable_modifiers(Compiler *c, const FieldDecl *fd) {
     for (int i = 0; i < fd->access.n; i++) {
         const Access *a = &fd->access.v[i];
         if (a->k & refused)
-            FAIL(c, "INVALID_MODIFIER", a->pos, "Invalid accessor '%s' for %s %s",
+            FAIL(c, ERR_INVALID_MODIFIER, a->pos, "Invalid accessor '%s' for %s %s",
                  access_of(a->k)->name, fd->kind == FD_PROP ? "property" : "variable", fd->name->s);
     }
 }
@@ -2801,10 +2788,10 @@ static void check_variable_modifiers(Compiler *c, const FieldDecl *fd) {
  * before the arguments. */
 static void require_signature(Compiler *c, const FieldDecl *fd, const char *text) {
     if (!fd->fn->ret && !is_constructor(fd))
-        FAIL(c, "INVALID_DECLARATION", fd->pos, "%s", text);
+        FAIL(c, ERR_INVALID_DECLARATION, fd->pos, "%s", text);
     for (int i = 0; i < fd->fn->args.n; i++) {
         if (!fd->fn->args.v[i].type)
-            FAIL(c, "INVALID_DECLARATION", fd->fn->args.v[i].pos, "%s", text);
+            FAIL(c, ERR_INVALID_DECLARATION, fd->fn->args.v[i].pos, "%s", text);
     }
 }
 
@@ -2840,26 +2827,25 @@ static void check_modifiers(Compiler *c, Decl *d, FieldDecl *fd) {
     }
 
     if (access & AC_OVERRIDE && !(d->k == D_CLASS && d->super))
-        FAIL(c, "INVALID_MODIFIER", access_pos(fd, AC_OVERRIDE),
-             "Invalid modifier: override on field of class that has no parent");
+        FAIL(c, ERR_INVALID_MODIFIER, access_pos(fd, AC_OVERRIDE), MSG_OVERRIDE_WITHOUT_PARENT);
     if (is_final && is_static && !(d->flags & DF_EXTERN))
         fail_combination(c, access & AC_FINAL ? access_pos(fd, AC_FINAL) : final_meta->pos, "final",
                          "static");
     if (meta_has(fd->meta, ":generic") && !fd->fn->params.n)
-        FAIL(c, "GENERIC", fd->pos, "Generic functions must have type parameters");
+        FAIL(c, ERR_GENERIC, fd->pos, MSG_GENERIC_WITHOUT_PARAMS);
 
     if (d->k == D_INTERFACE) {
         if (is_ctor)
-            FAIL(c, "INVALID_DECLARATION", fd->pos, "An interface cannot have a constructor");
+            FAIL(c, ERR_INVALID_DECLARATION, fd->pos, MSG_INTERFACE_CONSTRUCTOR);
         if (!is_static && fd->fn->body && !(access & AC_MACRO))
-            FAIL(c, "INVALID_DECLARATION", fd->pos, "An interface method cannot have a body");
+            FAIL(c, ERR_INVALID_DECLARATION, fd->pos, MSG_INTERFACE_BODY);
         if (access & AC_INLINE)
             fail_modifier(c, fd->pos, "inline", "method of interface");
     } else if (is_ctor && !in_abstract) {
         if (access & AC_STATIC)
             fail_modifier(c, fd->pos, "static", "constructor");
         if (access & AC_MACRO || (fd->fn->ret && !is_void_path(fd->fn->ret)))
-            FAIL(c, "INVALID_DECLARATION", fd->pos, "A class constructor can't have a return type");
+            FAIL(c, ERR_INVALID_DECLARATION, fd->pos, MSG_CONSTRUCTOR_RETURN_TYPE);
     }
 
     /* a method is also dynamic when the one it overrides is */
@@ -2888,10 +2874,10 @@ static void check_modifiers(Compiler *c, Decl *d, FieldDecl *fd) {
     if (access & AC_OVERLOAD && is_ctor && !in_abstract)
         fail_modifier(c, access_pos(fd, AC_OVERLOAD), "overload", "constructor");
     if (access & AC_OVERLOAD && !(access & AC_EXTERN) && !(d->flags & DF_EXTERN))
-        FAIL(c, "INVALID_MODIFIER", access_pos(fd, AC_OVERLOAD),
+        FAIL(c, ERR_INVALID_MODIFIER, access_pos(fd, AC_OVERLOAD),
              "Invalid modifier: overload is only supported on extern functions");
     if (access & AC_ABSTRACT && fd->fn->body)
-        FAIL(c, "INVALID_MODIFIER", fd->pos, "Abstract methods may not have an expression");
+        FAIL(c, ERR_INVALID_MODIFIER, fd->pos, "Abstract methods may not have an expression");
 }
 
 /* The word for a declaration in "Duplicate ... field declaration". */
@@ -2925,7 +2911,7 @@ static void register_resolver(Compiler *c, Decl *d, Field *f, const FieldDecl *f
     bool reads = nargs == 2;
     Field **method = reads ? &d->res_read : &d->res_write;
     if (*method)
-        FAIL(c, "INVALID_DECLARATION", fd->pos,
+        FAIL(c, ERR_INVALID_DECLARATION, fd->pos,
              reads ? "Multiple resolve-read methods are not supported"
                    : "Multiple resolve-write methods are not supported");
     *method = f;
@@ -2947,11 +2933,10 @@ static void register_call(Compiler *c, Decl *d, Field *f) {
 static void register_operator(Compiler *c, Decl *d, Field *f, FieldDecl *fd, const Expr *pattern) {
     bool is_index = pattern->k == E_ARRAYDECL || pattern->k == E_ARRAY;
     if (fd->flags & AC_MACRO && (pattern->k == E_BINOP || pattern->k == E_UNOP))
-        FAIL(c, "INVALID_MODIFIER", access_pos(fd, AC_MACRO),
+        FAIL(c, ERR_INVALID_MODIFIER, access_pos(fd, AC_MACRO),
              "Invalid modifier: macro on operator function");
     if (fd->flags & AC_MACRO && is_index)
-        FAIL(c, "INVALID_MODIFIER", access_pos(fd, AC_MACRO),
-             "Invalid modifier: macro on array-access function");
+        FAIL(c, ERR_INVALID_MODIFIER, access_pos(fd, AC_MACRO), MSG_MACRO_ARRAY_ACCESS);
     if (is_index) {
         VPUSH(CA(c), &d->arr, f);
         return;
@@ -2960,9 +2945,9 @@ static void register_operator(Compiler *c, Decl *d, Field *f, FieldDecl *fd, con
     switch (pattern->k) {
     case E_BINOP:
         if (pattern->op == OP_ASSIGN)
-            FAIL(c, "OPERATOR_TYPE", fd->pos, "Assignment overloading is not supported");
+            FAIL(c, ERR_OPERATOR_TYPE, fd->pos, "Assignment overloading is not supported");
         if (pattern->op == OP_NULL_COAL)
-            FAIL(c, "OPERATOR_TYPE", fd->pos, "Null coalescing overloading is not supported");
+            FAIL(c, ERR_OPERATOR_TYPE, fd->pos, "Null coalescing overloading is not supported");
         VPUSH(CA(c), &d->ops, op);
         return;
     case E_UNOP:
@@ -2977,7 +2962,7 @@ static void register_operator(Compiler *c, Decl *d, Field *f, FieldDecl *fd, con
         register_call(c, d, f);
         return;
     case E_TERNARY:
-        FAIL(c, "OPERATOR_TYPE", fd->pos, "Ternary overloading is not supported");
+        FAIL(c, ERR_OPERATOR_TYPE, fd->pos, "Ternary overloading is not supported");
     default:
         return;
     }
@@ -2990,26 +2975,25 @@ static void register_ops(Compiler *c, Decl *d, Field *f, FieldDecl *fd) {
         const char *name = m->name->s;
         if (!strcmp(name, ":from")) {
             if (!is_static)
-                FAIL(c, "ABSTRACT_TYPE", fd->pos, "@:from cast functions must be static");
+                FAIL(c, ERR_ABSTRACT_TYPE, fd->pos, MSG_ABSTRACT_FROM_STATIC);
             if (fd->kind == FD_FUN && !fd->fn->was_macro && !takes_args(fd->fn, 1))
-                FAIL(c, "ABSTRACT_TYPE", fd->pos,
+                FAIL(c, ERR_ABSTRACT_TYPE, fd->pos,
                      "@:from cast functions must accept exactly one argument");
             AbsCast cast = {.f = f};
             VPUSH(CA(c), &d->from, cast);
         } else if (!strcmp(name, ":to")) {
             if (fd->kind == FD_FUN && !(d->flags & DF_MULTITYPE)) {
                 if (is_static && !takes_args(fd->fn, 1))
-                    FAIL(c, "ABSTRACT_TYPE", fd->pos,
+                    FAIL(c, ERR_ABSTRACT_TYPE, fd->pos,
                          "static @:to method should have one argument");
                 if (!is_static && !takes_args(fd->fn, 0))
-                    FAIL(c, "ABSTRACT_TYPE", fd->pos, "@:to method should have no arguments");
+                    FAIL(c, ERR_ABSTRACT_TYPE, fd->pos, "@:to method should have no arguments");
             }
             AbsCast cast = {.f = f};
             VPUSH(CA(c), &d->to, cast);
         } else if (!strcmp(name, ":arrayAccess")) {
             if (fd->flags & AC_MACRO)
-                FAIL(c, "INVALID_MODIFIER", access_pos(fd, AC_MACRO),
-                     "Invalid modifier: macro on array-access function");
+                FAIL(c, ERR_INVALID_MODIFIER, access_pos(fd, AC_MACRO), MSG_MACRO_ARRAY_ACCESS);
             VPUSH(CA(c), &d->arr, f);
         } else if (!strcmp(name, ":resolve")) {
             if (!d->res_read)
@@ -3134,7 +3118,7 @@ static int field_flags(Compiler *c, Decl *d, const Field *f, bool enum_value) {
         flags |= FF_ISVAR;
     if (meta_has(fd->meta, ":generic")) {
         if (fd->kind == FD_FUN && !fd->fn->params.n)
-            FAIL(c, "GENERIC", fd->pos, "Generic functions must have type parameters");
+            FAIL(c, ERR_GENERIC, fd->pos, MSG_GENERIC_WITHOUT_PARAMS);
         flags |= FF_GENERIC;
     }
     if (meta_has(fd->meta, ":optional"))
@@ -3199,22 +3183,21 @@ static void set_up_method(Compiler *c, Scope *outer, Decl *d, Field *f) {
     f->write = f->meth == M_DYNAMIC ? ACC_NORMAL : ACC_NEVER;
 
     if (is_ctor && d->k == D_INTERFACE)
-        FAIL(c, "INVALID_DECLARATION", fd->pos, "An interface cannot have a constructor");
+        FAIL(c, ERR_INVALID_DECLARATION, fd->pos, MSG_INTERFACE_CONSTRUCTOR);
     if (is_ctor && access & AC_STATIC)
-        FAIL(c, "INVALID_MODIFIER", fd->pos, "Invalid modifier: static on constructor");
+        FAIL(c, ERR_INVALID_MODIFIER, fd->pos, "Invalid modifier: static on constructor");
     if (d->k == D_ABSTRACT && !fn->body && !fn->was_macro && !(d->flags & DF_STD)) {
         if (access & AC_INLINE)
-            FAIL(c, "INVALID_DECLARATION", fd->pos, "Inline functions must have an expression");
+            FAIL(c, ERR_INVALID_DECLARATION, fd->pos, "Inline functions must have an expression");
         if (!fn->ret && !is_ctor)
-            FAIL(c, "INVALID_DECLARATION", fd->pos,
+            FAIL(c, ERR_INVALID_DECLARATION, fd->pos,
                  "Functions without expressions must have an explicit return type");
     }
     if (fn->body && d->k == D_INTERFACE && !(access & (AC_STATIC | AC_MACRO)))
-        FAIL(c, "INVALID_DECLARATION", fd->pos, "An interface method cannot have a body");
+        FAIL(c, ERR_INVALID_DECLARATION, fd->pos, MSG_INTERFACE_BODY);
     if (is_ctor && fn->ret && d->k != D_ABSTRACT &&
         !(fn->ret->k == CT_PATH && !strcmp(fn->ret->path.name->s, "Void")))
-        FAIL(c, "INVALID_DECLARATION", fn->ret->pos,
-             "A class constructor can't have a return type");
+        FAIL(c, ERR_INVALID_DECLARATION, fn->ret->pos, MSG_CONSTRUCTOR_RETURN_TYPE);
     check_no_defaults(c, &fd->fn->params);
     load_method_params(c, outer, d, f);
 }
@@ -3227,11 +3210,12 @@ static void set_up_variable(Compiler *c, Decl *d, Field *f, bool enum_value) {
     f->read = f->write = ACC_NORMAL;
     if (access & AC_INLINE && !enum_value) {
         if (!is_static && d->k == D_ABSTRACT)
-            FAIL(c, "ABSTRACT_FIELD", fd->pos, "Cannot declare member variable in abstract");
+            FAIL(c, ERR_ABSTRACT_FIELD, fd->pos, MSG_FIELD_OF_ABSTRACT);
         if (!is_static)
-            FAIL(c, "INVALID_MODIFIER", fd->pos, "Invalid modifier: inline on non-static variable");
+            FAIL(c, ERR_INVALID_MODIFIER, fd->pos,
+                 "Invalid modifier: inline on non-static variable");
         if (!fd->init)
-            FAIL(c, "INLINE", fd->pos, "Inline variable must be initialized");
+            FAIL(c, ERR_INLINE, fd->pos, "Inline variable must be initialized");
     }
     if (access & AC_INLINE || enum_value) {
         f->read = ACC_INLINE;
@@ -3243,34 +3227,35 @@ static void set_up_variable(Compiler *c, Decl *d, Field *f, bool enum_value) {
         f->read = property_accessor(c, fd, false);
         f->write = property_accessor(c, fd, true);
         if (access & AC_INLINE)
-            FAIL(c, "INVALID_MODIFIER", access_pos(fd, AC_INLINE),
+            FAIL(c, ERR_INVALID_MODIFIER, access_pos(fd, AC_INLINE),
                  "Invalid accessor 'inline' for property %s", fd->name->s);
         if (f->read == ACC_NEVER && f->write == ACC_NEVER)
-            FAIL(c, "INVALID_DECLARATION", fd->pos, "%s: Unsupported property combination",
+            FAIL(c, ERR_INVALID_DECLARATION, fd->pos, "%s: Unsupported property combination",
                  fd->name->s);
         if (d->k == D_ABSTRACT && !is_static && f->flags & FF_ISVAR)
-            FAIL(c, "INVALID_DECLARATION", fd->pos, "Abstract properties cannot be real variables");
+            FAIL(c, ERR_INVALID_DECLARATION, fd->pos,
+                 "Abstract properties cannot be real variables");
     }
 
     if (fd->init)
         f->flags |= FF_HAS_INIT;
     if (fd->kind == FD_VAR && access & AC_FINAL && is_static && !fd->init &&
         !(f->flags & FF_EXTERN) && d->k != D_INTERFACE && !(d->flags & DF_STD))
-        FAIL(c, "UNINITIALIZED", d->flags & DF_MODULE_FIELDS ? access_pos(fd, AC_FINAL) : fd->pos,
+        FAIL(c, ERR_UNINITIALIZED, d->flags & DF_MODULE_FIELDS ? access_pos(fd, AC_FINAL) : fd->pos,
              "Static final variable must be initialized");
     if (d->k == D_INTERFACE && fd->init)
-        FAIL(c, "INVALID_DECLARATION", fd->init->pos, "Initialization on field of interface");
+        FAIL(c, ERR_INVALID_DECLARATION, fd->init->pos, "Initialization on field of interface");
     if (d->k == D_ABSTRACT && !enum_value && !is_static && fd->kind == FD_VAR)
-        FAIL(c, "ABSTRACT_FIELD", fd->pos, "Cannot declare member variable in abstract");
+        FAIL(c, ERR_ABSTRACT_FIELD, fd->pos, MSG_FIELD_OF_ABSTRACT);
 
     if (fd->type || fd->init || enum_value)
         return;
     if (!(d->flags & DF_STD) && fd->kind == FD_PROP)
-        FAIL(c, "INVALID_DECLARATION", fd->pos, "Property requires type-hint or initialization");
+        FAIL(c, ERR_INVALID_DECLARATION, fd->pos, "Property requires type-hint or initialization");
     if (!(d->flags & DF_STD) && fd->kind == FD_VAR)
-        FAIL(c, "INVALID_DECLARATION", fd->npos, "Variable requires type-hint or initialization");
+        FAIL(c, ERR_INVALID_DECLARATION, fd->npos, "Variable requires type-hint or initialization");
     if (f->flags & FF_EXTERN || d->k == D_INTERFACE)
-        FAIL(c, "INVALID_DECLARATION", fd->pos, "Type required for extern classes and interfaces");
+        FAIL(c, ERR_INVALID_DECLARATION, fd->pos, MSG_EXTERN_TYPE_REQUIRED);
 }
 
 /* Makes the field that a declaration describes. Its type waits for build_signature(). `enum_value`
@@ -3299,15 +3284,14 @@ static Field *build_field(Compiler *c, Decl *d, FieldDecl *fd, bool enum_value) 
     if (fd->kind == FD_FUN && fd->fn->body && !(fd->flags & (AC_INLINE | AC_MACRO)) &&
         (f->flags & FF_EXTERN || d->k == D_INTERFACE)) {
         Scope here = {.mod = d->mod, .cls = d, .field = f};
-        warn(c, &here, "WExternWithExpr", fd->pos,
+        warn(c, &here, WARN_EXTERN_WITH_EXPR, fd->pos,
              "Extern non-inline function may not have an expression");
     }
     if (d->k == D_INTERFACE && fd->flags & AC_STATIC) {
         if (fd->kind == FD_FUN && !fd->fn->ret)
-            FAIL(c, "INVALID_DECLARATION", fd->pos,
-                 "Type required for extern classes and interfaces");
+            FAIL(c, ERR_INVALID_DECLARATION, fd->pos, MSG_EXTERN_TYPE_REQUIRED);
         if (!(fd->kind == FD_FUN && fd->fn->was_macro) && !(d->flags & (DF_EXTERN | DF_STD)))
-            FAIL(c, "INVALID_DECLARATION", fd->pos,
+            FAIL(c, ERR_INVALID_DECLARATION, fd->pos,
                  "You can only declare static fields in extern interfaces");
     }
     f->scope = scope_new(c, d->mod, d, f, tp_push(c, &f->params, outer->tps));
@@ -3326,8 +3310,8 @@ static void warn_old_metas(Compiler *c, Decl *d, FieldDecl *fd) {
         else if (!strcmp(m->name->s, ":extern"))
             keyword = "extern";
         if (keyword)
-            warn(c, &here, "WDeprecated", m->pos, "`@:%s` is deprecated in favor of `%s`", keyword,
-                 keyword);
+            warn(c, &here, WARN_DEPRECATED, m->pos, "`@:%s` is deprecated in favor of `%s`",
+                 keyword, keyword);
     }
 }
 
@@ -3361,9 +3345,7 @@ static void check_inherited_name(Compiler *c, const Decl *d, const Field *f, con
         up = up->super->i.d;
         for (int i = 0; i < up->fields.n; i++) {
             if (up->fields.v[i]->name == fd->name)
-                FAIL(c, "DUPLICATE_FIELD", fd->pos,
-                     "Same field name can't be used for both static and instance : %s",
-                     fd->name->s);
+                FAIL(c, ERR_DUPLICATE_FIELD, fd->pos, MSG_FIELD_STATIC_AND_MEMBER, fd->name->s);
         }
     }
 }
@@ -3390,9 +3372,9 @@ static void add_same_name(Compiler *c, Decl *d, Field *f, FieldDecl *fd, Field *
     }
     if (f->flags & FF_OVERLOAD && !((prev->flags ^ f->flags) & FF_STATIC) && prev->ast) {
         if (prev->kind == F_METHOD)
-            FAIL(c, "INVALID_MODIFIER", prev->ast->pos,
+            FAIL(c, ERR_INVALID_MODIFIER, prev->ast->pos,
                  "Overloaded methods must have 'overload' accessor");
-        FAIL(c, "DUPLICATE_FIELD", prev->ast->pos,
+        FAIL(c, ERR_DUPLICATE_FIELD, prev->ast->pos,
              "Cannot declare a variable with same name as a method");
     }
     /* "@:op(A + B) function add(b:Int):Int;" only names an operation of the underlying type */
@@ -3402,10 +3384,9 @@ static void add_same_name(Compiler *c, Decl *d, Field *f, FieldDecl *fd, Field *
         return;
     }
     if (d->k == D_CLASS && !(d->flags & DF_MODULE_FIELDS) && (prev->flags ^ f->flags) & FF_STATIC)
-        FAIL(c, "DUPLICATE_FIELD", fd->pos,
-             "Same field name can't be used for both static and instance : %s", fd->name->s);
+        FAIL(c, ERR_DUPLICATE_FIELD, fd->pos, MSG_FIELD_STATIC_AND_MEMBER, fd->name->s);
     const Atom *where = d->flags & DF_MODULE_FIELDS ? d->mod->path : d->path;
-    FAIL(c, "DUPLICATE_FIELD", fd->npos, "Duplicate %s field declaration : %s.%s", type_kind(d),
+    FAIL(c, ERR_DUPLICATE_FIELD, fd->npos, "Duplicate %s field declaration : %s.%s", type_kind(d),
          where->s, fd->name->s);
 }
 
@@ -3418,15 +3399,15 @@ static void add_field(Compiler *c, Decl *d, Field *f, FieldDecl *fd) {
         else if (fd->flags & AC_OVERLOAD)
             VPUSH(CA(c), &d->ctor->overloads, f);
         else
-            FAIL(c, "DUPLICATE_FIELD", fd->pos, "Duplicate constructor");
+            FAIL(c, ERR_DUPLICATE_FIELD, fd->pos, "Duplicate constructor");
         f->flags &= ~FF_STATIC;
         return;
     }
     if (d->k == D_CLASS && fd->kind == FD_FUN && f->flags & FF_STATIC &&
         !strcmp(fd->name->s, "__init__")) {
         if (d->init)
-            FAIL(c, "DUPLICATE_FIELD", fd->npos, "Duplicate class field declaration : %s.__init__",
-                 decl_str(d));
+            FAIL(c, ERR_DUPLICATE_FIELD, fd->npos,
+                 "Duplicate class field declaration : %s.__init__", decl_str(d));
         d->init = f;
         return;
     }
@@ -3452,7 +3433,7 @@ static void build_each(Compiler *c, Decl *d, Made *made) {
     macro_build(c, d, decl_scope(c, d));
     const TypeDecl *td = d->ast;
     if (d->k == D_CLASS && !(d->flags & DF_STD) && meta_has(d->meta, ":macro"))
-        FAIL(c, "METADATA", d->pos, "Macro classes are no longer allowed in haxe 3");
+        FAIL(c, ERR_METADATA, d->pos, "Macro classes are no longer allowed in haxe 3");
     if (d->k == D_ABSTRACT && !(d->flags & DF_STD))
         check_abstract_members(c, d);
     if (d->flags & DF_ENUM_ABSTRACT)
@@ -3518,7 +3499,7 @@ static void build_enum(Compiler *c, Decl *d) {
         EnumCtorDecl *cd = td->ctors.v[i];
         for (int k = 0; k < d->statics.n; k++) {
             if (d->statics.v[k]->name == cd->name)
-                FAIL(c, "DUPLICATE_FIELD", cd->npos, "Duplicate constructor %s", cd->name->s);
+                FAIL(c, ERR_DUPLICATE_FIELD, cd->npos, "Duplicate constructor %s", cd->name->s);
         }
         Field *f = new_field(c, cd->name, NULL, cd->pos, F_CTOR);
         f->npos = cd->npos;
@@ -3550,7 +3531,7 @@ static void build_enum_ctor(Compiler *c, Field *f) {
         ret = load_ctype(c, s, cd->ret);
         Type *r = ty_follow(c, ret);
         if (r->k != TY_INST || r->i.d != d)
-            FAIL(c, "TYPE_MISMATCH", cd->ret->pos,
+            FAIL(c, ERR_TYPE_MISMATCH, cd->ret->pos,
                  "Explicit enum type must be of the same enum type");
     }
     if (!cd->args.n) {
@@ -3564,15 +3545,15 @@ static void build_enum_ctor(Compiler *c, Field *f) {
         const FunArg *arg = &cd->args.v[i];
         for (int k = 0; k < i; k++) {
             if (args[k].name == arg->name)
-                FAIL(c, "DUPLICATE_NAME", cd->pos, "Duplicate argument `%s` in enum constructor %s",
-                     arg->name->s, cd->name->s);
+                FAIL(c, ERR_DUPLICATE_NAME, cd->pos,
+                     "Duplicate argument `%s` in enum constructor %s", arg->name->s, cd->name->s);
         }
         args[i].name = arg->name;
         args[i].opt = arg->opt;
         args[i].t = load_ctype(c, s, arg->type);
         Type *r = ty_resolve(args[i].t);
         if (r->k == TY_INST && r->i.d == c->d_void)
-            FAIL(c, "INVALID_VALUE", arg->type->pos,
+            FAIL(c, ERR_INVALID_VALUE, arg->type->pos,
                  "Arguments of type Void are not allowed in enum constructors");
         if (arg->opt)
             args[i].t = ty_null(c, args[i].t);
@@ -3608,7 +3589,7 @@ static void ensure_param(Compiler *c, Decl *d) {
     for (int i = 0; i < d->cons_ast.n; i++) {
         Type *t = load_ctype(c, d->scope, d->cons_ast.v[i]);
         if (is_constrained_by(c, t, d, 0))
-            FAIL(c, "RECURSIVE_TYPE", d->pos, "Recursive constraint parameter is not allowed");
+            FAIL(c, ERR_RECURSIVE_TYPE, d->pos, "Recursive constraint parameter is not allowed");
         VPUSH(CA(c), &d->cons, t);
     }
 }
@@ -3631,7 +3612,7 @@ static void typedef_header(Compiler *c, Decl *d) {
     Type *target = load_ctype(c, decl_scope(c, d), d->ast->type);
     Type *r = ty_resolve(target);
     if (r->k == TY_INST && r->i.d == d) {
-        fail_late(c, "RECURSIVE_TYPE", d->pos, "Recursive typedef is not allowed");
+        fail_late(c, ERR_RECURSIVE_TYPE, d->pos, MSG_RECURSIVE_TYPEDEF);
         target = c->t_dyn;
     }
     Pos first = d->pos;
@@ -3643,7 +3624,7 @@ static void typedef_header(Compiler *c, Decl *d) {
             first = next->pos;
         r = ty_resolve(next->under);
         if (r->k == TY_INST && r->i.d == d)
-            FAIL(c, "RECURSIVE_TYPE", first, "Recursive typedef is not allowed");
+            FAIL(c, ERR_RECURSIVE_TYPE, first, MSG_RECURSIVE_TYPEDEF);
     }
     d->under = target;
 }
@@ -3683,7 +3664,7 @@ static TypePath using_path(Compiler *c, Expr *e) {
 static void add_type_usings(Compiler *c, Decl *d, Expr *e) {
     if (e->k != E_IDENT && e->k != E_FIELD) {
         if (!(d->flags & DF_STD))
-            FAIL(c, "METADATA", e->pos, "dot path expected");
+            FAIL(c, ERR_METADATA, e->pos, "dot path expected");
         return;
     }
     TypePath tp = using_path(c, e);
@@ -3707,7 +3688,7 @@ static void add_type_usings(Compiler *c, Decl *d, Expr *e) {
     if (!source) {
         if (d->flags & DF_STD)
             return;
-        FAIL(c, "TYPE_NOT_FOUND", e->pos, "Type not found : %s", expr_text(c, e));
+        FAIL(c, ERR_TYPE_NOT_FOUND, e->pos, MSG_TYPE_NOT_FOUND, expr_text(c, e));
     }
     for (int i = 0; i < source->types.n; i++) {
         if (source->types.v[i] != type && !(source->types.v[i]->flags & DF_PRIVATE))
@@ -3769,7 +3750,7 @@ void ensure(Compiler *c, Decl *d, int phase) {
             end_declaration(c, trying);
             hx_leave(c->k);
             if (d->k == D_TYPEDEF)
-                FAIL(c, "RECURSIVE_TYPE", d->pos, "Recursive typedef is not allowed");
+                FAIL(c, ERR_RECURSIVE_TYPE, d->pos, MSG_RECURSIVE_TYPEDEF);
             return;
         }
         c->importing++;
@@ -3916,7 +3897,7 @@ static void build_variable_type(Compiler *c, Field *f) {
         f->type = load_ctype(c, f->scope, fd->type);
         Type *r = ty_follow(c, f->type);
         if (r->k == TY_INST && r->i.d == c->d_void)
-            FAIL(c, "INVALID_VALUE", fd->pos, "Fields of type Void are not allowed");
+            FAIL(c, ERR_INVALID_VALUE, fd->pos, MSG_FIELD_VOID);
     } else if (f->flags & FF_ENUM_VALUE) {
         /* The implicit A<T,...> annotation forwards types, never constant expressions. */
         for (int i = 0; i < d->params.n; i++)
@@ -3953,18 +3934,17 @@ static Type *accessor_property_type(Compiler *c, Field *f) {
 /* haxe.Rest<T> stands at the end, without a default value and without a question mark. */
 static void check_rest_arg(Compiler *c, const FunArg *arg, Type *t, bool is_last) {
     if (arg->opt)
-        FAIL(c, "INVALID_DECLARATION", arg->pos, "Rest argument cannot be optional");
+        FAIL(c, ERR_INVALID_DECLARATION, arg->pos, MSG_REST_OPTIONAL);
     if (arg->value) {
         Type *found = literal_type(c, arg->value);
         if (found)
-            FAIL(c, "TYPE_MISMATCH", arg->value->pos, "%s should be %s", ty_str(c, found),
+            FAIL(c, ERR_TYPE_MISMATCH, arg->value->pos, MSG_TYPE_SHOULD_BE, ty_str(c, found),
                  ty_str(c, t));
-        FAIL(c, "INVALID_DECLARATION", arg->value->pos,
-             "Rest argument cannot have default value");
+        FAIL(c, ERR_INVALID_DECLARATION, arg->value->pos,
+             MSG_REST_DEFAULT);
     }
     if (!is_last)
-        FAIL(c, "INVALID_DECLARATION", arg->pos,
-             "Rest should only be used for the last function argument");
+        FAIL(c, ERR_INVALID_DECLARATION, arg->pos, MSG_REST_NOT_LAST);
 }
 
 /* The type of one argument: as written, from the property of an accessor, from a literal as default
@@ -3982,8 +3962,7 @@ static void build_argument(Compiler *c, Field *f, int index, Type *property, boo
     else {
         out->t = arg->value ? literal_type(c, arg->value) : NULL;
         if (strict && !out->t)
-            FAIL(c, "INVALID_DECLARATION", arg->pos,
-                 "Type required for extern classes and interfaces");
+            FAIL(c, ERR_INVALID_DECLARATION, arg->pos, MSG_EXTERN_TYPE_REQUIRED);
         if (!out->t) {
             out->t = ty_mono(c);
             f->incomplete = true;
@@ -4059,7 +4038,7 @@ static Type *build_method_type(Compiler *c, Field *f) {
         ret = c->t_void;
     else {
         if (strict || f->flags & FF_ABSTRACT)
-            FAIL(c, "INVALID_DECLARATION", fd->pos, "Type required for %s",
+            FAIL(c, ERR_INVALID_DECLARATION, fd->pos, "Type required for %s",
                  f->flags & FF_ABSTRACT ? "abstract functions" : "extern classes and interfaces");
         ret = ty_mono(c);
         f->incomplete = true;
@@ -4109,8 +4088,7 @@ Type *field_type(Compiler *c, Field *f) {
     if (f->sig == SIG_NONE)
         resolve_signature(c, f);
     if (!f->type)
-        FAIL(c, "RECURSIVE_TYPE", f->npos,
-             "Loop found in cascading signatures definitions. Please change order/import");
+        FAIL(c, ERR_RECURSIVE_TYPE, f->npos, MSG_SIGNATURE_LOOP);
     if (f->body == BODY_NONE && f->owner && f->ast) {
         /* reading a field types its body or value first */
         bool early = has_untyped_body(f) && c->bodies && c->depth_typing < 90 &&
@@ -4247,7 +4225,7 @@ void check_bounds(Compiler *c) {
                 char *why = unify_message(c, &code);
                 c->ue.n = 0;
                 const TypeArg *written = &tp->params.v[i];
-                FAIL(c, "CONSTRAINT", written->t ? written->t->pos : written->e->pos,
+                FAIL(c, ERR_CONSTRAINT, written->t ? written->t->pos : written->e->pos,
                      "Constraint check failure for %s.%s\n%s", d->name->s, param->name->s, why);
             }
         }

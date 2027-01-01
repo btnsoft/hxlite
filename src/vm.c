@@ -775,7 +775,7 @@ static bool put_text_result(VM *vm, Buf *b, Value result, int depth) {
 static bool put_call_result(VM *vm, Buf *b, Value fn, int depth) {
     if (!is_obj(fn, O_FUNC)) {
         Str *s;
-        return to_str(vm, fn, &s) && vm_throw(vm, "Cannot call %s", s->s);
+        return to_str(vm, fn, &s) && vm_throw(vm, MSG_CANNOT_CALL, s->s);
     }
     Value result = NULLV;
     return vm_run(vm, fn, NULL, 0, &result) && put_text_result(vm, b, result, depth);
@@ -890,7 +890,7 @@ static bool put_value(VM *vm, Buf *b, Value v, int depth) {
 
     /* a toString that prints itself comes back here with one more root each time */
     if (vm->ntemps > 200)
-        return vm_throw(vm, "Stack overflow");
+        return vm_throw(vm, MSG_STACK_OVERFLOW);
     switch (v.u.o->kind) {
     case O_NATIVE_STRING:
     case O_STR:
@@ -1106,7 +1106,7 @@ bool vm_get_field(VM *vm, Value o, Atom *name, Value *out) {
     *out = NULLV;
     if (o.t != V_OBJ) {
         if (o.t == V_NULL)
-            return vm_throw(vm, "field access on null");
+            return vm_throw(vm, MSG_FIELD_ACCESS_ON_NULL);
         return true;
     }
     switch (o.u.o->kind) {
@@ -1172,7 +1172,7 @@ bool vm_unexpected(VM *vm, Value v, const char *want) {
         [O_CLASS] = "VPrototype",
     };
     if (v.t == V_NULL)
-        return vm_throw(vm, "Null Access");
+        return vm_throw(vm, MSG_NULL_ACCESS);
     Str *s;
     if (!to_str(vm, v, &s))
         return false;
@@ -1194,7 +1194,7 @@ bool vm_unexpected(VM *vm, Value v, const char *want) {
 /* The error of an instruction for the same, which does not name the kind. */
 static bool throw_unexpected(VM *vm, Value v, const char *want) {
     if (v.t == V_NULL)
-        return vm_throw(vm, "Null Access");
+        return vm_throw(vm, MSG_NULL_ACCESS);
     Str *s;
     return to_str(vm, v, &s) && vm_throw(vm, "Unexpected value %s, expected %s", s->s, want);
 }
@@ -1258,7 +1258,7 @@ bool vm_swap_method(VM *vm, Entry *e, Value v) {
 /* Writes a member by name. Only structures take a name they do not have yet. */
 bool vm_set_field(VM *vm, Value o, Atom *name, Value v) {
     if (o.t == V_NULL)
-        return vm_throw(vm, "field access on null");
+        return vm_throw(vm, MSG_FIELD_ACCESS_ON_NULL);
     if (is_obj(o, O_ARR) && name == vm->a_length && AS(Arr, o)->h.flag != ARR_VECTOR) {
         if (v.t != V_INT && v.t != V_FLOAT)
             return vm_unexpected(vm, v, "int");
@@ -1460,7 +1460,7 @@ static bool throw_too_many(VM *vm, Proto *p, int n) {
 /* A spent budget ends everything up to the call of the host. */
 static bool throw_out_of_steps(VM *vm) {
     vm->hard = true;
-    return vm_throw(vm, "Step limit reached");
+    return vm_throw(vm, MSG_STEP_LIMIT);
 }
 
 /* Calls a function without bytecode: a native, one of the host, or the stand-in of a swapped
@@ -1471,7 +1471,7 @@ static bool call_native(VM *vm, Proto *p, Value *a, int n, Value *ret) {
     if (p->swap) {
         Value args[64];
         if (n > 60)
-            return vm_throw(vm, "Too many arguments");
+            return vm_throw(vm, MSG_TOO_MANY_ARGUMENTS);
         if (n)
             memcpy(args, a, sizeof *args * (size_t)n);
         return vm_run(vm, vm->swaps[p->swap - 1], args, n, ret);
@@ -1506,7 +1506,7 @@ static bool prepare_call(VM *vm, Proto *p, int *base, int n, bool from_code) {
     int need = p->nregs + 64; /* see call_native */
     if (vm->nframes >= vm->max_frames || need > b->limit - *base) {
         vm->steps++;
-        return vm_throw(vm, "Stack overflow");
+        return vm_throw(vm, MSG_STACK_OVERFLOW);
     }
 
     if (vm->nframes == vm->cap_frames) {
@@ -1585,7 +1585,7 @@ static bool call_native_from_c(VM *vm, Proto *p, FuncO *fn, Value *args, int n, 
     for (int i = 0; i < n; i++)
         all[count++] = args[i];
     if (vm->ntemps + count > 240)
-        return vm_throw(vm, "Stack overflow");
+        return vm_throw(vm, MSG_STACK_OVERFLOW);
     int temps = vm->ntemps;
     for (int i = 0; i < count; i++)
         ROOT(vm, all[i]);
@@ -1600,7 +1600,7 @@ static bool call_c(VM *vm, Proto *p, FuncO *fn, Value *args, int n, Value *ret, 
     ensure_stack(vm);
     int base = stack_top(vm);
     if (vm->depth > 180)
-        return vm_throw(vm, "Stack overflow");
+        return vm_throw(vm, MSG_STACK_OVERFLOW);
     if (!p->code)
         return call_native_from_c(vm, p, fn, args, n, ret, shift);
     if (!push_entry_frame(vm, p, fn, base, args, n, shift))
@@ -1679,7 +1679,7 @@ bool vm_run(VM *vm, Value fn, Value *args, int n, Value *ret) {
         Str *s;
         if (!to_str(vm, fn, &s))
             return false;
-        return vm_throw(vm, "Cannot call %s", s->s);
+        return vm_throw(vm, MSG_CANNOT_CALL, s->s);
     }
     FuncO *f = AS(FuncO, fn);
     return call_c(vm, f->p, f, args, n, ret, f->bound);
@@ -1694,7 +1694,7 @@ bool vm_new(VM *vm, Class *c, Value *args, int n, Value *ret) {
         Value all[62];
         if (n > 60) {
             vm->ntemps--;
-            return vm_throw(vm, "Too many constructor arguments");
+            return vm_throw(vm, MSG_TOO_MANY_CONSTRUCTOR_ARGUMENTS);
         }
         all[0] = self;
         for (int i = 0; i < n; i++)
@@ -2435,7 +2435,7 @@ static bool run(VM *vm, Value *result) {
             else if (a.t == V_FLOAT)
                 SET_FLOAT(&R(in.a), a.u.f + k);
             else if (a.t == V_NULL && in.a == in.u.r.b && k > 0) /* ++ of a variable that is null */
-                CHECK(vm_throw(vm, "Null Access"));
+                CHECK(vm_throw(vm, MSG_NULL_ACCESS));
             else {
                 Value o = NULLV;
                 CHECK(arith(vm, k < 0 ? I_SUB : I_ADD, a, INTV(k < 0 ? -k : k), &o));
@@ -2450,7 +2450,7 @@ static bool run(VM *vm, Value *result) {
             else if (a.t == V_FLOAT)
                 R(in.a) = FLOATV(-a.u.f);
             else
-                CHECK(vm_throw(vm, "Invalid operation"));
+                CHECK(vm_throw(vm, MSG_INVALID_OPERATION));
             break;
         }
         case I_NOT: {
@@ -2471,7 +2471,7 @@ static bool run(VM *vm, Value *result) {
         }
         case I_SOME:
             if (R(in.a).t == V_NULL)
-                CHECK(vm_throw(vm, "Null Access"));
+                CHECK(vm_throw(vm, MSG_NULL_ACCESS));
             break;
         case I_LEN: { /* of an array only */
             Value o = R(in.u.r.b);
@@ -2550,7 +2550,7 @@ static bool run(VM *vm, Value *result) {
             }
             Value out;
             if (o.t == V_NULL && site->nul == NUL_ACCESS)
-                CHECK(vm_throw(vm, "Null Access"));
+                CHECK(vm_throw(vm, MSG_NULL_ACCESS));
             if (site->want && o.t != V_NULL && !has_wanted_kind(o, site->want))
                 CHECK(throw_unexpected(vm, o, site->want));
             if (o.t != V_NULL || site->nul != NUL_READS_NULL)
@@ -2579,7 +2579,7 @@ static bool run(VM *vm, Value *result) {
                 }
             }
             if (o.t == V_NULL && site->nul != NUL_FIELD)
-                CHECK(vm_throw(vm, "Null Access"));
+                CHECK(vm_throw(vm, MSG_NULL_ACCESS));
             if (site->want && o.t != V_NULL && !has_wanted_kind(o, site->want))
                 CHECK(throw_unexpected(vm, o, site->want));
             CHECK(vm_set_field(vm, o, site->name, R(in.u.r.b)));
@@ -2605,7 +2605,7 @@ static bool run(VM *vm, Value *result) {
             if (is_obj(o, O_ARR)) {
                 Arr *a = AS(Arr, o);
                 if (k.t == V_NULL)
-                    CHECK(vm_throw(vm, "Null Access"));
+                    CHECK(vm_throw(vm, MSG_NULL_ACCESS));
                 if (k.t != V_INT && k.t != V_FLOAT)
                     CHECK(throw_unexpected(vm, k, "int"));
                 int i = k.t == V_INT ? k.u.i : hx_f2i(k.u.f);
@@ -2613,7 +2613,7 @@ static bool run(VM *vm, Value *result) {
                 break;
             }
             if (o.t == V_NULL)
-                CHECK(vm_throw(vm, "Null Access"));
+                CHECK(vm_throw(vm, MSG_NULL_ACCESS));
             CHECK(throw_not_array(vm, o));
             break;
         }
@@ -2629,7 +2629,7 @@ static bool run(VM *vm, Value *result) {
             if (is_obj(o, O_ARR)) {
                 Arr *a = AS(Arr, o);
                 if (k.t == V_NULL)
-                    CHECK(vm_throw(vm, "Null Access"));
+                    CHECK(vm_throw(vm, MSG_NULL_ACCESS));
                 if (k.t != V_INT && k.t != V_FLOAT)
                     CHECK(throw_unexpected(vm, k, "int"));
                 int i = k.t == V_INT ? k.u.i : hx_f2i(k.u.f);
@@ -2657,7 +2657,7 @@ static bool run(VM *vm, Value *result) {
                 break;
             }
             if (o.t == V_NULL)
-                CHECK(vm_throw(vm, "Null Access"));
+                CHECK(vm_throw(vm, MSG_NULL_ACCESS));
             CHECK(throw_not_array(vm, o));
             break;
         }
@@ -2845,7 +2845,7 @@ static bool run(VM *vm, Value *result) {
                 break;
             }
             if (o.t == V_NULL) {
-                vm_throw(vm, "Null Access");
+                vm_throw(vm, MSG_NULL_ACCESS);
                 goto thrown;
             }
             if (site->want && !has_wanted_kind(o, site->want)) {
@@ -2864,7 +2864,7 @@ static bool run(VM *vm, Value *result) {
             if (!is_obj(called, O_FUNC)) {
                 Str *s;
                 if (to_str(vm, called, &s))
-                    vm_throw(vm, "Cannot call %s", s->s);
+                    vm_throw(vm, MSG_CANNOT_CALL, s->s);
                 goto thrown;
             }
             closure = AS(FuncO, called);
@@ -2964,7 +2964,7 @@ static bool run(VM *vm, Value *result) {
         case I_ENUMIS: {
             Value v = R(in.u.r.b);
             if (v.t == V_NULL)
-                CHECK(vm_throw(vm, "Null Access"));
+                CHECK(vm_throw(vm, MSG_NULL_ACCESS));
             R(in.a) = BOOLV(is_obj(v, O_ENUM) && AS(EnumV, v)->c == vm->pr.ctors.v[in.u.r.c]);
             break;
         }
@@ -2976,7 +2976,7 @@ static bool run(VM *vm, Value *result) {
         case I_ENUMF: {
             const Value *v = &R(in.u.r.b);
             if (v->t == V_NULL && !in.a)
-                CHECK(vm_throw(vm, "Null Access"));
+                CHECK(vm_throw(vm, MSG_NULL_ACCESS));
             bool same = is_obj(*v, O_ENUM) && AS(EnumV, *v)->c == vm->pr.ctors.v[in.u.r.c];
             if (in.op == I_ENUMF)
                 JUMP_F(same)
@@ -2985,14 +2985,14 @@ static bool run(VM *vm, Value *result) {
         case I_ENUMP: {
             Value v = R(in.u.r.b);
             if (!is_obj(v, O_ENUM))
-                CHECK(vm_throw(vm, "Null Access"));
+                CHECK(vm_throw(vm, MSG_NULL_ACCESS));
             R(in.a) = in.u.r.c < AS(EnumV, v)->n ? AS(EnumV, v)->a[in.u.r.c] : NULLV;
             break;
         }
         case I_ENUMIX: {
             Value v = R(in.u.r.b);
             if (!is_obj(v, O_ENUM))
-                CHECK(vm_throw(vm, "Null Access"));
+                CHECK(vm_throw(vm, MSG_NULL_ACCESS));
             R(in.a) = INTV(AS(EnumV, v)->c->index);
             break;
         }

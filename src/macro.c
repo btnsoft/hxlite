@@ -20,7 +20,7 @@ Decl *macro_decl(Compiler *c, const char *mod, const char *name) {
         if (m->types.v[i]->name == a)
             return m->types.v[i];
     }
-    FAIL(c, "INTERNAL", (Pos){0}, "Missing type %s.%s", mod, name);
+    FAIL(c, ERR_INTERNAL, (Pos){0}, "Missing type %s.%s", mod, name);
 }
 
 /* See mk_enum() for the spelling of type. */
@@ -61,7 +61,7 @@ Value mk_enum(Mac *m, const char *type, const char *name, Value *a, int n) {
             e->a[j] = j < n ? a[j] : NULLV;
         return OBJV(e);
     }
-    FAIL(m->mc, "INTERNAL", (Pos){0}, "Missing constructor %s.%s", type, name);
+    FAIL(m->mc, ERR_INTERNAL, (Pos){0}, "Missing constructor %s.%s", type, name);
 }
 
 Value mk_handle(Mac *m, HandleTag tag, void *p) {
@@ -358,7 +358,7 @@ Nd cv_ctype(Cv *x, CType *t) {
     default:
         break;
     }
-    FAIL(x->c, "UNSUPPORTED", p, "This type cannot be quoted yet");
+    FAIL(x->c, ERR_UNSUPPORTED, p, "This type cannot be quoted yet");
 }
 
 static Nd ctype_or_null(Cv *x, CType *t, Pos p) {
@@ -762,7 +762,7 @@ static Nd reify_node(Cv *x, Expr *e, bool *hit) {
     }
     if (!strcmp(s, "$v") || !strcmp(s, "$p")) {
         if (x->mode == CV_PAT)
-            FAIL(x->c, "PATTERN", p, "Unrecognized pattern: %s", s);
+            FAIL(x->c, ERR_PATTERN, p, MSG_PATTERN_UNKNOWN, s);
         Expr *a[2] = {e->a, pos_node(x, p).e};
         return (Nd){NULLV, reify_call(x, s[1] == 'v' ? "value" : "path", a, 2, p)};
     }
@@ -880,7 +880,7 @@ static Nd catches_node(Cv *x, Expr *e, Pos p) {
  * Name that field by its whole path. */
 static Expr *static_field_path(Cv *x, const TExpr *t, Pos p) {
     if (t->k != X_FIELD || !t->fld || !t->fld->owner)
-        FAIL(x->c, "MACRO_CONTEXT", p, "Typed expressions cannot be quoted");
+        FAIL(x->c, ERR_MACRO_CONTEXT, p, "Typed expressions cannot be quoted");
     Decl *owner = t->fld->owner;
     Expr *path = NULL;
     const char *s = owner->mod->path->s;
@@ -1069,7 +1069,7 @@ Nd cv_expr(Cv *x, Expr *e) {
             d = cv_expr(x, static_field_path(x, e->typed, p));
         goto whole;
     default:
-        FAIL(c, "UNSUPPORTED", p, "This expression cannot be quoted yet");
+        FAIL(c, ERR_UNSUPPORTED, p, "This expression cannot be quoted yet");
     }
     hx_leave(c->k);
     return expr_node(x, d, p);

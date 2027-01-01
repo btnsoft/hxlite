@@ -203,7 +203,7 @@ static int scan_comment(Lexer *l, int i) {
     int start = i - 2;
     for (;; i++) {
         if (ch(l, i) < 0)
-            hx_fail(l->c, "LEX_COMMENT", at(l, start, start), "Unclosed comment");
+            hx_fail(l->c, ERR_LEX_COMMENT, at(l, start, start), "Unclosed comment");
         if (ch(l, i) == '*' && ch(l, i + 1) == '/')
             return i + 2;
     }
@@ -215,7 +215,7 @@ static int scan_double_quoted(Lexer *l, int start) {
     for (int i = start + 1;; i++) {
         int c = ch(l, i);
         if (c < 0)
-            hx_fail(l->c, "LEX_STRING", at(l, start, start), "Unterminated string");
+            hx_fail(l->c, ERR_LEX_STRING, at(l, start, start), MSG_UNTERMINATED_STRING);
         if (c == '\\' && (ch(l, i + 1) == '"' || ch(l, i + 1) == '\\'))
             i++;
         else if (c == '"')
@@ -233,7 +233,7 @@ static int scan_interpolation(Lexer *l, int start) {
     for (;;) {
         int c = ch(l, i);
         if (c < 0)
-            hx_fail(l->c, "LEX_STRING", at(l, start, start), "Unclosed code string");
+            hx_fail(l->c, ERR_LEX_STRING, at(l, start, start), "Unclosed code string");
         if (c == '"') {
             i = scan_double_quoted(l, i);
         } else if (c == '\'') {
@@ -260,7 +260,7 @@ static int scan_single_quoted(Lexer *l, int start) {
         int c = ch(l, i);
         int next = ch(l, i + 1);
         if (c < 0)
-            hx_fail(l->c, "LEX_STRING", at(l, start, start), "Unterminated string");
+            hx_fail(l->c, ERR_LEX_STRING, at(l, start, start), MSG_UNTERMINATED_STRING);
         if (c == '\\' && (next == '\'' || next == '\\')) {
             i += 2;
         } else if (c == '\'') {
@@ -293,7 +293,7 @@ static _Noreturn void bad_escape(const Literal *lit, int c, int i, const char *m
     else
         snprintf(shown, sizeof shown, c < 32 || c > 126 ? "\\%03d" : "%c", c & 255);
     int where = lit->start + i;
-    hx_fail(lit->l->c, "LEX_ESCAPE", at(lit->l, where, where), "Invalid escape sequence \\%s%s%s",
+    hx_fail(lit->l->c, ERR_LEX_ESCAPE, at(lit->l, where, where), "Invalid escape sequence \\%s%s%s",
             shown, msg ? ". " : "", msg ? msg : "");
 }
 
@@ -460,8 +460,7 @@ static int scan_int_suffix(Lexer *l, int start, int i, Token *t) {
     int end = scan_suffix(l, i, "iu", t);
     if (t->suffix && strcmp(t->suffix->s, "i32") && strcmp(t->suffix->s, "u32") &&
         strcmp(t->suffix->s, "i64"))
-        hx_fail(l->c, "LEX_NUMBER", at(l, start, end), "%s is not a valid integer suffix",
-                t->suffix->s);
+        hx_fail(l->c, ERR_LEX_NUMBER, at(l, start, end), MSG_INTEGER_SUFFIX, t->suffix->s);
     return end;
 }
 
@@ -502,8 +501,7 @@ static int scan_number(Lexer *l, int start, Token *t) {
     if (end != i) {
         t->kind = T_FLOAT;
         if (strcmp(t->suffix->s, "f64"))
-            hx_fail(l->c, "LEX_NUMBER", at(l, start, end), "%s is not a valid float suffix",
-                    t->suffix->s);
+            hx_fail(l->c, ERR_LEX_NUMBER, at(l, start, end), MSG_FLOAT_SUFFIX, t->suffix->s);
         return end;
     }
     return is_float ? i : scan_int_suffix(l, start, i, t);
@@ -523,7 +521,7 @@ static int scan_regex(Lexer *l, int start, Token *t) {
     for (;;) {
         int c = ch(l, i);
         if (c < 0 || c == '\n' || c == '\r')
-            hx_fail(l->c, "LEX_REGEX", at(l, start, start), "Unterminated regular expression");
+            hx_fail(l->c, ERR_LEX_REGEX, at(l, start, start), "Unterminated regular expression");
         if (c == '/')
             break;
         if (c != '\\') {
@@ -546,7 +544,7 @@ static int scan_regex(Lexer *l, int start, Token *t) {
             buf_put(&b, l->f->text + i, 6);
             i += 4;
         } else {
-            hx_fail(l->c, "LEX_CHAR", at(l, i + 1, i + 1), "Invalid character '\\'");
+            hx_fail(l->c, ERR_LEX_CHAR, at(l, i + 1, i + 1), "Invalid character '\\'");
         }
         i += 2;
     }
@@ -558,7 +556,7 @@ static int scan_regex(Lexer *l, int start, Token *t) {
     while (ch(l, i) > 0 && strchr("gimsu", ch(l, i)))
         i++;
     if (ch(l, i) >= 'a' && ch(l, i) <= 'z')
-        hx_fail(l->c, "LEX_REGEX", at(l, i, i), "Invalid regular expression option");
+        hx_fail(l->c, ERR_LEX_REGEX, at(l, i, i), "Invalid regular expression option");
     t->suffix = atom_n(l->c->atoms, l->f->text + options, (size_t)(i - options));
     return i;
 }
@@ -725,7 +723,7 @@ static int scan_symbol(Lexer *l, int i, Token *t) {
     }
     case '#': {
         if (!ident_start(d))
-            hx_fail(l->c, "LEX_CHAR", at(l, i, i + 1), "Invalid character '#'");
+            hx_fail(l->c, ERR_LEX_CHAR, at(l, i, i + 1), "Invalid character '#'");
         int end = scan_ident(l, i + 1);
         t->a = atom_n(l->c->atoms, l->f->text + i + 1, (size_t)(end - i - 1));
         return set_punct(t, T_SHARP, end);
@@ -739,10 +737,10 @@ static int scan_symbol(Lexer *l, int i, Token *t) {
         break;
     }
     if (c > 32 && c < 127)
-        hx_fail(l->c, "LEX_CHAR", at(l, i, i + 1), "Invalid character '%c'", c);
+        hx_fail(l->c, ERR_LEX_CHAR, at(l, i, i + 1), "Invalid character '%c'", c);
     uint32_t code;
     int n = utf8_decode(l->f->text + i, l->f->len - (size_t)i, &code);
-    hx_fail(l->c, "LEX_CHAR", at(l, i, i + n), "Invalid character 0x%.2X", (unsigned)code);
+    hx_fail(l->c, ERR_LEX_CHAR, at(l, i, i + n), "Invalid character 0x%.2X", (unsigned)code);
 }
 
 /* Reads the token at l->off and moves on behind it. */
@@ -824,7 +822,7 @@ static bool read_version(const char *s, Cond *out) {
 static Cond parse_version(Lexer *l, const char *s, Pos p) {
     Cond c = {.k = C_VER, .pre = ""};
     if (!read_version(s, &c) && !l->cond_idle)
-        hx_fail(l->c, "BAD_DIRECTIVE", p,
+        hx_fail(l->c, ERR_BAD_DIRECTIVE, p,
                 "Invalid version string \"%s\". Should follow SemVer.", s);
     return c;
 }
@@ -879,7 +877,7 @@ static Token cond_token(Lexer *l) {
 /* The token that does not fit has been read, the one behind it is reported. */
 static _Noreturn void unexpected_next(Lexer *l) {
     Token t = raw_token(l);
-    hx_fail(l->c, "PARSE_UNEXPECTED", at(l, t.lo, t.hi), "Unexpected %s", tok_shown(l->c, &t));
+    hx_fail(l->c, ERR_PARSE_UNEXPECTED, at(l, t.lo, t.hi), MSG_UNEXPECTED, tok_shown(l->c, &t));
 }
 
 static const char bad_condition[] = "Invalid condition expression";
@@ -935,7 +933,7 @@ static Token cond_arguments(Lexer *l, bool index) {
         l->off = here;
     }
     if (t.kind != close)
-        hx_fail(l->c, "PARSE_UNEXPECTED", at(l, t.lo, t.hi),
+        hx_fail(l->c, ERR_PARSE_UNEXPECTED, at(l, t.lo, t.hi),
                 index ? "Expected ]" : "Expected , or )");
     return t;
 }
@@ -1046,7 +1044,7 @@ static Cond cond_negative(Lexer *l, Pos *p) {
     p->hi = t.hi;
     if (t.kind != T_INT && t.kind != T_FLOAT) {
         if (!l->cond_idle)
-            hx_fail(l->c, "BAD_DIRECTIVE", *p, "%s", bad_condition);
+            hx_fail(l->c, ERR_BAD_DIRECTIVE, *p, "%s", bad_condition);
         return (Cond){.k = C_NULL};
     }
     double v = number_value(l, t.a);
@@ -1059,14 +1057,13 @@ static _Noreturn void refuse_brackets(Lexer *l, const Token *open) {
     for (int depth = 1; depth;) {
         t = raw_token(l);
         if (t.kind == T_EOF)
-            hx_fail(l->c, "BAD_DIRECTIVE", at(l, open->lo, open->hi),
-                    "Unclosed conditional compilation block");
+            hx_fail(l->c, ERR_BAD_DIRECTIVE, at(l, open->lo, open->hi), MSG_UNCLOSED_CONDITIONAL);
         if (t.kind == T_LBRACK || t.kind == T_LBRACE)
             depth++;
         else if (t.kind == T_RBRACK || t.kind == T_RBRACE)
             depth--;
     }
-    hx_fail(l->c, "BAD_DIRECTIVE", at(l, open->lo, t.hi), "%s", bad_conditional);
+    hx_fail(l->c, ERR_BAD_DIRECTIVE, at(l, open->lo, t.hi), "%s", bad_conditional);
 }
 
 /* Behind the token "(" at open: an expression and ")". Here the mistakes noted inside are
@@ -1081,19 +1078,19 @@ static Cond cond_parentheses(Lexer *l, const Token *open, Pos *p) {
         cond_expr(l, 0, &inner);
         Token colon = cond_token(l);
         if (colon.kind != T_COLON)
-            hx_fail(l->c, "PARSE_EXPECTED", at(l, colon.lo, colon.hi), "Expected :");
+            hx_fail(l->c, ERR_PARSE_EXPECTED, at(l, colon.lo, colon.hi), "Expected :");
         cond_expr(l, 0, &inner);
         note_mistake(l, at(l, open->hi, inner.hi), bad_conditional);
         t = cond_token(l);
     }
     if (t.kind == T_RBRACE)
-        hx_fail(l->c, "PARSE_UNEXPECTED", at(l, t.lo, t.hi), "Unexpected }");
+        hx_fail(l->c, ERR_PARSE_UNEXPECTED, at(l, t.lo, t.hi), MSG_UNEXPECTED_BRACE);
     if (t.kind != T_RPAREN && t.kind != T_COMMA && l->cond_deep)
-        hx_fail(l->c, "PARSE_UNEXPECTED", at(l, t.lo, t.hi), "Expected ) or , or :");
+        hx_fail(l->c, ERR_PARSE_UNEXPECTED, at(l, t.lo, t.hi), "Expected ) or , or :");
     if (t.kind != T_RPAREN)
         unexpected_next(l);
     if (l->cond_bad)
-        hx_fail(l->c, "BAD_DIRECTIVE", l->cond_bad_at, "%s", l->cond_bad);
+        hx_fail(l->c, ERR_BAD_DIRECTIVE, l->cond_bad_at, "%s", l->cond_bad);
     p->hi = t.hi;
     return c;
 }
@@ -1101,16 +1098,16 @@ static Cond cond_parentheses(Lexer *l, const Token *open, Pos *p) {
 /* The token t at p cannot start an operand at this place. */
 static _Noreturn void refuse_operand(Lexer *l, Place place, const Token *t, Pos p) {
     if (place == BEHIND_OPERATOR && t->kind == T_RPAREN)
-        hx_fail(l->c, "PARSE_EXPR", p, "Expected expression");
+        hx_fail(l->c, ERR_PARSE_EXPR, p, MSG_EXPECTED_EXPRESSION);
     if (place != BEHIND_IF && t->kind == T_RBRACE)
-        hx_fail(l->c, "PARSE_UNEXPECTED", p, "Unexpected }");
+        hx_fail(l->c, ERR_PARSE_UNEXPECTED, p, MSG_UNEXPECTED_BRACE);
     if (t->kind == T_EOF)
-        hx_fail(l->c, "BAD_DIRECTIVE", p, "Unclosed conditional compilation block");
+        hx_fail(l->c, ERR_BAD_DIRECTIVE, p, MSG_UNCLOSED_CONDITIONAL);
     if (place == BEHIND_OPERATOR)
-        hx_fail(l->c, "PARSE_EXPR", p, "Expected expression");
+        hx_fail(l->c, ERR_PARSE_EXPR, p, MSG_EXPECTED_EXPRESSION);
     if (place != BEHIND_IF)
         unexpected_next(l);
-    hx_fail(l->c, "BAD_DIRECTIVE", p, "%s", bad_conditional);
+    hx_fail(l->c, ERR_BAD_DIRECTIVE, p, "%s", bad_conditional);
 }
 
 /* The primary of the grammar above. *p receives its place. */
@@ -1240,7 +1237,7 @@ static Cond cond_compare(Lexer *l, int op, Cond a, Cond b, Pos pa, Pos pb) {
         if ((a.k == C_BOOL || b.k == C_BOOL) && a.k != C_VER && b.k != C_VER)
             return (Cond){.k = C_BOOL, .n = op == OP_NEQ};
         const char *left = cond_text(l, &a);
-        hx_fail(l->c, "BAD_DIRECTIVE", pos_union(pa, pb), "Cannot compare %s and %s", left,
+        hx_fail(l->c, ERR_BAD_DIRECTIVE, pos_union(pa, pb), "Cannot compare %s and %s", left,
                 cond_text(l, &b));
     }
     return (Cond){.k = C_BOOL, .n = compare_result(op, order_of(&a, &b))};
@@ -1262,7 +1259,7 @@ static Cond cond_expr(Lexer *l, int level, Pos *p) {
             cond_primary(l, BEHIND_OPERATOR, &right_at);
             bool loose = op & OP_ASSIGN_OP || op == OP_ASSIGN || op == OP_ARROW;
             if (!l->cond_idle || (t.kind == T_BINOP && loose))
-                hx_fail(l->c, "BAD_DIRECTIVE", pos_union(*p, right_at), "Unsupported operation");
+                hx_fail(l->c, ERR_BAD_DIRECTIVE, pos_union(*p, right_at), "Unsupported operation");
             *p = pos_union(*p, right_at);
             continue;
         }
@@ -1317,7 +1314,7 @@ static _Noreturn void unknown_directive(Lexer *l, const Token *t) {
     for (int i = 0; i < 6; i++)
         names[i] = atom(l->c->atoms, hx_sprintf(l->c, "#%s", known[i]));
     const char *written = hx_sprintf(l->c, "%.*s", t->hi - t->lo, l->f->text + t->lo);
-    hx_fail(l->c, "BAD_DIRECTIVE", at(l, t->lo, t->hi), "Unknown token%s",
+    hx_fail(l->c, ERR_BAD_DIRECTIVE, at(l, t->lo, t->hi), "Unknown token%s",
             hx_suggest(l->c, written, names, 6));
 }
 
@@ -1329,8 +1326,7 @@ static void skip_to_branch(Lexer *l, int start, bool test) {
     for (;;) {
         Token t = raw_token(l);
         if (t.kind == T_EOF)
-            hx_fail(l->c, "BAD_DIRECTIVE", at(l, start, start + 3),
-                    "Unclosed conditional compilation block");
+            hx_fail(l->c, ERR_BAD_DIRECTIVE, at(l, start, start + 3), MSG_UNCLOSED_CONDITIONAL);
         if (t.kind != T_SHARP)
             continue;
         const char *name = t.a->s;
@@ -1378,8 +1374,7 @@ static Token active_token(Lexer *l) {
         if (t.kind == T_EOF) {
             if (l->ncond) {
                 int open = l->cond[l->ncond - 1];
-                hx_fail(l->c, "BAD_DIRECTIVE", at(l, open, open + 3),
-                        "Unclosed conditional compilation block");
+                hx_fail(l->c, ERR_BAD_DIRECTIVE, at(l, open, open + 3), MSG_UNCLOSED_CONDITIONAL);
             }
             return t;
         }
@@ -1407,17 +1402,17 @@ static Token active_token(Lexer *l) {
         } else if (!strcmp(name, "error")) {
             Token text = raw_token(l);
             if (text.kind == T_STR || text.kind == T_SSTR)
-                hx_fail(l->c, "BAD_DIRECTIVE", at(l, text.lo, text.hi), "%s", text.a->s);
-            hx_fail(l->c, "BAD_DIRECTIVE", at(l, t.lo, t.hi),
+                hx_fail(l->c, ERR_BAD_DIRECTIVE, at(l, text.lo, text.hi), "%s", text.a->s);
+            hx_fail(l->c, ERR_BAD_DIRECTIVE, at(l, t.lo, t.hi),
                     "Not implemented for current platform");
         } else if (!strcmp(name, "line")) {
             Token number = raw_token(l);
             if (number.kind != T_INT)
-                hx_fail(l->c, "BAD_DIRECTIVE", at(l, number.lo, number.hi), "Unexpected %s",
+                hx_fail(l->c, ERR_BAD_DIRECTIVE, at(l, number.lo, number.hi), MSG_UNEXPECTED,
                         tok_shown(l->c, &number));
             const double line = number_value(l, number.a);
             if (line > INT32_MAX)
-                hx_fail(l->c, "BAD_DIRECTIVE", at(l, number.lo, number.hi),
+                hx_fail(l->c, ERR_BAD_DIRECTIVE, at(l, number.lo, number.hi),
                         "Line number %s is too large", number.a->s);
             src_mark_line(&l->c->arena, l->f, number.lo, (int)line);
         } else {
@@ -1480,7 +1475,7 @@ int lex_markup(Lexer *l, int start) {
     for (;;) {
         int c = ch(l, i);
         if (c < 0)
-            hx_fail(l->c, "LEX_MARKUP", at(l, start, start + 1), "Unterminated markup literal");
+            hx_fail(l->c, ERR_LEX_MARKUP, at(l, start, start + 1), "Unterminated markup literal");
         if (c == '<') {
             bool close = ch(l, i + 1) == '/';
             int from = i + (close ? 2 : 1);

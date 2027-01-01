@@ -89,17 +89,17 @@ static void read_warning_options(Compiler *c, const Expr *literal, const char *c
         if (!*s)
             break;
         if (*s != '+' && *s != '-')
-            FAIL(c, "INVALID_WARNING", char_pos(literal, s), "Expected + or -");
+            FAIL(c, ERR_INVALID_WARNING, char_pos(literal, s), "Expected + or -");
         bool enabled = *s++ == '+';
         s += strspn(s, " \r\t\n");
         const char *name = s;
         while (is_name_char(*s, s == name))
             s++;
         if (s == name)
-            FAIL(c, "INVALID_WARNING", char_pos(literal, s), "Expected identifier");
+            FAIL(c, ERR_INVALID_WARNING, char_pos(literal, s), "Expected identifier");
         int group = find_warning(name, (size_t)(s - name));
         if (group < 0)
-            FAIL(c, "INVALID_WARNING", char_pos(literal, name), "Unknown warning: %.*s",
+            FAIL(c, ERR_INVALID_WARNING, char_pos(literal, name), "Unknown warning: %.*s",
                  (int)(s - name), name);
         if (*mode < 0 && is_in_group(code, group))
             *mode = enabled;
@@ -117,7 +117,7 @@ static int find_warning_mode(Compiler *c, const Meta *meta, const char *code) {
         for (int i = 0; i < m->params.n; i++) {
             const Expr *arg = m->params.v[i];
             if (arg->k != E_STRING)
-                FAIL(c, "INVALID_WARNING", arg->pos, "String expected");
+                FAIL(c, ERR_INVALID_WARNING, arg->pos, MSG_STRING_EXPECTED);
             read_warning_options(c, arg, code, &mode);
         }
     }
@@ -300,7 +300,7 @@ static void check_deprecated_meta(DeprecatedScan *x, const Meta *meta, const cha
     bool has_text = m->params.n == 1 && m->params.v[0]->k == E_STRING;
     const char *text = has_text ? m->params.v[0]->name->s
                                 : hx_sprintf(x->c->k, "Usage of this %s is deprecated", what);
-    warn_in(x->c, x->d, x->f, "WDeprecated", p, text);
+    warn_in(x->c, x->d, x->f, WARN_DEPRECATED, p, text);
 }
 
 static void check_deprecated_decl(DeprecatedScan *x, const Decl *d, Pos p) {

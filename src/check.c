@@ -254,7 +254,7 @@ static Atom *read_native_name(Compiler *c, Meta *list) {
     if (!m || !m->params.n)
         return NULL;
     if (m->params.n > 1 || m->params.v[0]->k != E_STRING)
-        FAIL(c, "METADATA", m->pos, "String expected");
+        FAIL(c, ERR_METADATA, m->pos, MSG_STRING_EXPECTED);
     return m->params.v[0]->name;
 }
 
@@ -282,7 +282,7 @@ static Field *find_overridden_overload(Compiler *c, Decl *d, Field *f, Type **ow
         if (!g)
             continue;
         if (g->kind == F_VAR)
-            FAIL(c, "OVERRIDE", f->pos,
+            FAIL(c, ERR_OVERRIDE, f->pos,
                  "A variable named '%s' was already declared in a superclass", f->name->s);
         Field *found = find_same_overload(c, f, field_type(c, f), g, t);
         if (found) {
@@ -309,7 +309,7 @@ static _Noreturn void fail_nothing_to_override(Compiler *c, Decl *d, Field *f) {
         }
     }
     const char *s = suggest_name(c, f->name->s, names.v, names.n);
-    FAIL(c, "OVERRIDE", f->npos,
+    FAIL(c, ERR_OVERRIDE, f->npos,
          "Field %s is declared 'override' but doesn't override any field%s", f->name->s,
          s ? s : "");
 }
@@ -327,7 +327,7 @@ static void check_override(Compiler *c, Decl *d, Field *f) {
     if (g && f->flags & FF_OVERLOAD) {
         g = find_overridden_overload(c, d, f, &owner);
         if (!g && f->flags & FF_OVERRIDE)
-            FAIL(c, "OVERRIDE", p,
+            FAIL(c, ERR_OVERRIDE, p,
                  "Field %s is declared 'override' but no compatible overload was found", name);
     }
     if (!g) {
@@ -337,45 +337,45 @@ static void check_override(Compiler *c, Decl *d, Field *f) {
     }
 
     if (f->kind == F_VAR && !(d->flags & DF_EXTERN))
-        FAIL(c, "OVERRIDE", p,
+        FAIL(c, ERR_OVERRIDE, p,
              "Redefinition of variable %s in subclass is not allowed. Previously declared at %s",
              name, g->owner->path->s);
     Atom *native = read_native_name(c, f->meta);
     if (native && native != read_native_name(c, g->meta))
-        FAIL(c, "INVALID_DECLARATION", meta_find(f->meta, ":native")->params.v[0]->pos,
+        FAIL(c, ERR_INVALID_DECLARATION, meta_find(f->meta, ":native")->params.v[0]->pos,
              "Field %s has different @:native value than in superclass", name);
     if (g->flags & FF_ABSTRACT) {
         if (f->flags & FF_OVERRIDE)
-            FAIL(c, "OVERRIDE", p,
+            FAIL(c, ERR_OVERRIDE, p,
                  "Field %s is declared 'override' but parent field %s is 'abstract' and does not "
                  "provide any implementation to override",
                  name, name);
         f->flags |= FF_OVERRIDE;
     }
     if (g->flags & FF_OVERLOAD && !(f->flags & FF_OVERLOAD))
-        FAIL(c, "OVERLOAD", p,
+        FAIL(c, ERR_OVERLOAD, p,
              "Field %s should be declared with overload since it was already declared as overload "
              "in superclass",
              name);
     if (!(f->flags & FF_OVERRIDE)) {
         if (!(d->flags & DF_EXTERN))
-            FAIL(c, "OVERRIDE", p,
+            FAIL(c, ERR_OVERRIDE, p,
                  "Field %s should be declared with 'override' since it is inherited from "
                  "superclass %s",
                  name, d->super->i.d->path->s);
         f->flags |= FF_OVERRIDE;
     } else if (!(f->flags & FF_PUBLIC) && g->flags & FF_PUBLIC) {
-        FAIL(c, "INVALID_MODIFIER", p,
+        FAIL(c, ERR_INVALID_MODIFIER, p,
              "Field %s has less visibility (public/private) than superclass one", name);
     } else if (g->kind == F_METHOD && g->meth == M_INLINE) {
-        FAIL(c, "OVERRIDE", p, "Field %s is inlined and cannot be overridden", name);
+        FAIL(c, ERR_OVERRIDE, p, "Field %s is inlined and cannot be overridden", name);
     } else if (!can_override_kind(f, g)) {
-        FAIL(c, "OVERRIDE", p, "Field %s has different property access than in superclass", name);
+        FAIL(c, ERR_OVERRIDE, p, "Field %s has different property access than in superclass", name);
     }
     if (g->flags & FF_FINAL)
-        FAIL(c, "OVERRIDE", p, "Cannot override final method %s", name);
+        FAIL(c, ERR_OVERRIDE, p, "Cannot override final method %s", name);
     if (!is_valid_redefinition(c, f, field_type(c, f), NULL, g, field_type_in(c, g, owner), owner))
-        FAIL(c, "TYPE_MISMATCH", p,
+        FAIL(c, ERR_TYPE_MISMATCH, p,
              "Field %s overrides parent class with different or incomplete type%s", name,
              redefinition_note(c, "Base"));
 }
@@ -454,13 +454,13 @@ static void check_requested_field(Compiler *c, const LateCheck *q) {
     Type *requested = field_type_in(c, f, q->t);
     Type *declared = field_type_in(c, g, q->own);
     if (f->flags & FF_PUBLIC && !(g->flags & FF_PUBLIC))
-        FAIL(c, "INVALID_MODIFIER", p, "Field %s should be public as requested by %s", name, in);
+        FAIL(c, ERR_INVALID_MODIFIER, p, "Field %s should be public as requested by %s", name, in);
     if (!kind_satisfies(g, f))
-        FAIL(c, "TYPE_MISMATCH", p,
+        FAIL(c, ERR_TYPE_MISMATCH, p,
              "Field %s has different property access than in %s (%s should be %s)", name, in,
              describe_kind(c, g), describe_kind(c, f));
     if (!is_valid_redefinition(c, g, declared, q->own, f, requested, q->t))
-        FAIL(c, "TYPE_MISMATCH", p, "Field %s has different type than in %s%s", name, in,
+        FAIL(c, ERR_TYPE_MISMATCH, p, "Field %s has different type than in %s%s", name, in,
              redefinition_note(c, "Interface"));
 }
 
@@ -496,7 +496,7 @@ static void add_abstract_method(Compiler *c, Decl *d, const Field *f, Type *t) {
 }
 
 static _Noreturn void fail_missing_member(Compiler *c, Decl *d, const char *name, Decl *in) {
-    FAIL(c, "MISSING_FIELD", d->npos, "Field %s needed by %s is missing", name, in->path->s);
+    FAIL(c, ERR_MISSING_FIELD, d->npos, "Field %s needed by %s is missing", name, in->path->s);
 }
 
 /* The accessors of a property belong to the interface as well. */
@@ -645,7 +645,7 @@ static _Noreturn void fail_unimplemented(Compiler *c, Decl *d, const MissingMeth
     }
     for (int i = 0; i < list->n && !k->classic; i++)
         more = hx_join(k, more, "\n", show_method(c, list->v[i].f));
-    hx_describe(k, "MISSING_FIELD", d->npos,
+    hx_describe(k, ERR_MISSING_FIELD, d->npos,
                 "This class extends abstract class %s but doesn't implement the following method%s%s",
                 d->super->i.d->path->s, one ? "" : "s", more);
     if (k->classic) {
@@ -733,14 +733,14 @@ void check_final_vars(Compiler *c, Decl *d) {
     if (!d->ctor) {
         if (d->flags & DF_ABSTRACT)
             return;
-        FAIL(c, "UNINITIALIZED", d->pos,
+        FAIL(c, ERR_UNINITIALIZED, d->pos,
              "This class has uninitialized final vars, which requires a constructor");
     }
     if (!d->ctor->expr)
         return;
     remove_assigned(d->ctor->expr->fn->body, &left);
     if (left.n)
-        FAIL(c, "UNINITIALIZED", d->npos, "Some final fields are uninitialized in this class");
+        FAIL(c, ERR_UNINITIALIZED, d->npos, "Some final fields are uninitialized in this class");
 }
 
 /* ---- properties ---- */
@@ -750,14 +750,14 @@ static _Noreturn void fail_missing_accessor(Compiler *c, Decl *d, Field *f, Atom
     bool is_static = f->flags & FF_STATIC;
     Field *other = is_static ? decl_member(c, d, name) : decl_static(c, d, name);
     if (other && d->k == D_ABSTRACT)
-        FAIL(c, "INVALID_DECLARATION", other->pos,
+        FAIL(c, ERR_INVALID_DECLARATION, other->pos,
              "Mixing abstract implementation and static properties/accessors is not allowed");
     if (other)
-        FAIL(c, "INVALID_DECLARATION", other->pos,
+        FAIL(c, ERR_INVALID_DECLARATION, other->pos,
              "Method %s is no valid accessor for %s because it is %sstatic", name->s, f->name->s,
              is_static ? "not " : "");
     VPUSH(CA(c), &c->lost_names, name);
-    FAIL(c, "MISSING_FIELD", f->pos, "Method %s required by property %s is missing", name->s,
+    FAIL(c, ERR_MISSING_FIELD, f->pos, "Method %s required by property %s is missing", name->s,
          f->name->s);
 }
 
@@ -784,7 +784,7 @@ static void check_accessor(Compiler *c, Decl *d, Field *f, bool set, bool compar
     }
 
     if (g->meth == M_MACRO)
-        FAIL(c, "INVALID_DECLARATION", f->pos,
+        FAIL(c, ERR_INVALID_DECLARATION, f->pos,
              "%s: Macro methods cannot be used as property accessor", name->s);
     /* () -> T or (value:T) -> T */
     TArg *arg = arena_alloc(CA(c), sizeof *arg);
@@ -794,7 +794,7 @@ static void check_accessor(Compiler *c, Decl *d, Field *f, bool set, bool compar
         return;
     if (!ty_unify(c, owner ? field_type_in(c, g, owner) : field_type(c, g), want)) {
         const char *code, *why = unify_message(c, &code);
-        FAIL(c, "TYPE_MISMATCH", g->pos, "In method %s required by property %s\n%s", name->s,
+        FAIL(c, ERR_TYPE_MISMATCH, g->pos, "In method %s required by property %s\n%s", name->s,
              f->name->s, why);
     }
 }
@@ -873,7 +873,7 @@ static void check_unary_operator(Compiler *c, Decl *d, const FieldDecl *fd, Type
     bool is_static = fd->flags & AC_STATIC;
     if (ft->fn.n == 1 - own) {
         if (is_static && !may_be(c, ft->fn.a[0].t, d))
-            FAIL(c, "OPERATOR_TYPE", fd->pos, "%s should be %s", ty_str(c, ft->fn.a[0].t), self);
+            FAIL(c, ERR_OPERATOR_TYPE, fd->pos, MSG_TYPE_SHOULD_BE, ty_str(c, ft->fn.a[0].t), self);
         return;
     }
     const char *args = own ? hx_sprintf(c->k, "this : %s", under) : "";
@@ -882,7 +882,7 @@ static void check_unary_operator(Compiler *c, Decl *d, const FieldDecl *fd, Type
         args = hx_sprintf(c->k, "%s%s%s%s : %s", args, *args ? ", " : "", a->opt ? "?" : "",
                           a->name->s, ty_str(c, a->t));
     }
-    FAIL(c, "OPERATOR_TYPE", fd->pos, "(%s) -> %s should be %s -> Unknown<0>", args,
+    FAIL(c, ERR_OPERATOR_TYPE, fd->pos, "(%s) -> %s should be %s -> Unknown<0>", args,
          ty_str(c, ft->fn.ret), is_static ? self : under);
 }
 
@@ -904,17 +904,17 @@ static void check_operator(Compiler *c, Decl *d, const AbsOp *o, const char *sel
         return;
     }
     if (!takes_only(c, ft, 2 - own))
-        FAIL(c, "OPERATOR_TYPE", fd->pos,
+        FAIL(c, ERR_OPERATOR_TYPE, fd->pos,
              is_static ? "Static @:op functions must accept exactly two arguments"
                        : "Member @:op functions must accept exactly one argument");
     if (!is_static)
         return;
     if (o->commutative && ty_is(c, ft->fn.a[1].t, d))
-        FAIL(c, "METADATA", fd->pos,
+        FAIL(c, ERR_METADATA, fd->pos,
              "Invalid metadata: @:commutative is only allowed if the right argument is not %s",
              self);
     if (!may_be(c, ft->fn.a[0].t, d) && !may_be(c, ft->fn.a[1].t, d))
-        FAIL(c, "OPERATOR_TYPE", fd->pos, "The left or right argument type must be %s", self);
+        FAIL(c, ERR_OPERATOR_TYPE, fd->pos, "The left or right argument type must be %s", self);
 }
 
 static bool is_written_method(const Field *f) {
@@ -928,8 +928,8 @@ static void check_resolvers(Compiler *c, Decl *d, const char *self, const char *
         Type *ft = ty_follow(c, field_type(c, write));
         bool is_static = write->ast->flags & AC_STATIC;
         if (ft->k == TY_FUN && !takes_only(c, ft, is_static ? 3 : 2))
-            FAIL(c, "OPERATOR_TYPE", write->ast->pos,
-                 "Field type of resolve must be %s -> String -> T", is_static ? self : under);
+            FAIL(c, ERR_OPERATOR_TYPE, write->ast->pos, MSG_ABSTRACT_RESOLVE_TYPE,
+                 is_static ? self : under);
     }
     Field *read = d->res_read;
     if (is_written_method(read)) {
@@ -940,12 +940,11 @@ static void check_resolvers(Compiler *c, Decl *d, const char *self, const char *
         /* a static one takes `this` before the name */
         int name_index = read->ast->flags & AC_STATIC ? 1 : 0;
         if (ft->fn.n <= name_index)
-            FAIL(c, "OPERATOR_TYPE", p, "Field type of resolve must be %s -> String -> T",
-                 name_index ? self : under);
+            FAIL(c, ERR_OPERATOR_TYPE, p, MSG_ABSTRACT_RESOLVE_TYPE, name_index ? self : under);
         if (name_index && !read->ast->fn->was_macro && !may_be(c, ft->fn.a[0].t, d))
-            FAIL(c, "OPERATOR_TYPE", p, "First argument type must be %s", self);
+            FAIL(c, ERR_OPERATOR_TYPE, p, "First argument type must be %s", self);
         if (!may_be(c, ft->fn.a[name_index].t, c->t_string->i.d))
-            FAIL(c, "OPERATOR_TYPE", p, "Second argument type must be String");
+            FAIL(c, ERR_OPERATOR_TYPE, p, "Second argument type must be String");
     }
 }
 
@@ -965,7 +964,7 @@ static void check_overloads(Compiler *c, Field **fields, int n) {
                 Field *later = get_overload(f, a), *earlier = get_overload(f, b);
                 if (same_overload_args(c, earlier, field_type(c, earlier), later,
                                        field_type(c, later)))
-                    FAIL(c, "OVERLOAD", earlier->pos,
+                    FAIL(c, ERR_OVERLOAD, earlier->pos,
                          "Another overloaded field of same signature was already declared : %s",
                          f->name->s);
             }
@@ -1079,8 +1078,8 @@ static void check_overridden_vars(Compiler *c, Decl *d) {
                 if (f->kind == F_VAR)
                     recover(c, check_override_in_scope, f);
             } else if (f->flags & FF_OVERRIDE) {
-                FAIL_LATER(c, "OVERRIDE", f->pos,
-                       "Invalid modifier: override on field of class that has no parent");
+                FAIL_LATER(c, ERR_OVERRIDE, f->pos,
+                       MSG_OVERRIDE_WITHOUT_PARENT);
             }
         }
     }
@@ -1133,12 +1132,12 @@ static void check_receivers(Compiler *c) {
             if (!(m->callee->flags & FF_MOD_THIS))
                 continue;
             if (!m->v || m->v->is_final)
-                FAIL(c, "READ_ONLY", m->p, "Cannot modify abstract value of final field");
+                FAIL(c, ERR_READ_ONLY, m->p, MSG_FINAL_ABSTRACT_VALUE);
             m->v->mutated = true;
             if (!m->self || !m->caller || m->caller->flags & FF_MOD_THIS)
                 continue;
             if (m->caller->meth != M_INLINE && strcmp(m->caller->name->s, "new"))
-                FAIL(c, "ABSTRACT_TYPE", m->p,
+                FAIL(c, ERR_ABSTRACT_TYPE, m->p,
                      "Abstract 'this' value can only be modified inside an inline function. '%s' "
                      "modifies 'this'",
                      m->callee->name->s);
@@ -1259,7 +1258,7 @@ static void check_not_overridden(Compiler *c, const InlineCheck *q) {
         for (Decl *u = d; u->super && !is_subclass; u = u->super->i.d)
             is_subclass = u->super->i.d == q->f->owner;
         if (is_subclass && decl_member(c, d, q->f->name))
-            FAIL(c, "INLINE", q->p, "Cannot force inline-call to %s because it is overridden",
+            FAIL(c, ERR_INLINE, q->p, "Cannot force inline-call to %s because it is overridden",
                  q->f->name->s);
     }
 }
@@ -1271,13 +1270,13 @@ static void check_inline_request(Compiler *c, void *ud) {
         TExpr *r = find_early_return(f->expr->fn->body, true);
         if (r && r->k == X_SUPER) {
             if (strcmp(f->name->s, "new"))
-                FAIL(c, "INLINE", r->pos, "Cannot inline function containing super");
+                FAIL(c, ERR_INLINE, r->pos, MSG_INLINE_SUPER);
             return;
         }
         if (r && f->meth == M_INLINE)
-            FAIL(c, "INLINE", r->pos, "Cannot inline a not final return");
+            FAIL(c, ERR_INLINE, r->pos, MSG_INLINE_RETURN);
         if (r)
-            FAIL(c, "INLINE", q->p,
+            FAIL(c, ERR_INLINE, q->p,
                  "Function %s cannot be inlined because of a not final return", f->name->s);
     }
     if (q->virt)
@@ -1291,7 +1290,7 @@ void check_types_done(Compiler *c) {
     for (int i = 0; i < c->type_values.n; i++)
         check_type_value(c, c->type_values.v[i].d, c->type_values.v[i].p);
     if (c->abs_cycles.n)
-        FAIL(c, "RECURSIVE_TYPE", c->abs_cycles.v[0]->pos,
+        FAIL(c, ERR_RECURSIVE_TYPE, c->abs_cycles.v[0]->pos,
              "Abstract underlying type cannot be recursive");
     for (int i = 0; i < c->inline_checks.n; i++)
         recover(c, check_inline_request, &c->inline_checks.v[i]);

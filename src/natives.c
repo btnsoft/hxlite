@@ -1206,7 +1206,7 @@ static void append_text(VM *vm, BufO *b, const char *s, size_t n) {
 #define NEED_BUF                                                                                   \
     do {                                                                                           \
         if (!is_obj(a[0], O_BUF))                                                                  \
-            return vm_throw(vm, "Null Access");                                                    \
+            return vm_throw(vm, MSG_NULL_ACCESS);                                                  \
     } while (0)
 
 FN(b_size) {
@@ -1411,7 +1411,7 @@ void map_put(VM *vm, MapO *m, Value k, Value v) {
 #define NEED_MAP                                                                                   \
     do {                                                                                           \
         if (!is_obj(a[0], O_MAP))                                                                  \
-            return vm_throw(vm, "Null Access");                                                    \
+            return vm_throw(vm, MSG_NULL_ACCESS);                                                  \
     } while (0)
 /* The map and its key, a[1]. For an Int map a Float in a[1] is made an Int. */
 #define NEED_KEY                                                                                   \
@@ -1693,7 +1693,7 @@ static bool is_settable(Value target, Atom *name) {
 FN(r_set) {
     UNUSED;
     if (a[0].t == V_NULL)
-        return vm_throw(vm, "Null Access");
+        return vm_throw(vm, MSG_NULL_ACCESS);
     NEED_STR(1);
     Atom *name = str_to_atom(vm, STR(1));
     if (!is_settable(a[0], name))
@@ -1797,7 +1797,7 @@ FN(r_call) {
     NEED_ARR(2);
     int count = ARR(2)->n;
     if (count > 60)
-        return vm_throw(vm, "Too many arguments");
+        return vm_throw(vm, MSG_TOO_MANY_ARGUMENTS);
     Value args[64];
     if (count)
         copy_range(args, ARR(2), 0, count);
@@ -1980,7 +1980,7 @@ FN(t_create) {
     int count = ARR(1)->n;
     Value args[60];
     if (count > 60)
-        return vm_throw(vm, "Too many constructor arguments");
+        return vm_throw(vm, MSG_TOO_MANY_CONSTRUCTOR_ARGUMENTS);
     if (count)
         copy_range(args, ARR(1), 0, count);
     /* arrays, vectors and strings are no instances of their class */
@@ -2032,7 +2032,7 @@ static bool make_enum(VM *vm, Ctor *ctor, Value args, Value *ret) {
         return true;
     }
     if (args.t == V_NULL)
-        return vm_throw(vm, "Null Access");
+        return vm_throw(vm, MSG_NULL_ACCESS);
     /* Macro decoders consume a fixed schema. Runtime reflection instead
      * preserves the supplied argument vector, as in Haxe eval. */
     if (vm->mac) {
@@ -2057,7 +2057,7 @@ FN(t_create_enum) {
         if (!strcmp(CLS(0)->ctors[i]->name->s, STR(1)->s))
             return make_enum(vm, CLS(0)->ctors[i], a[2], ret);
     }
-    return vm_throw(vm, "Null Access");
+    return vm_throw(vm, MSG_NULL_ACCESS);
 }
 
 FN(t_create_index) {

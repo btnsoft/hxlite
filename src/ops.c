@@ -81,24 +81,24 @@ static const char *type_outline(Compiler *c, Type *t) {
 
 /* The message for one reason, and in *code its error code. */
 static const char *unify_error_text(Compiler *c, UErr *e, const char **code) {
-    *code = "TYPE_MISMATCH";
+    *code = ERR_TYPE_MISMATCH;
     switch (e->k) {
     case UE_CANNOT:
-        return hx_sprintf(c->k, "%s should be %s", ty_str(c, e->a), ty_str(c, e->b));
+        return hx_sprintf(c->k, MSG_TYPE_SHOULD_BE, ty_str(c, e->a), ty_str(c, e->b));
     case UE_NOFIELD:
-        *code = "FIELD_NOT_FOUND";
+        *code = ERR_FIELD_NOT_FOUND;
         return hx_sprintf(c->k, "%s has no field %s%s", ty_str(c, e->a), e->name->s,
                           suggest_field(c, e->a, e->name->s)->s);
     case UE_EXTRAFIELD:
-        *code = "EXTRA_FIELD";
+        *code = ERR_EXTRA_FIELD;
         return hx_sprintf(c->k, "%s has extra field %s", ty_str(c, e->a), e->name->s);
     case UE_KIND:
         return e->s;
     case UE_VISIBILITY:
-        *code = "PRIVATE_ACCESS";
+        *code = ERR_PRIVATE_ACCESS;
         return hx_sprintf(c->k, "The field %s is not public", e->name->s);
     case UE_CONSTRAINT:
-        *code = "CONSTRAINT";
+        *code = ERR_CONSTRAINT;
         return hx_sprintf(c->k, "Constraint check failure for %s", e->s);
     case UE_NOTOPT:
         return hx_sprintf(c->k, "Optional attribute of parameter %s differs", e->name->s);
@@ -174,7 +174,7 @@ static void wrap_outlines(Compiler *c, const UErr *way, Type *a, Type *b, const 
  * the way to it. */
 char *unify_message(Compiler *c, const char **code) {
     c->pr_monos.n = 0;
-    *code = "TYPE_MISMATCH";
+    *code = ERR_TYPE_MISMATCH;
     if (!c->ue.n)
         return hx_sprintf(c->k, "Types cannot be unified");
 
@@ -543,8 +543,8 @@ static TExpr *apply_macro_cast(Compiler *c, TExpr *e, Type *t, Field *f, Pos p) 
     MacroCast mc = {f, &args, t, p, NULL};
     if (!attempt(c, try_macro_cast, &mc)) {
         const char *code = c->k->diag.code;
-        if (strcmp(code, "TYPE_MISMATCH") && strcmp(code, "EXTRA_FIELD") &&
-            strcmp(code, "MISSING_FIELD"))
+        if (strcmp(code, ERR_TYPE_MISMATCH) && strcmp(code, ERR_EXTRA_FIELD) &&
+            strcmp(code, ERR_MISSING_FIELD))
             hx_rethrow(c->k);
         c->cast_fields.n = 0;
         c->ue.n = 0;
@@ -568,7 +568,7 @@ static Type *conversion_type(Compiler *c, Field *f, Type *from, Type *to) {
 static TExpr *apply_cast(Compiler *c, TExpr *e, Type *t, CastHit *h, Pos p) {
     Field *f = h->f;
     if (is_cast_active(c, f))
-        FAIL(c, "RECURSIVE_CAST", p, "Recursive implicit cast");
+        FAIL(c, ERR_RECURSIVE_CAST, p, "Recursive implicit cast");
     int depth = c->cast_fields.n;
     VPUSH(CA(c), &c->cast_fields, f);
     TExpr *r;
@@ -955,10 +955,10 @@ Type *min_type(Compiler *c, TExpr **el, int n, Pos p, bool array) {
     if (c->untyped)
         return c->t_dyn;
     if (!bad)
-        FAIL(c, "INFERENCE", n > 1 ? el[1]->pos : p,
+        FAIL(c, ERR_INFERENCE, n > 1 ? el[1]->pos : p,
              "Could not determine common type, please add a type-hint");
     if (array)
-        FAIL(c, "INFERENCE", bad->pos,
+        FAIL(c, ERR_INFERENCE, bad->pos,
              "Arrays of mixed types are only allowed if the type is forced to Array<Dynamic>");
     ty_unify(c, bad->t, want); /* records the reason for the message */
     unify_fail(c, bad->t, want, bad->pos);
@@ -1216,7 +1216,7 @@ TExpr *to_string(Compiler *c, TExpr *e) {
 /* what is "add" or "compare". */
 static _Noreturn void fail_operands(Compiler *c, const char *what, TExpr *a, TExpr *b, Pos p) {
     c->pr_monos.n = 0;
-    const char *code = what[0] == 'c' ? "TYPE_MISMATCH" : "OPERATOR_TYPE";
+    const char *code = what[0] == 'c' ? ERR_TYPE_MISMATCH : ERR_OPERATOR_TYPE;
     const char *left = ty_str(c, a->t); /* before the right one: unknown types are numbered */
     FAIL(c, code, p, "Cannot %s %s and %s", what, left, ty_str(c, b->t));
 }
@@ -1379,14 +1379,14 @@ static void try_compare_types(Compiler *c, void *ud) {
  * first. */
 static TExpr *make_equality(Compiler *c, int op, TExpr *a, TExpr *b, Pos p) {
     if (is_void(c, a->t) || is_void(c, b->t))
-        FAIL(c, "OPERATOR_TYPE", p, "Cannot compare Void");
+        FAIL(c, ERR_OPERATOR_TYPE, p, "Cannot compare Void");
     CmpTry x = {a, b->t};
     if (attempt(c, try_compare_types, &x))
         a = x.e;
     else
         b = coerce(c, b, a->t, p);
     if (a->k != X_NULL && b->k != X_NULL && (has_ctor_args(c, a->t) || has_ctor_args(c, b->t)))
-        warn(c, c->sc, "WUnsafeEnumEquality", p,
+        warn(c, c->sc, WARN_UNSAFE_ENUM_EQUALITY, p,
              "Equality operations on this enum might lead to unexpected results because some constructors have arguments");
     return tx_binop(c, op, a, b, c->t_bool, p);
 }
@@ -1459,11 +1459,11 @@ static TExpr *make_builtin_binop(Compiler *c, int op, TExpr *a, TExpr *b, Pos p)
     case OP_INTERVAL:
         return make_interval(c, a, b, p);
     case OP_ARROW:
-        FAIL(c, "PARSE_UNEXPECTED", p, "Unexpected =>");
+        FAIL(c, ERR_PARSE_UNEXPECTED, p, "Unexpected =>");
     case OP_IN:
-        FAIL(c, "PARSE_UNEXPECTED", p, "Unexpected in");
+        FAIL(c, ERR_PARSE_UNEXPECTED, p, "Unexpected in");
     default:
-        FAIL(c, "UNSUPPORTED", p, "Unsupported operator %s", op_str(op));
+        FAIL(c, ERR_UNSUPPORTED, p, "Unsupported operator %s", op_str(op));
     }
     return tx_binop(c, op, a, b, t, p);
 }
@@ -1509,7 +1509,7 @@ static void try_operands(Compiler *c, void *ud) {
     }
     /* "x == null" only calls an operator that asks for a nullable value */
     if (o->is_eq && (is_unwanted_null(c, o->b, o->t2) || is_unwanted_null(c, o->a, o->t1)))
-        FAIL(c, "TYPE_MISMATCH", o->a->pos, "null");
+        FAIL(c, ERR_TYPE_MISMATCH, o->a->pos, "null");
 }
 
 /* An operator without a body stands for the built-in one on what the abstract stands for. */
@@ -1525,7 +1525,7 @@ static TExpr *apply_native_operator(Compiler *c, const Decl *d, int op, const Op
         return tx_binop(c, op, a, b, ret, p);
     TExpr *r = make_builtin_binop(c, op, a, b, p);
     if (!ty_unify_quiet(c, ret, r->t) && !ty_eq(c, ty_under(c, ret), r->t, EQ_STRICT))
-        FAIL(c, "TYPE_MISMATCH", p,
+        FAIL(c, ERR_TYPE_MISMATCH, p,
              "The result of this operation (%s) is not compatible with declared return type %s",
              ty_str(c, r->t), ty_str(c, ret));
     r->t = ret;
@@ -1622,7 +1622,7 @@ static bool try_overload_in(Compiler *c, int op, bool assign_form, TExpr *a, TEx
             if (!(d->flags & DF_STD)) {
                 type_field_body(c, f);
                 if (f->body == BODY_TYPING || (!external && d->flags & DF_EXTERN && !f->expr))
-                    FAIL(c, "ABSTRACT_OPERATOR", p, "Recursive operator method");
+                    FAIL(c, ERR_ABSTRACT_OPERATOR, p, "Recursive operator method");
             }
             *out = call_operator(c, at, f, &t, swap, ft->fn.ret, p);
             *assigns = !assign_form;
@@ -1792,7 +1792,7 @@ static bool try_self_assigning(Compiler *c, int op, const Acc *a, Expr *right, P
         TExpr *b = type_expr(c, right, WVAL);
         if (try_overloads(c, op, true, a->e, b, p, out, &assigns) && !assigns)
             return true;
-        FAIL(c, "READ_ONLY", p, "This expression cannot be accessed for writing");
+        FAIL(c, ERR_READ_ONLY, p, MSG_NOT_WRITABLE);
     }
     return false;
 }
@@ -1878,7 +1878,7 @@ static TExpr *assign_with_call(Compiler *c, int op, Acc *a, Expr *right, Temps *
     Acc get = *a;
     if (get.k == A_RESOLVE) {
         if (!get.od->res_read)
-            FAIL(c, "READ_ONLY", p, "This expression cannot be accessed for reading");
+            FAIL(c, ERR_READ_ONLY, p, MSG_NOT_READABLE);
         get = field_access(c, a->e, a->name, a->p, a->npos, MODE_GET);
     }
     TExpr *cur = acc_get(c, &get, WVAL);
@@ -1894,12 +1894,12 @@ static TExpr *type_compound_assign(Compiler *c, Expr *e, WithType w) {
     int op = e->op & ~OP_ASSIGN_OP;
     Pos p = e->pos;
     if (op == OP_BOOL_AND || op == OP_BOOL_OR)
-        FAIL(c, "UNSUPPORTED", p, "The operators ||= and &&= are not supported");
+        FAIL(c, ERR_UNSUPPORTED, p, "The operators ||= and &&= are not supported");
     Acc a = type_target(c, e, w);
     if (a.k == A_EXPR && a.e->k == X_TYPE) { /* the operation is looked at first */
         TExpr *b = type_expr(c, e->b, WVAL);
         make_builtin_binop(c, op, a.e, b, p);
-        FAIL(c, "ASSIGN_TARGET", a.e->pos, "Invalid assign");
+        FAIL(c, ERR_ASSIGN_TARGET, a.e->pos, MSG_INVALID_ASSIGN);
     }
     TExpr *r;
     if (try_self_assigning(c, op, &a, e->b, p, &r))
@@ -2048,10 +2048,9 @@ TExpr *type_binop(Compiler *c, Expr *e, WithType w) {
     TExpr *a = type_expr(c, e->a, expected);
     TExpr *b = type_expr(c, e->b, rhs_expected_type(e->op, a, expected));
     if (a->k == X_SUPER || b->k == X_SUPER)
-        FAIL(c, "INVALID_VALUE", p, "Cannot use super as value");
+        FAIL(c, ERR_INVALID_VALUE, p, MSG_SUPER_AS_VALUE);
     if (a->k == X_VAR || b->k == X_VAR)
-        FAIL(c, "INVALID_VALUE", a->k == X_VAR ? a->pos : b->pos,
-             "Cannot use this expression as value");
+        FAIL(c, ERR_INVALID_VALUE, a->k == X_VAR ? a->pos : b->pos, MSG_EXPRESSION_AS_VALUE);
     if (e->op == OP_ADD && (is_string(c, a->t) || is_string(c, b->t))) {
         check_value(c, a);
         check_value(c, b);
@@ -2128,7 +2127,7 @@ static TExpr *type_plain_unop(Compiler *c, Expr *e) {
     if (try_unary_overload(c, op, e->flag, a, p, &r))
         return r;
     if (op == OP_NOT && e->flag)
-        FAIL(c, "PARSE_UNEXPECTED", p, "Postfix ! is not supported");
+        FAIL(c, ERR_PARSE_UNEXPECTED, p, "Postfix ! is not supported");
     Type *t;
     if (op == OP_NOT) {
         unify_or_fail(c, a->t, c->t_bool, a->pos);
@@ -2214,7 +2213,7 @@ TExpr *type_unop(Compiler *c, Expr *e, WithType w) {
     Pos p = e->pos;
     int op = e->op;
     if (op == OP_SPREAD)
-        FAIL(c, "PARSE_UNEXPECTED", p,
+        FAIL(c, ERR_PARSE_UNEXPECTED, p,
              "Spread unary operator is only allowed for unpacking the last argument in a call with rest arguments");
     if (op == OP_NOT || op == OP_NEG || op == OP_NEGBITS)
         return type_plain_unop(c, e);

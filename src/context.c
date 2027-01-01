@@ -138,7 +138,7 @@ static _Noreturn void raise_exc(Mac *m, Compiler *c, Pos p) {
         Pos at = un_pos(fget(m, e, "pos"), p);
         /* forwarding the text of a caught compiler error keeps its category */
         const bool forwarded = m->last.msg && !strcmp(m->last.msg, msg);
-        const char *code = forwarded ? hx_sprintf(c->k, "%s", m->last.code) : "MACRO_CONTEXT";
+        const char *code = forwarded ? hx_sprintf(c->k, "%s", m->last.code) : ERR_MACRO_CONTEXT;
         vm->gc_off = gc;
         FAIL(c, code, at, "%s", msg);
     }
@@ -146,7 +146,7 @@ static _Noreturn void raise_exc(Mac *m, Compiler *c, Pos p) {
         m->main->vm->exiting = true;
         m->main->vm->exit_code = vm->exit_code;
         vm->gc_off = gc;
-        FAIL(c, "EXIT", p, "Compilation ended by Sys.exit(%d)", vm->exit_code);
+        FAIL(c, ERR_EXIT, p, "Compilation ended by Sys.exit(%d)", vm->exit_code);
     }
 
     /* to_str() may run code of the script, which changes where the last exception was */
@@ -155,7 +155,7 @@ static _Noreturn void raise_exc(Mac *m, Compiler *c, Pos p) {
     bool ok = to_str(vm, e, &text);
     vm->exc = NULLV;
     vm->gc_off = gc;
-    FAIL(c, "MACRO_CONTEXT", p, "Uncaught exception %s", ok ? text->s : "?");
+    FAIL(c, ERR_MACRO_CONTEXT, p, "Uncaught exception %s", ok ? text->s : "?");
 }
 
 /* new haxe.macro.Error(message, pos). False when the constructor has thrown. */
@@ -188,12 +188,12 @@ static void run_service(Compiler *c, void *ud) {
 /* Error codes "THROW" and "THROW:X" mark what is not a matter of the program but of the call. The
  * script gets a plain exception; X is the category should the text be reported after all. */
 static bool is_plain_exception(const Diag *d) {
-    return !strncmp(d->code, "THROW", 5);
+    return !strncmp(d->code, ERR_THROW, 5);
 }
 
 static void drop_throw_prefix(Diag *d) {
     char category[sizeof d->code];
-    snprintf(category, sizeof category, "%s", d->code[5] ? d->code + 6 : "MACRO_CONTEXT");
+    snprintf(category, sizeof category, "%s", d->code[5] ? d->code + 6 : ERR_MACRO_CONTEXT);
     memcpy(d->code, category, sizeof category);
 }
 
@@ -220,7 +220,7 @@ static void throw_last_error(Mac *m) {
 static bool guard_service(VM *vm, Service fn, Value *a, int n, Value *ret) {
     Mac *m = vm->mac;
     if (!m)
-        return vm_throw(vm, "The compiler can only be asked while a macro runs");
+        return vm_throw(vm, MSG_MACRO_NOT_RUNNING);
     Compiler *c = m->cur->c;
     ServiceCall call = {.m = m, .fn = fn, .n = n < 8 ? n : 8};
     memcpy(call.a, a, sizeof *a * (size_t)call.n);
@@ -483,7 +483,7 @@ API(meta_add) {
     USE;
     Meta **list = meta_place(a[0]), *q = ANEW(CA(C), Meta);
     if (!is_obj(a[1], O_STR))
-        FAIL(C, "MACRO_CONTEXT", m->cur->pos, "Invalid metadata name");
+        FAIL(C, ERR_MACRO_CONTEXT, m->cur->pos, "Invalid metadata name");
     q->name = str_to_atom(m->vm, AS(Str, a[1]));
     q->pos = un_pos(a[3], m->cur->pos);
     if (is_obj(a[2], O_ARR)) {
@@ -2482,7 +2482,7 @@ API(field_expr_val) {
  * in it, or made the value itself. */
 static TExpr *tx_origin(Mac *m, Value v) {
     if (!is_obj(v, O_ANON))
-        FAIL(C, "MACRO_CONTEXT", m->cur->pos, "Invalid expression");
+        FAIL(C, ERR_MACRO_CONTEXT, m->cur->pos, MSG_INVALID_EXPRESSION);
     Value pos = fget(m, v, "pos"), def = fget(m, v, "expr");
     if (!is_obj(pos, O_HANDLE) || !is_obj(def, O_ENUM))
         return NULL;
@@ -2499,14 +2499,14 @@ static Handle *ref_handle(Mac *m, Value v) {
     Value get = fget(m, v, "get");
     if (is_obj(get, O_FUNC) && AS(FuncO, get)->bound && is_obj(AS(FuncO, get)->self, O_HANDLE))
         return AS(Handle, AS(FuncO, get)->self);
-    FAIL(C, "MACRO_CONTEXT", m->cur->pos, "Invalid type reference");
+    FAIL(C, ERR_MACRO_CONTEXT, m->cur->pos, "Invalid type reference");
 }
 
 /* haxe.macro.Type back to a type of the compiler, the inverse of type_val(). */
 static Type *un_type(Mac *m, Value v) {
     Compiler *c = C;
     if (!is_obj(v, O_ENUM))
-        FAIL(c, "THROW", m->cur->pos, "Null Access");
+        FAIL(c, ERR_THROW, m->cur->pos, MSG_NULL_ACCESS);
     EnumV *e = AS(EnumV, v);
     const char *kind = e->c->name->s;
     if (!strcmp(kind, "TMono") || !strcmp(kind, "TAnonymous"))
@@ -2551,7 +2551,7 @@ static Type *un_type(Mac *m, Value v) {
         return t;
     }
     if (n != d->params.n)
-        FAIL(c, "TYPE_PARAMS", m->cur->pos, "Invalid number of type parameters for %s",
+        FAIL(c, ERR_TYPE_PARAMS, m->cur->pos, "Invalid number of type parameters for %s",
              decl_str(d));
     Type **args = arena_alloc(CA(c), sizeof *args * (size_t)(n + 1));
     for (int i = 0; i < n; i++)
@@ -2563,13 +2563,13 @@ static Type *un_type(Mac *m, Value v) {
 
 static Atom *need_str(Mac *m, Value v) {
     if (!is_obj(v, O_STR))
-        FAIL(C, "THROW", m->cur->pos, "Null Access");
+        FAIL(C, ERR_THROW, m->cur->pos, MSG_NULL_ACCESS);
     return str_to_atom(m->vm, AS(Str, v));
 }
 
 static Pos need_pos(Mac *m, Value v) {
     if (!is_obj(v, O_HANDLE) || AS(Handle, v)->tag != H_POS)
-        FAIL(C, "THROW", m->cur->pos, "Invalid expression");
+        FAIL(C, ERR_THROW, m->cur->pos, MSG_INVALID_EXPRESSION);
     return un_pos(v, m->cur->pos);
 }
 
@@ -2580,11 +2580,11 @@ static bool ctx_error(VM *vm, Value *a, int n, Value *r) {
     (void)r;
     Mac *m = vm->mac;
     if (!m)
-        return vm_throw(vm, "The compiler can only be asked while a macro runs");
+        return vm_throw(vm, MSG_MACRO_NOT_RUNNING);
     if (a[0].t == V_NULL)
-        return vm_throw(vm, "Null Access");
+        return vm_throw(vm, MSG_NULL_ACCESS);
     if (n > 1 && a[1].t == V_NULL)
-        return vm_throw(vm, "Invalid expression");
+        return vm_throw(vm, MSG_INVALID_EXPRESSION);
     vm->hard = true;
     bool gc = vm->gc_off;
     vm->gc_off = true;
@@ -2604,7 +2604,7 @@ static bool ctx_report_error(VM *vm, Value *a, int n, Value *r) {
     Core *k = m->cur->c->k;
     Str *s = is_obj(a[0], O_STR) ? AS(Str, a[0]) : NULL;
     const Diag error = {.set = true,
-                        .code = "MACRO_CONTEXT",
+                        .code = ERR_MACRO_CONTEXT,
                         .pos = n > 1 ? un_pos(a[1], m->cur->pos) : m->cur->pos,
                         .msg = s ? arena_strndup(&k->arena, s->s, s->len) : (char *)""};
     add_errors(k, &k->errors, &error);
@@ -2946,11 +2946,11 @@ static void check_module_name(Mac *m, Atom *path, Pos p) {
     const char *dot = strrchr(path->s, '.');
     const char *name = dot ? dot + 1 : path->s;
     if (!*name)
-        FAIL(C, "PARSE_IDENTIFIER", p,
+        FAIL(C, ERR_PARSE_IDENTIFIER, p,
              "Module \"%s\" does not have a valid name. Module name must not be empty.", path->s);
     for (const char *t = path->s; t < name; t++) {
         if (*t != '.' && *t != '_' && !is_letter(*t) && !is_digit(*t))
-            FAIL(C, "PARSE_IDENTIFIER", p,
+            FAIL(C, ERR_PARSE_IDENTIFIER, p,
                  "\"%.*s\" is not a valid package name:\nInvalid character: %c",
                  (int)(name - path->s - 1), path->s, *t);
     }
@@ -2959,11 +2959,11 @@ static void check_module_name(Mac *m, Atom *path, Pos p) {
     for (const char *t = name; *t; t++)
         ok = ok && (*t == '_' || is_letter(*t) || is_digit(*t));
     if (!ok)
-        FAIL(C, "PARSE_IDENTIFIER", p,
+        FAIL(C, ERR_PARSE_IDENTIFIER, p,
              "Module \"%s\" does not have a valid name. \"%s\" is not a valid module name.",
              path->s, name);
     if (*name >= 'a' && *name <= 'z')
-        FAIL(C, "PARSE_IDENTIFIER", p,
+        FAIL(C, ERR_PARSE_IDENTIFIER, p,
              "Module \"%s\" does not have a valid name. "
              "Module name should start with an uppercase letter: \"%s\"",
              path->s, name);
@@ -3024,7 +3024,7 @@ API(ctx_get_type) {
         before--;
     bool sub = before && *before >= 'A' && *before <= 'Z';
     if (!full->len || (dot && !dot[1] && !sub))
-        FAIL(c, "THROW:PARSE_IDENTIFIER", p, "Empty module name is not allowed");
+        FAIL(c, ERR_THROW_AS(ERR_PARSE_IDENTIFIER), p, "Empty module name is not allowed");
     Atom *path = sub ? atom_n(c->at, full->s, (size_t)(dot - full->s)) : full;
     Atom *name = dot ? ATOM(c, dot + 1) : full;
     const bool in_module = c->sc && c->sc->mod;
@@ -3049,9 +3049,8 @@ API(ctx_get_type) {
     }
     if (!d) {
         if (mod)
-            FAIL(c, "TYPE_NOT_FOUND", p, "Module %s does not define type %s", mod->path->s,
-                 name->s);
-        FAIL(c, "THROW:TYPE_NOT_FOUND", p, "Type not found '%s'", full->s);
+            FAIL(c, ERR_TYPE_NOT_FOUND, p, MSG_MODULE_LACKS_TYPE, mod->path->s, name->s);
+        FAIL(c, ERR_THROW_AS(ERR_TYPE_NOT_FOUND), p, "Type not found '%s'", full->s);
     }
     ensure(c, d, PH_HEADER);
     *r = type_val(m, inst_params(c, &d->params, d->self, NULL));
@@ -3089,7 +3088,7 @@ API(type_module) {
         return;
     }
     if (t->k != TY_INST || t->i.d->k == D_PARAM)
-        FAIL(C, "MACRO_CONTEXT", m->cur->pos, "Cannot convert this type to a module type");
+        FAIL(C, ERR_MACRO_CONTEXT, m->cur->pos, "Cannot convert this type to a module type");
     *r = module_type(m, t->i.d);
 }
 
@@ -3126,7 +3125,7 @@ static Value parse_text(Mac *m, Value *a, bool within) {
     Atom *text = need_str(m, a[0]);
     Pos p = need_pos(m, a[1]);
     if (!text->len)
-        FAIL(C, "THROW", p, "Invalid expression");
+        FAIL(C, ERR_THROW, p, MSG_INVALID_EXPRESSION);
     SrcFile *f = src_new(CA(C), p.f ? p.f->path : "?", text->s, text->len);
     if (within && p.f && p.f->blank) {
         /* the lines of an unknown file are those read here: fill its text up to them */
@@ -3276,7 +3275,7 @@ API(ctx_declares_final) {
 API(type_var_name) {
     USE;
     if (!is_obj(a[0], O_ANON))
-        FAIL(C, "THROW", m->cur->pos, "Null Access");
+        FAIL(C, ERR_THROW, m->cur->pos, MSG_NULL_ACCESS);
     /* the metadata lies in the variable itself, so its place leads there */
     Handle *h = ref_handle(m, fget(m, a[0], "meta"));
     Var *v = (void *)((char *)h->p - offsetof(Var, meta));
@@ -3386,7 +3385,7 @@ API(ctx_end_imports) {
 API(ctx_resolve) {
     USE;
     if (a[0].t == V_NULL)
-        FAIL(C, "THROW", m->cur->pos, "Null Access");
+        FAIL(C, ERR_THROW, m->cur->pos, MSG_NULL_ACCESS);
     Pos p = need_pos(m, a[1]);
     CType *t = un_ctype(m, a[0], p);
     Scope *s = C->sc;
@@ -3489,7 +3488,7 @@ API(ctx_apply) {
     Arr *from = is_obj(a[1], O_ARR) ? AS(Arr, a[1]) : NULL;
     Arr *to = is_obj(a[2], O_ARR) ? AS(Arr, a[2]) : NULL;
     if (!from || !to || from->n != to->n)
-        FAIL(c, "MACRO_CONTEXT", m->cur->pos, "%s is not applicable", "Type parameters");
+        FAIL(c, ERR_MACRO_CONTEXT, m->cur->pos, "%s is not applicable", "Type parameters");
     Type **types = arena_alloc(CA(c), sizeof *types * (size_t)(from->n + 1));
     for (int i = 0; i < from->n; i++) {
         TParam param = {0};
@@ -3644,7 +3643,7 @@ API(ctx_resolve_path) {
         *r = str(m, C->found_at ? C->found_at : name->s);
         return;
     }
-    FAIL(C, "THROW", m->cur->pos, "File not found '%s'", name->s);
+    FAIL(C, ERR_THROW, m->cur->pos, "File not found '%s'", name->s);
 }
 
 /* The folders searched for modules, the one searched first at the front. */
@@ -3775,7 +3774,7 @@ API(ctx_add_resource) {
     Atom *name = need_str(m, a[0]);
     BytesO *data = is_obj(a[1], O_BYTES) ? AS(BytesO, a[1]) : NULL;
     if (!data)
-        FAIL(C, "MACRO_CONTEXT", m->cur->pos, "Invalid resource data");
+        FAIL(C, ERR_MACRO_CONTEXT, m->cur->pos, "Invalid resource data");
     resource_store(m->main->vm, name->s, data->b, data->n);
 }
 
@@ -4327,8 +4326,9 @@ static Value convert_constant(Mac *m, Compiler *c, const TArg *param, Expr *e) {
     if (!constant_value(m, e, &v)) {
         if (expected->k == TY_INST && expected->i.d == mc->d_any)
             return NULLV; /* as in Haxe */
-        FAIL(c, "TYPE_MISMATCH", e->pos, "haxe.macro.Expr should be %s\nFor function argument '%s'",
-             ty_str(mc, param->t), param->name ? param->name->s : "");
+        FAIL(c, ERR_TYPE_MISMATCH, e->pos,
+             "haxe.macro.Expr should be %s\nFor function argument '%s'", ty_str(mc, param->t),
+             param->name ? param->name->s : "");
     }
     check_constant(mc, e, param->t);
     return v;
@@ -4390,8 +4390,8 @@ static Value convert_argument(Mac *m, Compiler *c, const TArg *param, Expr *e, b
         if (may_name || constant_value(m, plain_literal(c, e), &v))
             return convert_constant(m, c, param, e);
         if (e->k == E_IDENT)
-            FAIL(c, "NAME_UNKNOWN", e->pos, "Unknown identifier : %s", e->name->s);
-        FAIL(c, "MACRO_CONTEXT", e->pos, "Argument should be a constant");
+            FAIL(c, ERR_NAME_UNKNOWN, e->pos, MSG_UNKNOWN_IDENTIFIER, e->name->s);
+        FAIL(c, ERR_MACRO_CONTEXT, e->pos, "Argument should be a constant");
     }
     if (is_expr_type(m->mc, param->t))
         return convert_syntax(m, c, param, e, p);
@@ -4463,7 +4463,7 @@ static Value *convert_arguments(Mac *m, Compiler *c, Field *f, ExprVec *args, TE
         }
         const bool wants_syntax = !data && is_expr_type(mc, param->t);
         if (!param->opt)
-            FAIL(c, "CALL_ARITY", p, "Not enough arguments, expected %s:%s",
+            FAIL(c, ERR_CALL_ARITY, p, "Not enough arguments, expected %s:%s",
                  param->name ? param->name->s : "",
                  wants_syntax ? "Dynamic" : ty_str(mc, param->t));
         if (wants_syntax)
@@ -4472,7 +4472,7 @@ static Value *convert_arguments(Mac *m, Compiler *c, Field *f, ExprVec *args, TE
             v[i] = NULLV;
     }
     if (next < all.n)
-        FAIL(c, "CALL_ARITY", all.v[next]->pos, "Too many arguments");
+        FAIL(c, ERR_CALL_ARITY, all.v[next]->pos, MSG_TOO_MANY_ARGUMENTS);
     *count = n;
     return v;
 }
@@ -4495,7 +4495,7 @@ static void leave_macro(Mac *m, MacCtx *x, bool gc) {
 static Value enter_macro(Mac *m, MacCtx *x, Field *f, Value *a, int n) {
     VM *vm = m->vm;
     if (m->depth > MAX_RUNNING)
-        FAIL(x->c, "LIMIT", x->pos, "Too many nested macro calls");
+        FAIL(x->c, ERR_LIMIT, x->pos, MSG_MACRO_TOO_DEEP);
     /* the module of the macro is complete before anything in it runs */
     if (f->owner && !(f->owner->flags & DF_STD)) {
         for (int i = 0; i < f->owner->mod->types.n; i++)
@@ -4647,10 +4647,10 @@ Expr *macro_expand(Compiler *c, Field *f, ExprVec *args, TExpr *this_e, WithType
         ensure(m->mc, d, PH_FIELDS);
     Field *g = d ? decl_static(m->mc, d, f->name) : NULL; /* the twin of f */
     if (!g)
-        FAIL(c, "MACRO_CONTEXT", p, "%s.%s is not available to macros", f->owner->path->s,
+        FAIL(c, ERR_MACRO_CONTEXT, p, "%s.%s is not available to macros", f->owner->path->s,
              f->name->s);
     if (!g->ast->fn->body)
-        FAIL(c, "MACRO_CONTEXT", p, "Macro function %s has no body", f->name->s);
+        FAIL(c, ERR_MACRO_CONTEXT, p, "Macro function %s has no body", f->name->s);
     type_class(m->mc, d);
 
     bool gc = m->vm->gc_off;
@@ -4669,7 +4669,7 @@ Expr *macro_expand(Compiler *c, Field *f, ExprVec *args, TExpr *this_e, WithType
 /* The answer is typed in place of the call, which may expand further macros. */
 TExpr *macro_call(Compiler *c, Field *f, ExprVec *args, TExpr *this_e, WithType w, Pos p) {
     if (++c->macro_depth > 200)
-        FAIL(c, "LIMIT", p, "Too many nested macro calls");
+        FAIL(c, ERR_LIMIT, p, MSG_MACRO_TOO_DEEP);
     if (c->mac)
         before_typing(c->mac);
     TExpr *r = type_expr(c, macro_expand(c, f, args, this_e, w, p), w);
@@ -4687,8 +4687,8 @@ static int split_call_path(Compiler *c, Expr *call, const MacCtx *x, Pos at, Exp
     for (Expr *q = call->a;; q = q->a) {
         if ((q->k != E_FIELD && q->k != E_IDENT) || n == MAX_CALL_PATH) {
             if (x->build)
-                FAIL(c, "MACRO_CONTEXT", q->pos, "Build call parameter must be a class path");
-            FAIL(c, "MACRO_CONTEXT", at, "Invalid macro call");
+                FAIL(c, ERR_MACRO_CONTEXT, q->pos, "Build call parameter must be a class path");
+            FAIL(c, ERR_MACRO_CONTEXT, at, MSG_MACRO_CALL);
         }
         parts[n++] = q;
         if (q->k == E_IDENT)
@@ -4743,7 +4743,7 @@ static Decl *load_call_host(Mac *m, Compiler *c, Expr *const *parts, int n, Pos 
     }
     Module *mod = load_module(mc, path, at, false);
     if (!mod)
-        FAIL(c, "TYPE_NOT_FOUND", at, "Type not found : %s", path->s);
+        FAIL(c, ERR_TYPE_NOT_FOUND, at, MSG_TYPE_NOT_FOUND, path->s);
 
     if (!sub && path == whole && mod->statics) {
         ensure(mc, mod->statics, PH_FIELDS);
@@ -4752,9 +4752,9 @@ static Decl *load_call_host(Mac *m, Compiler *c, Expr *const *parts, int n, Pos 
     }
     Decl *d = find_module_type(mod, name);
     if (!d || d->flags & DF_PRIVATE)
-        FAIL(c, "TYPE_NOT_FOUND", at, "Module %s does not define type %s", mod->path->s, name->s);
+        FAIL(c, ERR_TYPE_NOT_FOUND, at, MSG_MODULE_LACKS_TYPE, mod->path->s, name->s);
     if (d->k != D_CLASS && d->k != D_INTERFACE)
-        FAIL(c, "MACRO_CONTEXT", at, "Macro should be called on a class");
+        FAIL(c, ERR_MACRO_CONTEXT, at, "Macro should be called on a class");
     return d;
 }
 
@@ -4763,7 +4763,7 @@ static Decl *load_call_host(Mac *m, Compiler *c, Expr *const *parts, int n, Pos 
 static Value build_call(Mac *m, Compiler *c, Expr *e, MacCtx *x, Pos at) {
     Compiler *mc = m->mc;
     if (e->k != E_CALL)
-        FAIL(c, "MACRO_CONTEXT", at, "Invalid build parameters");
+        FAIL(c, ERR_MACRO_CONTEXT, at, MSG_MACRO_BUILD_PARAMS);
     Expr *parts[MAX_CALL_PATH];
     int n = split_call_path(c, e, x, at, parts);
 
@@ -4772,7 +4772,7 @@ static Value build_call(Mac *m, Compiler *c, Expr *e, MacCtx *x, Pos at) {
     if (n == 1) {
         Field *visible = find_visible_static(c, x, e->a->name);
         if (!visible || !visible->owner)
-            FAIL(c, "MACRO_CONTEXT", at, x->used ? "Invalid macro call" : "Invalid macro path");
+            FAIL(c, ERR_MACRO_CONTEXT, at, x->used ? MSG_MACRO_CALL : MSG_MACRO_PATH);
         whole = ATOM(mc, visible->owner->path->s);
         host = load_macro_twin(m, visible->owner, at);
     } else {
@@ -4780,13 +4780,13 @@ static Value build_call(Mac *m, Compiler *c, Expr *e, MacCtx *x, Pos at) {
         host = load_call_host(m, c, parts, n, at);
     }
     if (!host)
-        FAIL(c, "MACRO_CONTEXT", at, "Invalid macro path");
+        FAIL(c, ERR_MACRO_CONTEXT, at, MSG_MACRO_PATH);
     if (host->mod)
         module_want(mc, host->mod);
     ensure(mc, host, PH_FIELDS);
     Field *f = decl_static(mc, host, parts[0]->name);
     if (!f || f->kind != F_METHOD)
-        FAIL(c, "FIELD_NOT_FOUND", at, "Method %s not found on class %s", parts[0]->name->s,
+        FAIL(c, ERR_FIELD_NOT_FOUND, at, "Method %s not found on class %s", parts[0]->name->s,
              whole->s);
 
     /* what is not announced as fields is refused before anything runs */
@@ -4838,9 +4838,9 @@ static TypeDecl *built_decl(Mac *m, Compiler *c, Decl *d, Value answer, Pos p) {
  * variables of the code whose typing led here. An answer of null changes nothing. */
 static void run_build(Compiler *c, Decl *d, Meta *b, Scope *s) {
     if (b->params.n != 1 || b->params.v[0]->k != E_CALL)
-        FAIL(c, "MACRO_CONTEXT", b->pos, "Invalid build parameters");
+        FAIL(c, ERR_MACRO_CONTEXT, b->pos, MSG_MACRO_BUILD_PARAMS);
     if (c->is_macro)
-        FAIL(c, "MACRO_CONTEXT", b->pos,
+        FAIL(c, ERR_MACRO_CONTEXT, b->pos,
              "You cannot use @:build inside a macro : "
              "make sure that your type is not used in macro");
     Mac *m = mac_get(c);
@@ -4891,7 +4891,7 @@ void macro_init(Compiler *c, const char *call) {
     Pos p = {f, 0, 0};
     Expr *e = parse_expr_string(c->k, f, c->defs, 0, false);
     if (e->k != E_CALL || (e->a->k != E_IDENT && e->a->k != E_FIELD))
-        FAIL(c, "MACRO_CONTEXT", p, "Invalid macro call");
+        FAIL(c, ERR_MACRO_CONTEXT, p, MSG_MACRO_CALL);
     Mac *m = mac_get(c);
     if (e->a->k == E_IDENT)
         e->a = compiler_function(c, e->a->name, p);
@@ -4995,7 +4995,7 @@ static Type *run_type_macro(Compiler *c, Expr *call, MacCtx *x, Scope *s) {
 /* MacroType<[Builder.make(...)]> uses the scope of the call. */
 Type *macro_type_call(Compiler *c, Decl *d, Expr *arg, Scope *s, Pos p) {
     if (!arg || arg->k != E_ARRAYDECL || arg->args.n != 1 || arg->args.v[0]->k != E_CALL)
-        FAIL(c, "MACRO_CONTEXT", p, "MacroType requires a single expression call parameter");
+        FAIL(c, ERR_MACRO_CONTEXT, p, "MacroType requires a single expression call parameter");
     MacCtx x = {.c = c, .pos = p, .used = d, .nrest = -1, .args = c->new_args};
     return run_type_macro(c, arg->args.v[0], &x, s);
 }
@@ -5003,10 +5003,10 @@ Type *macro_type_call(Compiler *c, Decl *d, Expr *arg, Scope *s, Pos p) {
 Type *macro_generic(Compiler *c, Decl *d, Type *t, Type **rest, int nrest, Scope *s, Pos p) {
     Meta *b = meta_find(d->meta, ":genericBuild");
     if (!b)
-        FAIL(c, "MACRO_CONTEXT", p, "%s is missing @:genericBuild meta. Was it removed by a macro?",
-             d->name->s);
+        FAIL(c, ERR_MACRO_CONTEXT, p,
+             "%s is missing @:genericBuild meta. Was it removed by a macro?", d->name->s);
     if (b->params.n != 1 || b->params.v[0]->k != E_CALL)
-        FAIL(c, "MACRO_CONTEXT", p, "genericBuild requires a single expression call parameter");
+        FAIL(c, ERR_MACRO_CONTEXT, p, "genericBuild requires a single expression call parameter");
     MacCtx x = {
         .c = c,
         .pos = p,

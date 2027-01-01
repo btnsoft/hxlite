@@ -13,6 +13,8 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "errors.h"
+
 /* ---- memory ---- every block belongs to one VM and is released with it. */
 
 /* Failures unwind synchronously. Darwin's setjmp also saves the signal mask and the alternate

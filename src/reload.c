@@ -119,7 +119,7 @@ static Class *find_counterpart(Move *m, Class *old) {
     const char *name = old->name->s;
     Class *fresh = class_named(m->to, name, old->name->len);
     if (!fresh || fresh->kind != old->kind) {
-        refuse(m, "the new program has no %.100s", name);
+        refuse(m, MSG_RELOAD_MISSING, name);
         return NULL;
     }
     if (!old->ftags && !strncmp(name, "sys.", 4)) {
@@ -137,7 +137,7 @@ static Class *find_counterpart(Move *m, Class *old) {
         if (!e || e->kind != E_FIELD_ ||
             !same_shape(old->fshapes ? old->fshapes[i] : NULL,
                         fresh->fshapes ? fresh->fshapes[e->idx] : NULL)) {
-            refuse(m, "%.100s.%.80s has changed", name, old->fnames[i]->s);
+            refuse(m, MSG_RELOAD_CHANGED, name, old->fnames[i]->s);
             return NULL;
         }
     }
@@ -171,7 +171,7 @@ static Ctor *find_same_ctor(Move *m, Ctor *old) {
             return fresh;
         break;
     }
-    refuse(m, "%.100s.%.80s has changed", old->en->name->s, old->name->s);
+    refuse(m, MSG_RELOAD_CHANGED, old->en->name->s, old->name->s);
     return NULL;
 }
 
@@ -254,7 +254,7 @@ static Obj *make_counterpart(Move *m, Obj *o) {
         copy->ud = native->ud;
         if (class_named(to, native->type->s, native->type->len))
             return &copy->h;
-        refuse(m, "the new program has no %.100s", native->type->s);
+        refuse(m, MSG_RELOAD_MISSING, native->type->s);
         return NULL;
     }
     case O_FUNC:
@@ -572,8 +572,8 @@ static void restore_running(VM *vm, VM *old, size_t limit) {
 /* Refuses what cannot even be tried, with the message set. */
 static bool check_reload(VM *vm, const HxlReload *how) {
     if (vm->busy || vm->building) {
-        set_error(vm, vm->busy ? "The program cannot be replaced while it runs"
-                               : "Another program is being compiled");
+        set_error(vm, vm->busy ? MSG_PROGRAM_RUNNING
+                               : MSG_PROGRAM_COMPILING);
         return false;
     }
     if ((how->function_count && !how->functions) || (how->state_count && !how->state)) {

@@ -105,7 +105,7 @@ static void report(Compiler *c, Pos p, const char *fmt, ...) {
     buf_free(&b);
 
     if (!macro_listens(c, MACRO_NULL_SAFETY))
-        FAIL(c, "NULL_SAFETY", p, "%s", msg);
+        FAIL(c, ERR_NULL_SAFETY, p, "%s", msg);
     for (int i = 0; i < c->ns_errors.n; i++) {
         NsError *q = &c->ns_errors.v[i];
         if (q->p.f == p.f && q->p.lo == p.lo && !strcmp(q->msg, msg))
@@ -1265,7 +1265,7 @@ static void check_switched_places(Ns *s, const TExpr *e, const TExpr *test) {
     if (all.some.n < 2)
         return;
     if (all.some.v[0]->k == X_BOOL)
-        REPORT(s, test->a->pos, "Cannot use nullable value as condition in \"if\".");
+        REPORT(s, test->a->pos, MSG_NULLABLE_CONDITION);
     else
         REPORT(s, test->a->pos, "Cannot switch on nullable value.");
 }
@@ -1413,7 +1413,7 @@ static void visit_call(Ns *s, TExpr *e) {
             SelfUse use = {0};
             find_self_uses(inlined->body, &use, 0);
             if (use.name && !use.compared)
-                REPORT(s, e->pos, "Cannot access \"%s\" of a nullable value.", use.name->s);
+                REPORT(s, e->pos, MSG_NULLABLE_ACCESS, use.name->s);
         }
     } else
         visit(s, callee);
@@ -1490,7 +1490,7 @@ static void visit(Ns *s, TExpr *e) {
         visit(s, e->a);
         if (nullable(s, e->a)) {
             Atom *name = e->fld ? e->fld->name : e->s;
-            REPORT(s, e->pos, "Cannot access \"%s\" of a nullable value.", name ? name->s : "");
+            REPORT(s, e->pos, MSG_NULLABLE_ACCESS, name ? name->s : "");
         }
         return;
     case X_ARRAYDECL: {
@@ -1536,7 +1536,7 @@ static void visit(Ns *s, TExpr *e) {
         return;
     case X_IF: {
         if (nullable(s, e->a))
-            REPORT(s, e->a->pos, "Cannot use nullable value as condition in \"if\".");
+            REPORT(s, e->a->pos, MSG_NULLABLE_CONDITION);
         visit(s, e->a);
         Branch b = {.look = true};
         take_fork(s, e->a, e->b, e->c, &b);

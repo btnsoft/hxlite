@@ -407,13 +407,13 @@ const char *verify_proto(Program *p, Proto *f, Arena *arena) {
         case I_EQNF: case I_NEQNF: case I_LTNF: case I_LTENF: case I_GTNF: case I_GTENF:
             CHECK_REG(in.a);
             if (!is_followed_by(f, pc, in.op < I_EQF ? I_JT : I_JF))
-                REJECT("comparison without a jump");
+                REJECT(MSG_LONE_COMPARISON);
             break;
         case I_ENUMT: case I_ENUMF:
             CHECK_REG(in.u.r.b);
             CHECK_INDEX(in.u.r.c, p->ctors.n);
             if (!is_followed_by(f, pc, in.op == I_ENUMT ? I_JT : I_JF))
-                REJECT("comparison without a jump");
+                REJECT(MSG_LONE_COMPARISON);
             break;
 
         case I_TABI: case I_TABS: case I_TABE: {
