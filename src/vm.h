@@ -394,6 +394,10 @@ struct Class {
     Tag *ftags;                     /* declared types of the slots, NULL for library classes */
     const char **ftypes, **fshapes; /* as written; with every definition spelled out */
     Table inst;                     /* members of instances, inherited ones included */
+    /* A method found on a miss of the per-site cache. A loop over several
+     * subclasses then needs only one successful table lookup per subclass. */
+    Atom *last_method_name;
+    Proto *last_method;
     Table stat;                     /* statics of this class only */
     Ctor **ctors;
     int nctors;
@@ -782,6 +786,7 @@ int map_index(MapO *m, Value k);
 void map_put(VM *vm, MapO *m, Value k, Value v);
 void vm_put(VM *vm, const char *s, size_t n, int fd); /* output from outside, shown at once */
 Native native_find(const char *name);
+bool native_array_push(VM *vm, Value *a, int n, Value *ret);
 Native macro_native(const char *name);
 Native io_native(const char *name);
 /* Numeric arguments of natives, given as a bit mask, that refuse null. */

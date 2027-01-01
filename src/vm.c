@@ -1994,6 +1994,18 @@ bool vm_frames(VM *vm, Value *a, int n, Value *ret) {
         fr = &vm->frames[vm->nframes - 1];                                                         \
     } while (0)
 
+/* A few frequent instruction pairs can go straight to the next case. The verifier
+ * requires a terminating instruction, so reading the successor of a fall-through
+ * instruction is safe. Consume it exactly as the main loop would, including for
+ * diagnostics and step limits. Other control flow can still enter either case. */
+#define FOLLOW(opcode, target)                                                                     \
+    do {                                                                                           \
+        if (pc->op == (opcode)) {                                                                  \
+            in = *pc++;                                                                            \
+            goto target;                                                                           \
+        }                                                                                          \
+    } while (0)
+
 /* Results go to the register in halves, see Value. x is evaluated before the register is written,
  * so it may read the same register. */
 #define SET_INT(v, x)                                                                              \
@@ -2259,15 +2271,28 @@ static bool run(VM *vm, Value *result) {
             break;
         case I_BOOL:
             SET_BOOL(&R(in.a), in.u.r.b);
+            FOLLOW(I_SETI, write_element);
             break;
         case I_MOVE:
             R(in.a) = R(in.u.r.b);
+            FOLLOW(I_ADDI, add_small);
             break;
 
         /* -- arithmetic: b op c; N: an int constant; K: a float constant -- */
-        case I_ADD: ARITH_F(I_ADD, +)
-        case I_SUB: ARITH_F(I_SUB, -)
-        case I_MUL: ARITH_F(I_MUL, *)
+        case I_ADD:
+        plus: ARITH_F(I_ADD, +)
+        case I_SUB:
+        minus: ARITH_F(I_SUB, -)
+        case I_MUL:
+        multiply:
+            if (R(in.u.r.b).t == V_FLOAT && R(in.u.r.c).t == V_FLOAT) {
+                SET_FLOAT(&R(in.a), R(in.u.r.b).u.f * R(in.u.r.c).u.f);
+                FOLLOW(I_MUL, multiply);
+                FOLLOW(I_ADD, plus);
+                FOLLOW(I_SUB, minus);
+                break;
+            }
+            ARITH_F(I_MUL, *)
         case I_SHL: ARITH(I_SHL, x << (y & 31))
         case I_USHR: ARITH(I_USHR, x >> (y & 31))
         case I_AND: ARITH(I_AND, x & y)
@@ -2275,7 +2300,13 @@ static bool run(VM *vm, Value *result) {
         case I_XOR: ARITH(I_XOR, x ^ y)
         case I_SHR: ARITH(I_SHR, SHR(x, y))
         case I_ADDN: ARITH_NF(I_ADD, x + y, FLOAT_N(+))
-        case I_SUBN: ARITH_NF(I_SUB, x - y, FLOAT_N(-))
+        case I_SUBN:
+            if (R(in.u.r.b).t == V_INT) {
+                SET_INT(&R(in.a), (int32_t)((uint32_t)R(in.u.r.b).u.i - in.u.r.c));
+                FOLLOW(I_CALLF, call_proto);
+                break;
+            }
+            ARITH_NF(I_SUB, x - y, FLOAT_N(-))
         case I_MULN: ARITH_NF(I_MUL, x * y, FLOAT_N(*))
         case I_SHLN: ARITH_N(I_SHL, x << (y & 31))
         case I_USHRN: ARITH_N(I_USHR, x >> (y & 31))
@@ -2333,7 +2364,8 @@ static bool run(VM *vm, Value *result) {
         /* -- comparisons that carry out the jump behind them -- */
         case I_EQT: EQUAL_J(==, JUMP_T)
         case I_NEQT: EQUAL_J(!=, JUMP_T)
-        case I_LTT: COMPARE_J(<, JUMP_T)
+        case I_LTT:
+        less_jump: COMPARE_J(<, JUMP_T)
         case I_LTET: COMPARE_J(<=, JUMP_T)
         case I_GTT: COMPARE_J(>, JUMP_T)
         case I_GTET: COMPARE_J(>=, JUMP_T)
@@ -2345,7 +2377,8 @@ static bool run(VM *vm, Value *result) {
         case I_GTENT: COMPARE_NJ(>=, JUMP_T)
         case I_EQF: EQUAL_J(==, JUMP_F)
         case I_NEQF: EQUAL_J(!=, JUMP_F)
-        case I_LTF: COMPARE_J(<, JUMP_F)
+        case I_LTF:
+        less_exit: COMPARE_J(<, JUMP_F)
         case I_LTEF: COMPARE_J(<=, JUMP_F)
         case I_GTF: COMPARE_J(>, JUMP_F)
         case I_GTEF: COMPARE_J(>=, JUMP_F)
@@ -2357,7 +2390,8 @@ static bool run(VM *vm, Value *result) {
         case I_GTENF: COMPARE_NJ(>=, JUMP_F)
 
         /* -- one operand -- */
-        case I_ADDI: {
+        case I_ADDI:
+        add_small: {
             Value a = R(in.u.r.b);
             int k = (int16_t)in.u.r.c;
             if (a.t == V_INT)
@@ -2408,6 +2442,7 @@ static bool run(VM *vm, Value *result) {
             if (!is_obj(o, O_ARR))
                 CHECK(throw_not_array(vm, o));
             R(in.a) = INTV(AS(Arr, o)->n);
+            FOLLOW(I_LTT, less_jump);
             break;
         }
 
@@ -2416,6 +2451,7 @@ static bool run(VM *vm, Value *result) {
             if (++vm->steps > vm->max_steps)
                 CHECK(throw_out_of_steps(vm));
             pc = p->code + in.u.d;
+            FOLLOW(I_RET, return_value);
             break;
         case I_JT:
             if (truthy(R(in.a))) {
@@ -2438,7 +2474,8 @@ static bool run(VM *vm, Value *result) {
             break;
 
         /* -- fields, statics and elements -- */
-        case I_GETF: {
+        case I_GETF:
+        read_field: {
             Value o = R(in.u.r.b);
             Site *site = &p->sites[in.u.r.c];
             if (o.t == V_OBJ) {
@@ -2446,6 +2483,7 @@ static bool run(VM *vm, Value *result) {
                     Inst *inst = AS(Inst, o);
                     if (inst->cls == site->cls) {
                         R(in.a) = inst->f[site->idx];
+                        FOLLOW(I_GETF, read_field);
                         break;
                     }
                     Entry *e = table_get(&inst->cls->inst, site->name);
@@ -2523,6 +2561,8 @@ static bool run(VM *vm, Value *result) {
             if (is_obj(*op, O_ARR) && kp->t == V_INT &&
                 (uint32_t)kp->u.i < (uint32_t)AS(Arr, *op)->n) {
                 R(in.a) = AS(Arr, *op)->v[kp->u.i];
+                FOLLOW(I_LTF, less_exit);
+                FOLLOW(I_ADDI, add_small);
                 break;
             }
             Value o = *op, k = *kp;
@@ -2541,7 +2581,8 @@ static bool run(VM *vm, Value *result) {
             CHECK(throw_not_array(vm, o));
             break;
         }
-        case I_SETI: {
+        case I_SETI:
+        write_element: {
             const Value *op = &R(in.a), *kp = &R(in.u.r.b);
             if (is_obj(*op, O_ARR) && kp->t == V_INT &&
                 (uint32_t)kp->u.i < (uint32_t)AS(Arr, *op)->n) {
@@ -2717,9 +2758,13 @@ static bool run(VM *vm, Value *result) {
             if (cls) {
                 if (site->cls == cls)
                     callee = site->p;
+                else if (cls->last_method_name == site->name)
+                    callee = cls->last_method;
                 else {
                     Entry *e = table_get(&cls->inst, site->name);
                     if (e && e->kind == E_METHOD) {
+                        cls->last_method_name = site->name;
+                        cls->last_method = e->p;
                         site->cls = cls;
                         site->p = e->p;
                         callee = e->p;
@@ -2733,6 +2778,18 @@ static bool run(VM *vm, Value *result) {
                     nargs = in.u.r.b + 1;
                     result_mode = 0;
                     goto call;
+                }
+                /* Exact Array.push with space left cannot allocate or call out. Use
+                 * the real native for growth, missing arguments and other receivers. */
+                if (callee->native == native_array_push && !callee->swap && in.u.r.b == 1 &&
+                    callee->nargs == 2 && is_obj(o, O_ARR)) {
+                    Arr *a = AS(Arr, o);
+                    if (a->n < a->cap) {
+                        a->v[a->n++] = R(in.a + 1);
+                        R(in.a) = INTV(a->n);
+                        maybe_gc(vm);
+                        break;
+                    }
                 }
                 Value out;
                 if (!call_native(vm, callee, &R(in.a), in.u.r.b + 1, &out))
@@ -2817,6 +2874,7 @@ static bool run(VM *vm, Value *result) {
             goto call;
         }
         case I_RET:
+        return_value:
         case I_RETN: {
             const int res = fr->res;
             Value value = in.op == I_RET ? R(in.a) : NULLV;
@@ -2991,6 +3049,8 @@ static bool run(VM *vm, Value *result) {
         LOAD();
     }
 }
+
+#undef FOLLOW
 
 /* ---- start and end ---- */
 

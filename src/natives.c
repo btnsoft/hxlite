@@ -910,7 +910,7 @@ FN(a_pop) {
     return true;
 }
 
-FN(a_push) {
+bool native_array_push(VM *vm, Value *a, int n, Value *ret) {
     UNUSED;
     NEED_ARR(0);
     if (ARR(0)->n == ARR(0)->cap)
@@ -2238,7 +2238,7 @@ static const struct {
     {"Array.concat", a_concat},
     {"Array.join", a_join},
     {"Array.pop", a_pop},
-    {"Array.push", a_push},
+    {"Array.push", native_array_push},
     {"Array.reverse", a_reverse},
     {"Array.shift", a_shift},
     {"Array.slice", a_slice},
